@@ -1,0 +1,10 @@
+node_modules/
+package-lock.json
+dist/
+.env
+.env.local
+*.log
+.DS_Store
+data/*.db-wal
+data/*.db-shm
+apps/web/dev-dist/

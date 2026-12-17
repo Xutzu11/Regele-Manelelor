@@ -1,0 +1,324 @@
+import Database from 'better-sqlite3';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { Difficulty, PlaylistSummary } from '@regele/shared';
+import type { CatalogSong, ICatalogRepository, MatchHistoryInput } from './repository.js';
+
+export type { CatalogSong, ICatalogRepository, MatchHistoryInput };
+
+export interface SongDbRow {
+  id: number;
+  title: string;
+  raw_title: string;
+  normalized_title: string;
+  aliases_json: string;
+  artist_display: string;
+  artists_json: string;
+  album_name: string | null;
+  release_year: number | null;
+  era: string | null;
+  popularity_rank: number;
+  audio_provider: string;
+  external_id: string;
+  external_url: string;
+  fallback_provider: string | null;
+  fallback_external_id: string | null;
+  itunes_preview_url: string | null;
+  cover_url: string | null;
+  play_count: number;
+  correct_count: number;
+  is_ai_enriched: number;
+  is_active: number;
+  created_at: string;
+}
+
+export function resolveDbPath(): string {
+  const configured = process.env.DB_PATH || './data/regele.db';
+  if (path.isAbsolute(configured)) return configured;
+  const cwd = process.cwd();
+  if (cwd.endsWith(path.join('apps', 'server')) || cwd.endsWith(path.join('scripts', 'catalog'))) {
+    return path.resolve(cwd, '..', '..', configured);
+  }
+  return path.resolve(cwd, configured);
+}
+
+export interface AppDatabase {
+  sqlite: Database.Database;
+  dbPath: string;
+}
+
+export function initDatabase(customPath?: string): AppDatabase {
+  const dbPath = customPath || resolveDbPath();
+  fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+
+  const sqlite = new Database(dbPath);
+  sqlite.pragma('journal_mode = WAL');
+  sqlite.pragma('foreign_keys = ON');
+
+  sqlite.exec(`
+    CREATE TABLE IF NOT EXISTS songs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      title TEXT NOT NULL,
+      raw_title TEXT NOT NULL,
+      normalized_title TEXT NOT NULL,
+      aliases_json TEXT NOT NULL DEFAULT '[]',
+      artist_display TEXT NOT NULL,
+      artists_json TEXT NOT NULL DEFAULT '[]',
+      album_name TEXT,
+      release_year INTEGER,
+      era TEXT,
+      popularity_rank INTEGER NOT NULL DEFAULT 0,
+      audio_provider TEXT NOT NULL,
+      external_id TEXT NOT NULL,
+      external_url TEXT NOT NULL,
+      fallback_provider TEXT,
+      fallback_external_id TEXT,
+      itunes_preview_url TEXT,
+      cover_url TEXT,
+      play_count INTEGER NOT NULL DEFAULT 0,
+      correct_count INTEGER NOT NULL DEFAULT 0,
+      is_ai_enriched INTEGER NOT NULL DEFAULT 0,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS songs_provider_ext_uidx ON songs(audio_provider, external_id);
+    CREATE INDEX IF NOT EXISTS songs_popularity_idx ON songs(popularity_rank);
+    CREATE INDEX IF NOT EXISTS songs_norm_title_idx ON songs(normalized_title);
+
+    CREATE TABLE IF NOT EXISTS playlists (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      slug TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      category TEXT NOT NULL,
+      cover_emoji TEXT NOT NULL DEFAULT '👑',
+      accent_color TEXT NOT NULL DEFAULT '#F5C542',
+      sort_order INTEGER NOT NULL DEFAULT 100
+    );
+
+    CREATE TABLE IF NOT EXISTS playlist_songs (
+      playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
+      song_id INTEGER NOT NULL REFERENCES songs(id) ON DELETE CASCADE,
+      PRIMARY KEY (playlist_id, song_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS match_history (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      room_code TEXT NOT NULL,
+      playlist_name TEXT NOT NULL,
+      winner_name TEXT NOT NULL,
+      winner_score INTEGER NOT NULL,
+      player_count INTEGER NOT NULL,
+      rounds_count INTEGER NOT NULL,
+      played_at TEXT NOT NULL
+    );
+  `);
+
+  return { sqlite, dbPath };
+}
+
+function parseStringArray(json: string): string[] {
+  try {
+    const parsed = JSON.parse(json);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function mapSongRow(row: SongDbRow): CatalogSong {
+  return {
+    id: row.id,
+    title: row.title,
+    normalizedTitle: row.normalized_title,
+    aliases: parseStringArray(row.aliases_json),
+    artistDisplay: row.artist_display,
+    artists: parseStringArray(row.artists_json),
+    releaseYear: row.release_year,
+    era: row.era,
+    popularityRank: row.popularity_rank,
+    audioProvider: row.audio_provider === 'itunes' ? 'itunes' : 'deezer',
+    externalId: row.external_id,
+    externalUrl: row.external_url,
+    fallbackProvider:
+      row.fallback_provider === 'deezer' || row.fallback_provider === 'itunes'
+        ? row.fallback_provider
+        : null,
+    fallbackExternalId: row.fallback_external_id,
+    itunesPreviewUrl: row.itunes_preview_url,
+    coverUrl: row.cover_url,
+  };
+}
+
+export class CatalogRepository implements ICatalogRepository {
+  constructor(private readonly appDb: AppDatabase) {}
+
+  getTotalActiveSongs(): number {
+    const row = this.appDb.sqlite
+      .prepare('SELECT COUNT(*) as cnt FROM songs WHERE is_active = 1')
+      .get() as { cnt: number };
+    return row.cnt;
+  }
+
+  getPlaylists(): PlaylistSummary[] {
+    const totalActive = this.getTotalActiveSongs();
+    const rows = this.appDb.sqlite
+      .prepare(
+        `
+        SELECT
+          p.id, p.slug, p.name, p.description, p.category,
+          p.cover_emoji as coverEmoji, p.accent_color as accentColor,
+          p.sort_order as sortOrder,
+          COUNT(CASE WHEN s.is_active = 1 THEN 1 END) as songCount
+        FROM playlists p
+        LEFT JOIN playlist_songs ps ON ps.playlist_id = p.id
+        LEFT JOIN songs s ON s.id = ps.song_id
+        GROUP BY p.id
+        ORDER BY p.sort_order ASC, songCount DESC, p.name ASC
+      `
+      )
+      .all() as Array<PlaylistSummary & { sortOrder: number }>;
+
+    const result: PlaylistSummary[] = [
+      {
+        id: 0,
+        slug: 'toate-piesele',
+        name: 'Toate Piesele',
+        description: 'Întreaga colecție de manele — de la clasicele din ’90 până la hiturile noi',
+        category: 'all',
+        coverEmoji: '👑',
+        accentColor: '#F5C542',
+        songCount: totalActive,
+      },
+    ];
+
+    for (const row of rows) {
+      if (row.slug === 'toate-piesele') continue;
+      if (row.songCount < 5) continue;
+      result.push({
+        id: row.id,
+        slug: row.slug,
+        name: row.name,
+        description: row.description,
+        category: row.category,
+        coverEmoji: row.coverEmoji,
+        accentColor: row.accentColor,
+        songCount: row.songCount,
+      });
+    }
+
+    return result;
+  }
+
+  getSongsForSelection(playlistSlugs: string[], difficulty: Difficulty): CatalogSong[] {
+    const useAll = playlistSlugs.length === 0 || playlistSlugs.includes('toate-piesele');
+    let rows: SongDbRow[];
+
+    if (useAll) {
+      rows = this.appDb.sqlite
+        .prepare('SELECT * FROM songs WHERE is_active = 1 ORDER BY popularity_rank DESC')
+        .all() as SongDbRow[];
+    } else {
+      const placeholders = playlistSlugs.map(() => '?').join(',');
+      rows = this.appDb.sqlite
+        .prepare(
+          `
+          SELECT DISTINCT s.*
+          FROM songs s
+          INNER JOIN playlist_songs ps ON ps.song_id = s.id
+          INNER JOIN playlists p ON p.id = ps.playlist_id
+          WHERE s.is_active = 1 AND p.slug IN (${placeholders})
+          ORDER BY s.popularity_rank DESC
+        `
+        )
+        .all(...playlistSlugs) as SongDbRow[];
+
+      if (rows.length === 0) {
+        return this.getSongsForSelection(['toate-piesele'], difficulty);
+      }
+    }
+
+    let sliced = rows;
+    if (difficulty === 'hits' && rows.length > 35) {
+      const keepCount = Math.min(450, Math.max(35, Math.ceil(rows.length * 0.16)));
+      sliced = rows.slice(0, keepCount);
+    } else if (difficulty === 'medium' && rows.length > 50) {
+      const keepCount = Math.min(1200, Math.max(50, Math.ceil(rows.length * 0.5)));
+      sliced = rows.slice(0, keepCount);
+    }
+
+    return sliced.map(mapSongRow);
+  }
+
+  getDistractorTitles(excludeSong: CatalogSong, pool: CatalogSong[], count = 3): string[] {
+    const excludeNorm = excludeSong.normalizedTitle;
+    const seen = new Set<string>([excludeNorm]);
+    const candidates: string[] = [];
+
+    const prioritized = [...pool].sort((a, b) => {
+      const aMatch =
+        (a.era && a.era === excludeSong.era ? 2 : 0) +
+        (a.artistDisplay === excludeSong.artistDisplay ? 2 : 0);
+      const bMatch =
+        (b.era && b.era === excludeSong.era ? 2 : 0) +
+        (b.artistDisplay === excludeSong.artistDisplay ? 2 : 0);
+      if (aMatch !== bMatch) return bMatch - aMatch;
+      return Math.random() - 0.5;
+    });
+
+    const topBand = prioritized.slice(0, Math.min(40, prioritized.length));
+    for (let i = topBand.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [topBand[i], topBand[j]] = [topBand[j], topBand[i]];
+    }
+
+    for (const s of [...topBand, ...prioritized]) {
+      if (candidates.length >= count) break;
+      if (seen.has(s.normalizedTitle)) continue;
+      seen.add(s.normalizedTitle);
+      candidates.push(s.title);
+    }
+
+    return candidates;
+  }
+
+  recordSongOutcome(songId: number, guessedByAnyone: boolean) {
+    this.appDb.sqlite
+      .prepare(
+        `UPDATE songs
+         SET play_count = play_count + 1,
+             correct_count = correct_count + ?
+         WHERE id = ?`
+      )
+      .run(guessedByAnyone ? 1 : 0, songId);
+  }
+
+  recordMatchHistory(entry: MatchHistoryInput) {
+    this.appDb.sqlite
+      .prepare(
+        `INSERT INTO match_history
+          (room_code, playlist_name, winner_name, winner_score, player_count, rounds_count, played_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        entry.roomCode,
+        entry.playlistName,
+        entry.winnerName,
+        entry.winnerScore,
+        entry.playerCount,
+        entry.roundsCount,
+        new Date().toISOString()
+      );
+  }
+
+  getPlaylistNames(slugs: string[]): string {
+    if (slugs.length === 0 || slugs.includes('toate-piesele')) return 'Toate Piesele';
+    const placeholders = slugs.map(() => '?').join(',');
+    const rows = this.appDb.sqlite
+      .prepare(`SELECT name FROM playlists WHERE slug IN (${placeholders})`)
+      .all(...slugs) as Array<{ name: string }>;
+    if (rows.length === 0) return 'Toate Piesele';
+    if (rows.length <= 2) return rows.map((r) => r.name).join(' + ');
+    return `${rows[0].name} + ${rows.length - 1} altele`;
+  }
+}

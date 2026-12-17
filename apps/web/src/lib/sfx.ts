@@ -1,0 +1,92 @@
+/**
+ * Lightweight Web Audio synthesizer for crisp royal party SFX (zero external audio files needed).
+ */
+class SoundEffects {
+  private ctx: AudioContext | null = null;
+  public enabled = true;
+
+  private ensureContext(): AudioContext | null {
+    if (!this.enabled || typeof window === 'undefined') return null;
+    if (!this.ctx) {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return null;
+      this.ctx = new AudioCtx();
+    }
+    if (this.ctx.state === 'suspended') {
+      void this.ctx.resume();
+    }
+    return this.ctx;
+  }
+
+  public unlock() {
+    this.ensureContext();
+  }
+
+  private playTone(
+    freq: number,
+    duration: number,
+    type: OscillatorType = 'sine',
+    gainVal = 0.14,
+    delay = 0
+  ) {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime + delay;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(gainVal, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + duration + 0.02);
+  }
+
+  public playCorrect() {
+    // Shimmering royal golden chord arpeggio
+    this.playTone(523.25, 0.18, 'triangle', 0.16, 0);
+    this.playTone(659.25, 0.18, 'triangle', 0.16, 0.07);
+    this.playTone(783.99, 0.24, 'triangle', 0.18, 0.14);
+    this.playTone(1046.5, 0.42, 'sine', 0.18, 0.21);
+  }
+
+  public playClose() {
+    this.playTone(440, 0.12, 'sine', 0.11, 0);
+    this.playTone(493.88, 0.14, 'sine', 0.11, 0.08);
+  }
+
+  public playWrong() {
+    this.playTone(210, 0.15, 'sawtooth', 0.08, 0);
+    this.playTone(165, 0.18, 'sawtooth', 0.08, 0.09);
+  }
+
+  public playFreeze() {
+    // Crystalline downward ice chime
+    this.playTone(1320, 0.16, 'sine', 0.14, 0);
+    this.playTone(987, 0.18, 'triangle', 0.14, 0.06);
+    this.playTone(659, 0.28, 'sine', 0.16, 0.14);
+    this.playTone(440, 0.35, 'triangle', 0.12, 0.22);
+  }
+
+  public playTick(urgent = false) {
+    this.playTone(urgent ? 920 : 620, 0.06, 'sine', urgent ? 0.1 : 0.06, 0);
+  }
+
+  public playFanfare() {
+    // Royal crown victory fanfare!
+    this.playTone(523.25, 0.18, 'triangle', 0.18, 0);
+    this.playTone(523.25, 0.14, 'triangle', 0.16, 0.16);
+    this.playTone(523.25, 0.14, 'triangle', 0.16, 0.29);
+    this.playTone(659.25, 0.35, 'triangle', 0.2, 0.42);
+    this.playTone(783.99, 0.22, 'triangle', 0.18, 0.72);
+    this.playTone(1046.5, 0.7, 'triangle', 0.22, 0.92);
+    this.playTone(523.25, 0.7, 'sine', 0.14, 0.92);
+  }
+}
+
+export const sfx = new SoundEffects();

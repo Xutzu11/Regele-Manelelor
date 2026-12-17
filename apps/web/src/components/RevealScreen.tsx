@@ -1,0 +1,161 @@
+import { useEffect, useState } from 'react';
+import { motion } from 'framer-motion';
+import { ArrowRight, Crown, Disc3, ExternalLink, Flame, Zap } from 'lucide-react';
+import type { PublicRoomSnapshot } from '@regele/shared';
+
+interface RevealScreenProps {
+  room: PublicRoomSnapshot;
+  clockOffsetMs: number;
+  onNextRound: () => void;
+}
+
+export function RevealScreen({ room, clockOffsetMs, onNextRound }: RevealScreenProps) {
+  const reveal = room.reveal;
+  const self = room.players.find((p) => p.id === room.selfPlayerId);
+  const isHost = Boolean(self?.isHost);
+  const [secsLeft, setSecsLeft] = useState(6);
+
+  useEffect(() => {
+    if (!reveal) return;
+    const id = setInterval(() => {
+      const rem = Math.max(0, Math.ceil((reveal.nextRoundAt - (Date.now() + clockOffsetMs)) / 1000));
+      setSecsLeft(rem);
+    }, 150);
+    return () => clearInterval(id);
+  }, [reveal, clockOffsetMs]);
+
+  if (!reveal) return null;
+
+  const providerLabel = reveal.audioProvider === 'deezer' ? 'Deezer' : 'Apple Music';
+
+  return (
+    <div className="mx-auto flex min-h-[100dvh] max-w-xl flex-col justify-between px-4 pb-5 pt-4">
+      <div>
+        <div className="mb-3 flex items-center justify-between pr-10">
+          <span className="rounded-xl border border-[#F5C542]/30 bg-[#F5C542]/10 px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-wider text-[#FCE38A]">
+            Runda {reveal.roundNumber} / {reveal.totalRounds}
+          </span>
+          <span className="text-xs font-semibold text-[#C8B998]/70 tabular-nums">
+            {reveal.isFinalRound ? `Podium în ${secsLeft}s` : `Următoarea în ${secsLeft}s`}
+          </span>
+        </div>
+
+        {/* Clean Song Reveal Card */}
+        <motion.div
+          initial={{ opacity: 0, scale: 0.96, y: 10 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          className="card-royal-glow mb-4 rounded-3xl p-4"
+        >
+          <div className="flex items-center gap-4">
+            {reveal.coverUrl ? (
+              <img
+                src={reveal.coverUrl}
+                alt={reveal.songTitle}
+                className="h-20 w-20 sm:h-24 sm:w-24 shrink-0 rounded-2xl border border-[#F5C542]/45 object-cover shadow-lg shadow-black/60"
+              />
+            ) : (
+              <div className="flex h-20 w-20 sm:h-24 sm:w-24 shrink-0 items-center justify-center rounded-2xl border border-[#F5C542]/40 bg-black/50">
+                <Disc3 className="h-9 w-9 text-[#F5C542]" />
+              </div>
+            )}
+
+            <div className="min-w-0 flex-1">
+              <h2 className="text-lg sm:text-xl font-extrabold leading-snug text-[#FBF7EE]">
+                {reveal.songTitle}
+              </h2>
+              <p className="mt-0.5 text-sm font-semibold text-[#FCE38A]/90">
+                {reveal.artistDisplay}
+              </p>
+              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                {reveal.releaseYear && (
+                  <span className="rounded-full bg-black/45 px-2.5 py-0.5 text-[11px] font-bold text-[#E6D5A9]/80">
+                    {reveal.releaseYear}
+                  </span>
+                )}
+                <a
+                  href={reveal.externalUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded-full border border-[#F5C542]/30 bg-[#F5C542]/10 px-2.5 py-0.5 text-[11px] font-bold text-[#FCE38A] hover:bg-[#F5C542]/20"
+                >
+                  {providerLabel}
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+              </div>
+            </div>
+          </div>
+        </motion.div>
+
+        {/* Minimal Scoreboard */}
+        <div className="card-royal rounded-3xl p-3.5">
+          <div className="space-y-1.5">
+            {reveal.roundResults.map((res, idx) => (
+              <motion.div
+                key={res.playerId}
+                initial={{ opacity: 0, x: -8 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ delay: idx * 0.04 }}
+                className={`flex items-center justify-between rounded-2xl border px-3 py-2 ${
+                  res.guessed
+                    ? 'border-emerald-400/30 bg-emerald-950/30'
+                    : 'border-white/6 bg-black/25 opacity-65'
+                }`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="text-lg">{res.avatar}</span>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate text-sm font-bold text-[#FBF7EE]">
+                        {res.playerName}
+                      </span>
+                      {res.isFirst && <Zap className="h-3 w-3 text-[#F5C542]" />}
+                      {res.streakBonus > 0 && <Flame className="h-3 w-3 text-orange-400" />}
+                    </div>
+                    <div className="text-[11px] text-[#C8B998]/70">
+                      {res.guessed && res.timeMs !== null
+                        ? `${(res.timeMs / 1000).toFixed(1)}s`
+                        : '—'}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="text-right shrink-0">
+                  <div
+                    className={`text-sm font-extrabold ${
+                      res.pointsEarned > 0 ? 'text-emerald-300' : 'text-[#C8B998]/40'
+                    }`}
+                  >
+                    {res.pointsEarned > 0 ? `+${res.pointsEarned}` : '0'}
+                  </div>
+                  <div className="text-[10px] font-semibold text-[#E6D5A9]/65">
+                    {res.totalScore.toLocaleString('ro-RO')}
+                  </div>
+                </div>
+              </motion.div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {isHost && (
+        <button
+          type="button"
+          onClick={onNextRound}
+          className="btn-gold-24k mt-4 flex w-full items-center justify-center gap-2 rounded-2xl py-3.5 text-sm font-extrabold uppercase tracking-widest"
+        >
+          {reveal.isFinalRound ? (
+            <>
+              <Crown className="h-4.5 w-4.5" />
+              Vezi Podiumul
+            </>
+          ) : (
+            <>
+              Continuă
+              <ArrowRight className="h-4.5 w-4.5" />
+            </>
+          )}
+        </button>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,24 @@
+{
+  "name": "@regele/catalog",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "ingest": "tsx src/ingest.ts",
+    "seed:albums": "tsx src/seed-albums.ts",
+    "ai:enrich": "tsx src/run1-enrich-songs.ts",
+    "ai:classify": "tsx src/run2-classify-playlists.ts",
+    "ai:filter": "tsx src/run3-filter-non-manele.ts",
+    "stats": "tsx src/stats.ts",
+    "export": "tsx src/export-import.ts export",
+    "import": "tsx src/export-import.ts import"
+  },
+  "dependencies": {
+    "@regele/shared": "*",
+    "better-sqlite3": "^11.8.1",
+    "dotenv": "^16.4.7"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.12",
+    "@types/node": "^22.13.4"
+  }
+}

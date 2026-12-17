@@ -1,0 +1,386 @@
+import { useMemo, useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { QRCodeSVG } from 'qrcode.react';
+import {
+  Check,
+  Copy,
+  Crown,
+  Headphones,
+  LogOut,
+  Play,
+  QrCode,
+  Volume2,
+} from 'lucide-react';
+import {
+  computeStartingTokens,
+  type Difficulty,
+  type PlaylistSummary,
+  type PublicRoomSnapshot,
+  type RoomSettings,
+  type RoundsCount,
+} from '@regele/shared';
+import { GoldCrownLogo } from './GoldCrownLogo.js';
+import { unlockMobileAudio } from '../lib/audioUnlock.js';
+import { sfx } from '../lib/sfx.js';
+
+interface LobbyScreenProps {
+  room: PublicRoomSnapshot;
+  playlists: PlaylistSummary[];
+  starting: boolean;
+  error: string | null;
+  onUpdateSettings: (patch: Partial<RoomSettings>) => void;
+  onStartGame: () => void;
+  onLeaveRoom: () => void;
+}
+
+const CATEGORIES: Array<{ id: string; label: string }> = [
+  { id: 'all', label: 'Toate' },
+  { id: 'mood', label: 'Tematice' },
+  { id: 'era', label: 'Epoci' },
+  { id: 'artist', label: 'Artiști' },
+];
+
+export function LobbyScreen({
+  room,
+  playlists,
+  starting,
+  error,
+  onUpdateSettings,
+  onStartGame,
+  onLeaveRoom,
+}: LobbyScreenProps) {
+  const [copied, setCopied] = useState(false);
+  const [showQr, setShowQr] = useState(false);
+  const [catFilter, setCatFilter] = useState('all');
+
+  const self = room.players.find((p) => p.id === room.selfPlayerId);
+  const isHost = Boolean(self?.isHost);
+  const { settings } = room;
+
+  const inviteUrl =
+    typeof window !== 'undefined' ? `${window.location.origin}/?room=${room.code}` : '';
+
+  const filteredPlaylists = useMemo(() => {
+    return playlists.filter((pl) => {
+      if (catFilter === 'all') return true;
+      if (catFilter === 'era') return pl.category === 'era' || pl.category === 'all';
+      if (catFilter === 'mood') return pl.category === 'mood' || pl.category === 'curated';
+      if (catFilter === 'artist') return pl.category === 'artist';
+      return true;
+    });
+  }, [playlists, catFilter]);
+
+  const togglePlaylist = (slug: string) => {
+    if (!isHost) return;
+    if (slug === 'toate-piesele') {
+      onUpdateSettings({ playlistSlugs: ['toate-piesele'] });
+      return;
+    }
+    const current = settings.playlistSlugs.filter((s) => s !== 'toate-piesele');
+    const exists = current.includes(slug);
+    const next = exists ? current.filter((s) => s !== slug) : [...current, slug];
+    onUpdateSettings({ playlistSlugs: next.length > 0 ? next : ['toate-piesele'] });
+  };
+
+  const handleCopyInvite = async () => {
+    try {
+      await navigator.clipboard.writeText(inviteUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {}
+  };
+
+  const tokenCount = computeStartingTokens(settings.roundsCount, true);
+
+  return (
+    <div className="mx-auto flex min-h-[100dvh] max-w-xl flex-col px-4 pb-24 pt-4">
+      {/* Minimal Top Bar */}
+      <div className="mb-4 flex items-center justify-between">
+        <GoldCrownLogo compact />
+        <button
+          type="button"
+          onClick={onLeaveRoom}
+          className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-black/30 px-3 py-1.5 text-xs font-semibold text-[#C8B998]/80 hover:border-rose-400/40 hover:text-rose-300"
+        >
+          <LogOut className="h-3.5 w-3.5" />
+          Ieși
+        </button>
+      </div>
+
+      {/* Unified Room Code + Players Card */}
+      <div className="card-royal-glow mb-4 rounded-3xl p-4">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <span className="text-[10px] font-bold uppercase tracking-[0.22em] text-[#E6D5A9]/60">
+              Cod Cameră
+            </span>
+            <div className="font-royal text-3xl font-black leading-tight tracking-[0.24em] text-gold-24k">
+              {room.code}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowQr((s) => !s)}
+              className={`flex h-10 items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition-all active:scale-95 ${
+                showQr
+                  ? 'border-[#F5C542] bg-[#F5C542]/25 text-[#FCE38A]'
+                  : 'border-[#F5C542]/30 bg-black/35 text-[#FCE38A]'
+              }`}
+            >
+              <QrCode className="h-4 w-4" />
+              QR
+            </button>
+            <button
+              type="button"
+              onClick={handleCopyInvite}
+              className="flex h-10 items-center gap-1.5 rounded-xl border border-[#F5C542]/30 bg-black/35 px-3 text-xs font-bold text-[#FCE38A] active:scale-95"
+            >
+              {copied ? <Check className="h-4 w-4 text-emerald-400" /> : <Copy className="h-4 w-4" />}
+              {copied ? 'Copiat' : 'Invită'}
+            </button>
+          </div>
+        </div>
+
+        <AnimatePresence>
+          {showQr && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              className="overflow-hidden"
+            >
+              <div className="mt-3.5 flex flex-col items-center rounded-2xl border border-[#F5C542]/25 bg-black/45 p-3.5">
+                <div className="rounded-xl bg-white p-2.5">
+                  <QRCodeSVG value={inviteUrl} size={156} bgColor="#FFFFFF" fgColor="#12091E" />
+                </div>
+                <p className="mt-2 text-[11px] text-[#E6D5A9]/75">
+                  Scanează cu telefonul pentru a intra direct
+                </p>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Compact Players Strip */}
+        <div className="mt-3.5 border-t border-[#F5C542]/15 pt-3">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {room.players.map((p) => (
+              <span
+                key={p.id}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-bold ${
+                  p.id === room.selfPlayerId
+                    ? 'border-[#F5C542]/55 bg-[#F5C542]/15 text-[#FCE38A]'
+                    : 'border-white/10 bg-black/35 text-[#FBF7EE]'
+                } ${!p.isConnected ? 'opacity-40' : ''}`}
+              >
+                <span>{p.avatar}</span>
+                <span>{p.name}</span>
+                {p.isHost && <Crown className="h-3 w-3 text-[#F5C542]" />}
+              </span>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Streamlined Settings Card (Only Essentials) */}
+      <div className="card-royal mb-4 rounded-3xl p-4 space-y-4">
+        {/* Row 1: Rounds + Audio Mode */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <div className="mb-1.5 flex items-center justify-between">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-[#E6D5A9]/75">
+                Runde
+              </span>
+              <span className="text-[10px] font-semibold text-[#F5C542]/80">
+                ⚡ {tokenCount} power-up{tokenCount === 1 ? '' : '-uri'}
+              </span>
+            </div>
+            <div className="grid grid-cols-4 gap-1 rounded-xl bg-black/40 p-1 border border-white/8">
+              {([5, 10, 20, 30] as RoundsCount[]).map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  disabled={!isHost}
+                  onClick={() => onUpdateSettings({ roundsCount: r })}
+                  className={`rounded-lg py-2 text-xs font-extrabold transition-all ${
+                    settings.roundsCount === r
+                      ? 'bg-[#F5C542]/22 text-[#FCE38A] border border-[#F5C542]/50'
+                      : 'text-[#C8B998]/70 hover:text-[#FBF7EE]'
+                  }`}
+                >
+                  {r}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <div className="mb-1.5 flex items-center justify-between">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-[#E6D5A9]/75">
+                Muzică
+              </span>
+              <span className="text-[10px] text-[#C8B998]/60">
+                {settings.audioMode === 'party' ? 'Doar gazda' : 'Pe toate telefoanele'}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-1 rounded-xl bg-black/40 p-1 border border-white/8">
+              <button
+                type="button"
+                disabled={!isHost}
+                onClick={() => onUpdateSettings({ audioMode: 'party' })}
+                className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-bold transition-all ${
+                  settings.audioMode === 'party'
+                    ? 'bg-[#F5C542]/22 text-[#FCE38A] border border-[#F5C542]/50'
+                    : 'text-[#C8B998]/70 hover:text-[#FBF7EE]'
+                }`}
+              >
+                <Volume2 className="h-3.5 w-3.5" />
+                Boxă
+              </button>
+              <button
+                type="button"
+                disabled={!isHost}
+                onClick={() => onUpdateSettings({ audioMode: 'remote' })}
+                className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-bold transition-all ${
+                  settings.audioMode === 'remote'
+                    ? 'bg-[#F5C542]/22 text-[#FCE38A] border border-[#F5C542]/50'
+                    : 'text-[#C8B998]/70 hover:text-[#FBF7EE]'
+                }`}
+              >
+                <Headphones className="h-3.5 w-3.5" />
+                Online
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Row 2: Difficulty */}
+        <div>
+          <span className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-[#E6D5A9]/75">
+            Nivel Piese
+          </span>
+          <div className="grid grid-cols-3 gap-1 rounded-xl bg-black/40 p-1 border border-white/8">
+            {(
+              [
+                { id: 'hits', label: '🔥 Hituri' },
+                { id: 'medium', label: '⚖️ Mediu' },
+                { id: 'all', label: '👑 Toate' },
+              ] as Array<{ id: Difficulty; label: string }>
+            ).map((d) => (
+              <button
+                key={d.id}
+                type="button"
+                disabled={!isHost}
+                onClick={() => onUpdateSettings({ difficulty: d.id })}
+                className={`rounded-lg py-2 text-xs font-bold transition-all ${
+                  settings.difficulty === d.id
+                    ? 'bg-[#F5C542]/22 text-[#FCE38A] border border-[#F5C542]/50'
+                    : 'text-[#C8B998]/70 hover:text-[#FBF7EE]'
+                }`}
+              >
+                {d.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Album / Playlist Selection */}
+        <div className="pt-1">
+          <div className="mb-2 flex items-center justify-between">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-[#E6D5A9]/75">
+              Album / Playlist
+            </span>
+            <span className="text-[11px] font-semibold text-[#F5C542]/80">
+              {room.availableSongsForSettings.toLocaleString('ro-RO')} piese
+            </span>
+          </div>
+
+          <div className="mb-2.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            {CATEGORIES.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => setCatFilter(c.id)}
+                className={`shrink-0 rounded-full px-3 py-1 text-[11px] font-bold transition-all ${
+                  catFilter === c.id
+                    ? 'bg-[#F5C542] text-[#140B02]'
+                    : 'border border-white/10 bg-black/35 text-[#C8B998]/80'
+                }`}
+              >
+                {c.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="grid max-h-64 grid-cols-2 gap-2 overflow-y-auto pr-0.5">
+            {filteredPlaylists.map((pl) => {
+              const selected = settings.playlistSlugs.includes(pl.slug);
+              return (
+                <button
+                  key={pl.slug}
+                  type="button"
+                  disabled={!isHost}
+                  onClick={() => togglePlaylist(pl.slug)}
+                  className={`flex items-center gap-2.5 rounded-2xl border px-3 py-2.5 text-left transition-all ${
+                    selected
+                      ? 'border-[#F5C542] bg-[#F5C542]/16 shadow-sm shadow-[#F5C542]/15'
+                      : 'border-white/8 bg-black/30 hover:border-[#F5C542]/35'
+                  }`}
+                >
+                  <span className="text-lg shrink-0">{pl.coverEmoji}</span>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-xs font-bold text-[#FBF7EE]">{pl.name}</div>
+                    <div className="text-[10px] text-[#C8B998]/65">
+                      {pl.songCount.toLocaleString('ro-RO')} piese
+                    </div>
+                  </div>
+                  {selected && <Check className="h-3.5 w-3.5 shrink-0 text-[#F5C542]" />}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      {error && (
+        <div className="mb-3 rounded-2xl border border-rose-500/40 bg-rose-950/60 px-4 py-2.5 text-center text-xs font-semibold text-rose-200">
+          {error}
+        </div>
+      )}
+
+      {/* Pinned Minimal Bottom CTA */}
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[#F5C542]/15 bg-[#0A0614]/92 px-4 py-3 backdrop-blur-lg">
+        <div className="mx-auto max-w-xl">
+          {isHost ? (
+            <button
+              type="button"
+              disabled={starting || room.availableSongsForSettings < 3}
+              onClick={() => {
+                unlockMobileAudio();
+                sfx.unlock();
+                onStartGame();
+              }}
+              className="btn-gold-24k flex w-full items-center justify-center gap-2 rounded-2xl py-3.5 text-sm font-extrabold uppercase tracking-widest"
+            >
+              <Play className="h-4.5 w-4.5 fill-current" />
+              {starting ? 'Se încarcă...' : 'Începe Jocul'}
+            </button>
+          ) : (
+            <div
+              onClick={() => {
+                unlockMobileAudio();
+                sfx.unlock();
+              }}
+              className="flex w-full items-center justify-center gap-2 rounded-2xl border border-[#F5C542]/25 bg-[#150C26]/80 py-3.5 text-xs font-bold uppercase tracking-wider text-[#FCE38A]"
+            >
+              <Crown className="h-4 w-4 animate-pulse text-[#F5C542]" />
+              Așteptăm gazda să pornească jocul...
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

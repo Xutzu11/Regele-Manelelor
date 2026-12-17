@@ -1,0 +1,241 @@
+import { z } from 'zod';
+
+export const ROYAL_AVATARS = [
+  '👑',
+  '🦁',
+  '💎',
+  '🎤',
+  '🔥',
+  '🎺',
+  '💸',
+  '🦅',
+  '🕶️',
+  '🍾',
+  '🎻',
+  '⭐',
+] as const;
+
+export type RoyalAvatar = (typeof ROYAL_AVATARS)[number];
+
+export const AudioModeSchema = z.enum(['party', 'remote']);
+export type AudioMode = z.infer<typeof AudioModeSchema>;
+
+export const DifficultySchema = z.enum(['hits', 'medium', 'all']);
+export type Difficulty = z.infer<typeof DifficultySchema>;
+
+export const MatchStrictnessSchema = z.enum(['relaxed', 'normal', 'strict']);
+export type MatchStrictness = z.infer<typeof MatchStrictnessSchema>;
+
+export const RoundsCountSchema = z.union([
+  z.literal(5),
+  z.literal(10),
+  z.literal(20),
+  z.literal(30),
+]);
+export type RoundsCount = z.infer<typeof RoundsCountSchema>;
+
+export const RoundDurationSchema = z.union([
+  z.literal(20),
+  z.literal(25),
+  z.literal(30),
+]);
+export type RoundDuration = z.infer<typeof RoundDurationSchema>;
+
+export const PowerUpTypeSchema = z.enum(['freeze', 'artist', 'hint', 'options']);
+export type PowerUpType = z.infer<typeof PowerUpTypeSchema>;
+
+export const RoomPhaseSchema = z.enum([
+  'lobby',
+  'countdown',
+  'playing',
+  'reveal',
+  'podium',
+]);
+export type RoomPhase = z.infer<typeof RoomPhaseSchema>;
+
+export const RoomSettingsSchema = z.object({
+  playlistSlugs: z.array(z.string().min(1)).min(1),
+  roundsCount: RoundsCountSchema,
+  roundDurationSec: RoundDurationSchema,
+  difficulty: DifficultySchema,
+  audioMode: AudioModeSchema,
+  matchStrictness: MatchStrictnessSchema,
+  powerUpsEnabled: z.boolean(),
+});
+export type RoomSettings = z.infer<typeof RoomSettingsSchema>;
+
+export function computeStartingTokens(roundsCount: RoundsCount, enabled: boolean): number {
+  if (!enabled) return 0;
+  // 2 power-up tokens per 10 rounds (1 for 5r, 2 for 10r, 4 for 20r, 6 for 30r)
+  return Math.max(1, Math.round((roundsCount / 10) * 2));
+}
+
+export interface PlaylistSummary {
+  id: number;
+  slug: string;
+  name: string;
+  description: string;
+  category: 'all' | 'era' | 'artist' | 'mood' | 'curated';
+  coverEmoji: string;
+  accentColor: string;
+  songCount: number;
+}
+
+export interface PublicPlayer {
+  id: string;
+  name: string;
+  avatar: string;
+  isHost: boolean;
+  isConnected: boolean;
+  score: number;
+  streak: number;
+  bestStreak: number;
+  correctCount: number;
+  tokensLeft: number;
+  hasGuessedCurrent: boolean;
+  lockedOutCurrent: boolean;
+  lastRoundPoints: number;
+  lastRoundTimeMs: number | null;
+  frozenUntil: number | null;
+  frozenByName: string | null;
+}
+
+export interface RecentGuesser {
+  playerId: string;
+  playerName: string;
+  avatar: string;
+  timeMs: number;
+  points: number;
+  isFirst: boolean;
+}
+
+export interface PublicRoundState {
+  roundNumber: number;
+  totalRounds: number;
+  countdownEndsAt?: number;
+  startedAt?: number;
+  endsAt?: number;
+  durationMs: number;
+  audioUrl?: string;
+  audioOffsetSec: number;
+  audioProvider?: 'deezer' | 'itunes';
+  shouldPlayAudio: boolean;
+  recentGuessers: RecentGuesser[];
+}
+
+export interface RoundPlayerResult {
+  playerId: string;
+  playerName: string;
+  avatar: string;
+  guessed: boolean;
+  timeMs: number | null;
+  pointsEarned: number;
+  isFirst: boolean;
+  streakBonus: number;
+  totalScore: number;
+}
+
+export interface RoundRevealState {
+  roundNumber: number;
+  totalRounds: number;
+  songTitle: string;
+  artistDisplay: string;
+  releaseYear: number | null;
+  era: string | null;
+  coverUrl: string | null;
+  audioProvider: 'deezer' | 'itunes';
+  externalUrl: string;
+  roundResults: RoundPlayerResult[];
+  nextRoundAt: number;
+  isFinalRound: boolean;
+}
+
+export interface PodiumAward {
+  icon: string;
+  title: string;
+  playerName: string;
+  avatar: string;
+  detail: string;
+}
+
+export interface PodiumState {
+  standings: PublicPlayer[];
+  awards: PodiumAward[];
+  playlistLabel: string;
+  roundsPlayed: number;
+}
+
+export type GuessStatus = 'correct' | 'close' | 'artist' | 'wrong';
+
+export interface GuessEvaluation {
+  status: GuessStatus;
+  score: number;
+  message: string;
+}
+
+export interface PrivateRoundState {
+  revealedArtist?: string;
+  revealedHint?: string;
+  options?: string[];
+  selectedOption?: string;
+  usedPowerUpThisRound: boolean;
+}
+
+export interface PublicRoomSnapshot {
+  code: string;
+  phase: RoomPhase;
+  settings: RoomSettings;
+  players: PublicPlayer[];
+  selfPlayerId: string;
+  round: PublicRoundState | null;
+  reveal: RoundRevealState | null;
+  podium: PodiumState | null;
+  privateState: PrivateRoundState;
+  serverNow: number;
+  availableSongsForSettings: number;
+}
+
+// Client -> Server payload schemas
+export const CreateRoomPayloadSchema = z.object({
+  playerName: z.string().trim().min(1).max(20),
+  avatar: z.string().min(1).max(8).default('👑'),
+});
+
+export const JoinRoomPayloadSchema = z.object({
+  roomCode: z.string().trim().min(3).max(8),
+  playerName: z.string().trim().min(1).max(20),
+  avatar: z.string().min(1).max(8).default('🦁'),
+  sessionToken: z.string().optional(),
+});
+
+export const ReconnectPayloadSchema = z.object({
+  roomCode: z.string().trim().min(3).max(8),
+  sessionToken: z.string().min(8),
+});
+
+export const UpdateSettingsPayloadSchema = RoomSettingsSchema.partial();
+
+export const SubmitGuessPayloadSchema = z.object({
+  guess: z.string().trim().min(1).max(120),
+});
+
+export const UsePowerUpPayloadSchema = z.object({
+  type: PowerUpTypeSchema,
+  targetPlayerId: z.string().optional(),
+});
+
+export const SubmitOptionPayloadSchema = z.object({
+  option: z.string().min(1).max(160),
+});
+
+export interface RoomActionAck<T = undefined> {
+  ok: boolean;
+  error?: string;
+  data?: T;
+}
+
+export interface JoinSuccessData {
+  roomCode: string;
+  playerId: string;
+  sessionToken: string;
+}

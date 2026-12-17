@@ -1,0 +1,18 @@
+{
+  "name": "Regele Manelelor",
+  "short_name": "Regele Manelelor",
+  "description": "Joc multiplayer de petrecere — ghicește maneaua și câștigă coroana!",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "theme_color": "#0A0614",
+  "background_color": "#0A0614",
+  "icons": [
+    {
+      "src": "/crown.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

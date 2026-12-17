@@ -1,0 +1,992 @@
+import crypto from 'node:crypto';
+import {
+  buildPartialTitleHint,
+  computeStartingTokens,
+  evaluateSongGuess,
+  type GuessEvaluation,
+  type PodiumAward,
+  type PodiumState,
+  type PowerUpType,
+  type PrivateRoundState,
+  type PublicPlayer,
+  type PublicRoomSnapshot,
+  type PublicRoundState,
+  type RecentGuesser,
+  type RoomPhase,
+  type RoomSettings,
+  type RoundPlayerResult,
+  type RoundRevealState,
+} from '@regele/shared';
+import type { CatalogSong, ICatalogRepository } from '../db/index.js';
+import type { AudioPreviewResolver, ResolvedAudio } from '../services/audioResolver.js';
+
+export interface InternalPlayer {
+  id: string;
+  sessionToken: string;
+  socketId: string | null;
+  name: string;
+  avatar: string;
+  isHost: boolean;
+  isConnected: boolean;
+  score: number;
+  streak: number;
+  bestStreak: number;
+  correctCount: number;
+  tokensLeft: number;
+  powerUpsUsedTotal: number;
+  fastestGuessMs: number | null;
+  totalGuessMs: number;
+  // Per-round mutable state
+  hasGuessedCurrent: boolean;
+  lockedOutCurrent: boolean;
+  lastRoundPoints: number;
+  lastRoundTimeMs: number | null;
+  lastRoundIsFirst: boolean;
+  lastRoundStreakBonus: number;
+  lastGuessAtMs: number;
+  frozenUntil: number | null;
+  freezeImmunityUntil: number;
+  frozenByName: string | null;
+  privateState: PrivateRoundState;
+}
+
+interface PreparedRound {
+  song: CatalogSong;
+  audio: ResolvedAudio;
+  audioOffsetSec: number;
+}
+
+export interface RoomEventCallbacks {
+  onBroadcastState: (room: GameRoom) => void;
+  onToast: (roomCode: string, payload: { type: 'info' | 'freeze' | 'guess' | 'error'; text: string }) => void;
+  onPlayerFeedback: (socketId: string, evaluation: GuessEvaluation) => void;
+}
+
+const COUNTDOWN_MS = 3200;
+const REVEAL_MS = 6500;
+const FREEZE_DURATION_MS = 10_000;
+const FREEZE_IMMUNITY_MS = 15_000;
+const GUESS_COOLDOWN_MS = 350;
+
+function shuffleArray<T>(arr: T[]): T[] {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+export class GameRoom {
+  public readonly code: string;
+  public readonly createdAt: number = Date.now();
+  public lastActivityAt: number = Date.now();
+
+  private phase: RoomPhase = 'lobby';
+  private settings: RoomSettings = {
+    playlistSlugs: ['toate-piesele'],
+    roundsCount: 10,
+    roundDurationSec: 25,
+    difficulty: 'hits',
+    audioMode: 'party',
+    matchStrictness: 'normal',
+    powerUpsEnabled: true,
+  };
+
+  private players = new Map<string, InternalPlayer>();
+  private socketToPlayer = new Map<string, string>();
+  private tokenToPlayer = new Map<string, string>();
+
+  private songPool: CatalogSong[] = [];
+  private candidateQueue: CatalogSong[] = [];
+  private currentRoundNumber = 0;
+  private currentPrepared: PreparedRound | null = null;
+  private nextPreparedPromise: Promise<PreparedRound | null> | null = null;
+
+  private roundStartedAt = 0;
+  private roundEndsAt = 0;
+  private countdownEndsAt = 0;
+  private revealEndsAt = 0;
+  private recentGuessers: RecentGuesser[] = [];
+  private currentReveal: RoundRevealState | null = null;
+  private currentPodium: PodiumState | null = null;
+  private availableSongsCache = 0;
+
+  private phaseTimer: ReturnType<typeof setTimeout> | null = null;
+  private freezeTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+  constructor(
+    code: string,
+    private readonly catalog: ICatalogRepository,
+    private readonly resolver: AudioPreviewResolver,
+    private readonly callbacks: RoomEventCallbacks
+  ) {
+    this.code = code;
+    this.refreshAvailableSongsCount();
+  }
+
+  public getPhase(): RoomPhase {
+    return this.phase;
+  }
+
+  public getPlayerCount(): number {
+    return this.players.size;
+  }
+
+  public getConnectedCount(): number {
+    let n = 0;
+    for (const p of this.players.values()) if (p.isConnected) n++;
+    return n;
+  }
+
+  public getPlayers(): InternalPlayer[] {
+    return Array.from(this.players.values());
+  }
+
+  public getPlayerBySocket(socketId: string): InternalPlayer | null {
+    const pid = this.socketToPlayer.get(socketId);
+    return pid ? this.players.get(pid) ?? null : null;
+  }
+
+  public refreshAvailableSongsCount() {
+    this.availableSongsCache = this.catalog.getSongsForSelection(
+      this.settings.playlistSlugs,
+      this.settings.difficulty
+    ).length;
+  }
+
+  public addPlayer(
+    socketId: string,
+    name: string,
+    avatar: string,
+    isHost = false
+  ): { player: InternalPlayer } | { error: string } {
+    this.touch();
+    if (this.players.size >= 24) {
+      return { error: 'Camera este plină (maxim 24 de jucători).' };
+    }
+
+    const cleanName = name.trim().slice(0, 20);
+    for (const existing of this.players.values()) {
+      if (existing.name.toLowerCase() === cleanName.toLowerCase() && existing.isConnected) {
+        return { error: 'Există deja un jucător cu acest nume în cameră.' };
+      }
+    }
+
+    const id = crypto.randomUUID();
+    const sessionToken = crypto.randomBytes(16).toString('hex');
+    const tokensLeft =
+      this.phase === 'lobby'
+        ? computeStartingTokens(this.settings.roundsCount, this.settings.powerUpsEnabled)
+        : Math.max(
+            0,
+            Math.floor(
+              computeStartingTokens(this.settings.roundsCount, this.settings.powerUpsEnabled) / 2
+            )
+          );
+
+    const player: InternalPlayer = {
+      id,
+      sessionToken,
+      socketId,
+      name: cleanName,
+      avatar,
+      isHost: isHost || this.players.size === 0,
+      isConnected: true,
+      score: 0,
+      streak: 0,
+      bestStreak: 0,
+      correctCount: 0,
+      tokensLeft,
+      powerUpsUsedTotal: 0,
+      fastestGuessMs: null,
+      totalGuessMs: 0,
+      hasGuessedCurrent: false,
+      lockedOutCurrent: false,
+      lastRoundPoints: 0,
+      lastRoundTimeMs: null,
+      lastRoundIsFirst: false,
+      lastRoundStreakBonus: 0,
+      lastGuessAtMs: 0,
+      frozenUntil: null,
+      freezeImmunityUntil: 0,
+      frozenByName: null,
+      privateState: { usedPowerUpThisRound: false },
+    };
+
+    this.players.set(id, player);
+    this.socketToPlayer.set(socketId, id);
+    this.tokenToPlayer.set(sessionToken, id);
+    this.callbacks.onBroadcastState(this);
+    return { player };
+  }
+
+  public reconnectPlayer(socketId: string, sessionToken: string): InternalPlayer | null {
+    this.touch();
+    const pid = this.tokenToPlayer.get(sessionToken);
+    if (!pid) return null;
+    const player = this.players.get(pid);
+    if (!player) return null;
+
+    if (player.socketId && player.socketId !== socketId) {
+      this.socketToPlayer.delete(player.socketId);
+    }
+    player.socketId = socketId;
+    player.isConnected = true;
+    this.socketToPlayer.set(socketId, pid);
+    this.callbacks.onBroadcastState(this);
+    return player;
+  }
+
+  public disconnectSocket(socketId: string) {
+    const pid = this.socketToPlayer.get(socketId);
+    if (!pid) return;
+    this.socketToPlayer.delete(socketId);
+    const player = this.players.get(pid);
+    if (!player) return;
+    player.socketId = null;
+    player.isConnected = false;
+
+    // If host disconnects in lobby and another connected player exists, transfer host cleanly
+    if (player.isHost && this.phase === 'lobby') {
+      const nextHost = Array.from(this.players.values()).find((p) => p.isConnected && p.id !== pid);
+      if (nextHost) {
+        player.isHost = false;
+        nextHost.isHost = true;
+      }
+    }
+
+    this.callbacks.onBroadcastState(this);
+    if (this.phase === 'playing') {
+      this.checkIfAllFinished();
+    }
+  }
+
+  public leavePlayer(socketId: string) {
+    const pid = this.socketToPlayer.get(socketId);
+    if (!pid) return;
+    const player = this.players.get(pid);
+    if (!player) return;
+
+    this.socketToPlayer.delete(socketId);
+    this.tokenToPlayer.delete(player.sessionToken);
+    this.players.delete(pid);
+    this.clearFreezeTimer(pid);
+
+    if (player.isHost) {
+      const nextHost =
+        Array.from(this.players.values()).find((p) => p.isConnected) ??
+        Array.from(this.players.values())[0];
+      if (nextHost) nextHost.isHost = true;
+    }
+
+    this.callbacks.onBroadcastState(this);
+    if (this.phase === 'playing') {
+      this.checkIfAllFinished();
+    }
+  }
+
+  public updateSettings(socketId: string, patch: Partial<RoomSettings>): { ok: boolean; error?: string } {
+    this.touch();
+    const player = this.getPlayerBySocket(socketId);
+    if (!player?.isHost) return { ok: false, error: 'Doar gazda poate schimba setările.' };
+    if (this.phase !== 'lobby') return { ok: false, error: 'Setările pot fi schimbate doar în lobby.' };
+
+    this.settings = {
+      ...this.settings,
+      ...patch,
+      playlistSlugs:
+        patch.playlistSlugs && patch.playlistSlugs.length > 0
+          ? patch.playlistSlugs
+          : this.settings.playlistSlugs,
+    };
+
+    this.refreshAvailableSongsCount();
+
+    const startTokens = computeStartingTokens(this.settings.roundsCount, this.settings.powerUpsEnabled);
+    for (const p of this.players.values()) {
+      p.tokensLeft = startTokens;
+    }
+
+    this.callbacks.onBroadcastState(this);
+    return { ok: true };
+  }
+
+  public async startGame(socketId: string): Promise<{ ok: boolean; error?: string }> {
+    this.touch();
+    const player = this.getPlayerBySocket(socketId);
+    if (!player?.isHost) return { ok: false, error: 'Doar gazda poate porni jocul.' };
+    if (this.phase !== 'lobby' && this.phase !== 'podium') {
+      return { ok: false, error: 'Jocul este deja în desfășurare.' };
+    }
+
+    const pool = this.catalog.getSongsForSelection(
+      this.settings.playlistSlugs,
+      this.settings.difficulty
+    );
+    if (pool.length < 3) {
+      return {
+        ok: false,
+        error: 'Nu există destule piese active în acest playlist. Alege „Toate Piesele” sau dificultatea „Expert”.',
+      };
+    }
+
+    this.songPool = pool;
+    this.candidateQueue = shuffleArray(pool);
+    this.currentRoundNumber = 0;
+    this.currentReveal = null;
+    this.currentPodium = null;
+
+    const startTokens = computeStartingTokens(this.settings.roundsCount, this.settings.powerUpsEnabled);
+    for (const p of this.players.values()) {
+      p.score = 0;
+      p.streak = 0;
+      p.bestStreak = 0;
+      p.correctCount = 0;
+      p.tokensLeft = startTokens;
+      p.powerUpsUsedTotal = 0;
+      p.fastestGuessMs = null;
+      p.totalGuessMs = 0;
+      this.resetPlayerForRound(p);
+    }
+
+    // Prepare first song right away before broadcasting countdown
+    const firstPrepared = await this.pullNextPlayableSong();
+    if (!firstPrepared) {
+      return { ok: false, error: 'Nu s-a putut încărca niciun preview audio. Verifică conexiunea la internet.' };
+    }
+
+    this.currentPrepared = firstPrepared;
+    this.startCountdownForCurrent();
+    return { ok: true };
+  }
+
+  public returnToLobby(socketId: string): { ok: boolean; error?: string } {
+    this.touch();
+    const player = this.getPlayerBySocket(socketId);
+    if (!player?.isHost) return { ok: false, error: 'Doar gazda poate reveni în lobby.' };
+
+    this.clearPhaseTimer();
+    this.clearAllFreezeTimers();
+    this.phase = 'lobby';
+    this.currentRoundNumber = 0;
+    this.currentPrepared = null;
+    this.nextPreparedPromise = null;
+    this.currentReveal = null;
+    this.currentPodium = null;
+    this.recentGuessers = [];
+
+    const startTokens = computeStartingTokens(this.settings.roundsCount, this.settings.powerUpsEnabled);
+    for (const p of this.players.values()) {
+      p.tokensLeft = startTokens;
+      this.resetPlayerForRound(p);
+    }
+
+    this.callbacks.onBroadcastState(this);
+    return { ok: true };
+  }
+
+  public skipReveal(socketId: string): { ok: boolean; error?: string } {
+    this.touch();
+    const player = this.getPlayerBySocket(socketId);
+    if (!player?.isHost) return { ok: false, error: 'Doar gazda poate trece la runda următoare.' };
+    if (this.phase !== 'reveal') return { ok: false, error: 'Nu suntem în faza de dezvăluire.' };
+
+    this.clearPhaseTimer();
+    void this.advanceAfterReveal();
+    return { ok: true };
+  }
+
+  public submitGuess(socketId: string, rawGuess: string): { ok: boolean; error?: string; evaluation?: GuessEvaluation } {
+    this.touch();
+    if (this.phase !== 'playing' || !this.currentPrepared) {
+      return { ok: false, error: 'Runda nu este activă.' };
+    }
+    const player = this.getPlayerBySocket(socketId);
+    if (!player) return { ok: false, error: 'Jucător necunoscut.' };
+    if (player.hasGuessedCurrent) return { ok: false, error: 'Ai ghicit deja această piesă!' };
+    if (player.lockedOutCurrent) return { ok: false, error: 'Ai folosit deja varianta finală în această rundă.' };
+
+    const now = Date.now();
+    if (player.frozenUntil && now < player.frozenUntil) {
+      const secs = Math.ceil((player.frozenUntil - now) / 1000);
+      return { ok: false, error: `Ești înghețat încă ${secs}s!` };
+    }
+    if (now - player.lastGuessAtMs < GUESS_COOLDOWN_MS) {
+      return { ok: false, error: 'Prea repede! Încearcă din nou.' };
+    }
+    player.lastGuessAtMs = now;
+
+    // If player used 4-options power-up, they must pick from the 4 buttons
+    if (player.privateState.options && !player.privateState.selectedOption) {
+      return { ok: false, error: 'Alege una dintre cele 4 variante!' };
+    }
+
+    const song = this.currentPrepared.song;
+    const evaluation = evaluateSongGuess(
+      rawGuess,
+      {
+        title: song.title,
+        aliases: song.aliases,
+        artists: song.artists,
+      },
+      this.settings.matchStrictness
+    );
+
+    if (evaluation.status === 'correct') {
+      this.awardCorrectGuess(player, now);
+    }
+
+    if (player.socketId) {
+      this.callbacks.onPlayerFeedback(player.socketId, evaluation);
+    }
+    return { ok: true, evaluation };
+  }
+
+  public submitOption(socketId: string, chosenOption: string): { ok: boolean; error?: string } {
+    this.touch();
+    if (this.phase !== 'playing' || !this.currentPrepared) {
+      return { ok: false, error: 'Runda nu este activă.' };
+    }
+    const player = this.getPlayerBySocket(socketId);
+    if (!player) return { ok: false, error: 'Jucător necunoscut.' };
+    if (player.hasGuessedCurrent || player.lockedOutCurrent) {
+      return { ok: false, error: 'Ai răspuns deja în această rundă.' };
+    }
+
+    const now = Date.now();
+    if (player.frozenUntil && now < player.frozenUntil) {
+      return { ok: false, error: 'Ești înghețat! Așteaptă să expire blocarea.' };
+    }
+    if (!player.privateState.options || !player.privateState.options.includes(chosenOption)) {
+      return { ok: false, error: 'Opțiune invalidă.' };
+    }
+
+    player.privateState.selectedOption = chosenOption;
+
+    if (chosenOption === this.currentPrepared.song.title) {
+      this.awardCorrectGuess(player, now);
+      if (player.socketId) {
+        this.callbacks.onPlayerFeedback(player.socketId, {
+          status: 'correct',
+          score: 1,
+          message: '🎯 Lovitură perfectă! Varianta corectă!',
+        });
+      }
+    } else {
+      player.lockedOutCurrent = true;
+      player.streak = 0;
+      if (player.socketId) {
+        this.callbacks.onPlayerFeedback(player.socketId, {
+          status: 'wrong',
+          score: 0,
+          message: '❌ Variantă greșită! Ești blocat până la runda următoare.',
+        });
+      }
+      this.callbacks.onBroadcastState(this);
+      this.checkIfAllFinished();
+    }
+
+    return { ok: true };
+  }
+
+  public usePowerUp(
+    socketId: string,
+    type: PowerUpType,
+    targetPlayerId?: string
+  ): { ok: boolean; error?: string } {
+    this.touch();
+    if (!this.settings.powerUpsEnabled) {
+      return { ok: false, error: 'Power-up-urile sunt dezactivate în această cameră.' };
+    }
+    if (this.phase !== 'playing' || !this.currentPrepared) {
+      return { ok: false, error: 'Poți folosi power-up-uri doar în timpul rundei!' };
+    }
+
+    const player = this.getPlayerBySocket(socketId);
+    if (!player) return { ok: false, error: 'Jucător necunoscut.' };
+    if (player.tokensLeft <= 0) return { ok: false, error: 'Nu mai ai jetoane de power-up!' };
+    if (player.hasGuessedCurrent || player.lockedOutCurrent) {
+      return { ok: false, error: 'Ai terminat deja runda curentă.' };
+    }
+    if (player.privateState.usedPowerUpThisRound) {
+      return { ok: false, error: 'Poți folosi maxim 1 power-up pe rundă.' };
+    }
+    const now = Date.now();
+    if (player.frozenUntil && now < player.frozenUntil) {
+      return { ok: false, error: 'Nu poți folosi power-up cât timp ești înghețat!' };
+    }
+
+    const song = this.currentPrepared.song;
+
+    if (type === 'freeze') {
+      if (!targetPlayerId) return { ok: false, error: 'Alege jucătorul pe care vrei să îl îngheți.' };
+      const target = this.players.get(targetPlayerId);
+      if (!target || !target.isConnected) return { ok: false, error: 'Jucătorul țintă nu este disponibil.' };
+      if (target.id === player.id) return { ok: false, error: 'Nu te poți îngheța pe tine!' };
+      if (target.hasGuessedCurrent || target.lockedOutCurrent) {
+        return { ok: false, error: `${target.name} a terminat deja runda.` };
+      }
+      if ((target.frozenUntil && now < target.frozenUntil) || now < target.freezeImmunityUntil) {
+        return { ok: false, error: `${target.name} este protejat temporar împotriva înghețării.` };
+      }
+
+      player.tokensLeft--;
+      player.powerUpsUsedTotal++;
+      player.privateState.usedPowerUpThisRound = true;
+
+      target.frozenUntil = now + FREEZE_DURATION_MS;
+      target.freezeImmunityUntil = now + FREEZE_IMMUNITY_MS;
+      target.frozenByName = player.name;
+
+      this.clearFreezeTimer(target.id);
+      this.freezeTimers.set(
+        target.id,
+        setTimeout(() => {
+          target.frozenUntil = null;
+          target.frozenByName = null;
+          this.freezeTimers.delete(target.id);
+          this.callbacks.onBroadcastState(this);
+        }, FREEZE_DURATION_MS)
+      );
+
+      this.callbacks.onToast(this.code, {
+        type: 'freeze',
+        text: `🧊 ${player.name} l-a înghețat pe ${target.name} pentru 10 secunde!`,
+      });
+      this.callbacks.onBroadcastState(this);
+      return { ok: true };
+    }
+
+    if (type === 'artist') {
+      player.tokensLeft--;
+      player.powerUpsUsedTotal++;
+      player.privateState.usedPowerUpThisRound = true;
+      player.privateState.revealedArtist = song.artistDisplay;
+      this.callbacks.onBroadcastState(this);
+      return { ok: true };
+    }
+
+    if (type === 'hint') {
+      player.tokensLeft--;
+      player.powerUpsUsedTotal++;
+      player.privateState.usedPowerUpThisRound = true;
+      player.privateState.revealedHint = buildPartialTitleHint(song.title);
+      this.callbacks.onBroadcastState(this);
+      return { ok: true };
+    }
+
+    if (type === 'options') {
+      const distractors = this.catalog.getDistractorTitles(song, this.songPool, 3);
+      const options = shuffleArray([song.title, ...distractors]);
+      player.tokensLeft--;
+      player.powerUpsUsedTotal++;
+      player.privateState.usedPowerUpThisRound = true;
+      player.privateState.options = options;
+      this.callbacks.onBroadcastState(this);
+      return { ok: true };
+    }
+
+    return { ok: false, error: 'Power-up necunoscut.' };
+  }
+
+  public getSnapshotForPlayer(playerId: string): PublicRoomSnapshot {
+    const self = this.players.get(playerId);
+    const shouldPlayAudio =
+      this.settings.audioMode === 'remote' ? true : Boolean(self?.isHost);
+
+    const playersList: PublicPlayer[] = Array.from(this.players.values())
+      .sort((a, b) => b.score - a.score || b.correctCount - a.correctCount || a.name.localeCompare(b.name))
+      .map((p) => ({
+        id: p.id,
+        name: p.name,
+        avatar: p.avatar,
+        isHost: p.isHost,
+        isConnected: p.isConnected,
+        score: p.score,
+        streak: p.streak,
+        bestStreak: p.bestStreak,
+        correctCount: p.correctCount,
+        tokensLeft: p.tokensLeft,
+        hasGuessedCurrent: p.hasGuessedCurrent,
+        lockedOutCurrent: p.lockedOutCurrent,
+        lastRoundPoints: p.lastRoundPoints,
+        lastRoundTimeMs: p.lastRoundTimeMs,
+        frozenUntil: p.frozenUntil && p.frozenUntil > Date.now() ? p.frozenUntil : null,
+        frozenByName: p.frozenUntil && p.frozenUntil > Date.now() ? p.frozenByName : null,
+      }));
+
+    let round: PublicRoundState | null = null;
+    if (
+      (this.phase === 'countdown' || this.phase === 'playing' || this.phase === 'reveal') &&
+      this.currentPrepared
+    ) {
+      const durationMs = this.settings.roundDurationSec * 1000;
+      round = {
+        roundNumber: this.currentRoundNumber,
+        totalRounds: Math.min(this.settings.roundsCount, this.songPool.length),
+        countdownEndsAt: this.phase === 'countdown' ? this.countdownEndsAt : undefined,
+        startedAt: this.phase !== 'countdown' ? this.roundStartedAt : undefined,
+        endsAt: this.phase === 'playing' ? this.roundEndsAt : undefined,
+        durationMs,
+        // Audio URL is sent during countdown (for preloading), playing, and reveal so Host playback NEVER stops prematurely
+        audioUrl: shouldPlayAudio ? this.currentPrepared.audio.url : undefined,
+        audioOffsetSec: this.currentPrepared.audioOffsetSec,
+        audioProvider: this.currentPrepared.audio.provider,
+        shouldPlayAudio,
+        recentGuessers: this.recentGuessers,
+      };
+    }
+
+    return {
+      code: this.code,
+      phase: this.phase,
+      settings: this.settings,
+      players: playersList,
+      selfPlayerId: playerId,
+      round,
+      reveal: this.phase === 'reveal' ? this.currentReveal : null,
+      podium: this.phase === 'podium' ? this.currentPodium : null,
+      privateState: self?.privateState ?? { usedPowerUpThisRound: false },
+      serverNow: Date.now(),
+      availableSongsForSettings: this.availableSongsCache,
+    };
+  }
+
+  public destroy() {
+    this.clearPhaseTimer();
+    this.clearAllFreezeTimers();
+  }
+
+  private awardCorrectGuess(player: InternalPlayer, now: number) {
+    const durationMs = this.settings.roundDurationSec * 1000;
+    const elapsedMs = Math.max(100, now - this.roundStartedAt);
+    const remainingMs = Math.max(0, this.roundEndsAt - now);
+
+    const isFirst = this.recentGuessers.length === 0;
+    const basePoints = 500;
+    const speedBonus = Math.round(500 * (remainingMs / durationMs));
+    const firstBonus = isFirst ? 100 : 0;
+
+    player.streak += 1;
+    if (player.streak > player.bestStreak) player.bestStreak = player.streak;
+    const streakBonus = player.streak >= 3 ? 50 : 0;
+
+    const totalEarned = basePoints + speedBonus + firstBonus + streakBonus;
+
+    player.score += totalEarned;
+    player.correctCount += 1;
+    player.hasGuessedCurrent = true;
+    player.lastRoundPoints = totalEarned;
+    player.lastRoundTimeMs = elapsedMs;
+    player.lastRoundIsFirst = isFirst;
+    player.lastRoundStreakBonus = streakBonus;
+    player.totalGuessMs += elapsedMs;
+    if (player.fastestGuessMs === null || elapsedMs < player.fastestGuessMs) {
+      player.fastestGuessMs = elapsedMs;
+    }
+
+    this.recentGuessers.push({
+      playerId: player.id,
+      playerName: player.name,
+      avatar: player.avatar,
+      timeMs: elapsedMs,
+      points: totalEarned,
+      isFirst,
+    });
+
+    this.callbacks.onToast(this.code, {
+      type: 'guess',
+      text: `${isFirst ? '⚡' : '👑'} ${player.name} a ghicit în ${(elapsedMs / 1000).toFixed(1)}s (+${totalEarned} pct)`,
+    });
+
+    this.callbacks.onBroadcastState(this);
+    // Crucial: music keeps playing if other players haven't guessed yet — even when Host guessed!
+    this.checkIfAllFinished();
+  }
+
+  private checkIfAllFinished() {
+    if (this.phase !== 'playing') return;
+    const activePlayers = Array.from(this.players.values()).filter((p) => p.isConnected);
+    if (activePlayers.length === 0) return;
+
+    const everyoneDone = activePlayers.every((p) => p.hasGuessedCurrent || p.lockedOutCurrent);
+    if (everyoneDone) {
+      this.clearPhaseTimer();
+      // Small 750ms grace beat so the final player sees their green celebration before reveal
+      this.phaseTimer = setTimeout(() => this.enterRevealPhase(), 750);
+    }
+  }
+
+  private startCountdownForCurrent() {
+    this.clearPhaseTimer();
+    this.clearAllFreezeTimers();
+    this.currentRoundNumber += 1;
+    this.recentGuessers = [];
+    this.currentReveal = null;
+
+    for (const p of this.players.values()) {
+      this.resetPlayerForRound(p);
+    }
+
+    this.phase = 'countdown';
+    this.countdownEndsAt = Date.now() + COUNTDOWN_MS;
+    this.callbacks.onBroadcastState(this);
+
+    // Pre-fetch next round's audio in the background so transitions are seamless
+    const targetRounds = Math.min(this.settings.roundsCount, this.songPool.length);
+    if (this.currentRoundNumber < targetRounds) {
+      this.nextPreparedPromise = this.pullNextPlayableSong();
+    } else {
+      this.nextPreparedPromise = null;
+    }
+
+    this.phaseTimer = setTimeout(() => this.enterPlayingPhase(), COUNTDOWN_MS);
+  }
+
+  private enterPlayingPhase() {
+    this.clearPhaseTimer();
+    this.phase = 'playing';
+    const durationMs = this.settings.roundDurationSec * 1000;
+    this.roundStartedAt = Date.now();
+    this.roundEndsAt = this.roundStartedAt + durationMs;
+    this.callbacks.onBroadcastState(this);
+
+    this.phaseTimer = setTimeout(() => this.enterRevealPhase(), durationMs);
+  }
+
+  private enterRevealPhase() {
+    if (this.phase === 'reveal' || !this.currentPrepared) return;
+    this.clearPhaseTimer();
+    this.clearAllFreezeTimers();
+
+    const song = this.currentPrepared.song;
+    const audio = this.currentPrepared.audio;
+    const totalRounds = Math.min(this.settings.roundsCount, this.songPool.length);
+
+    // Reset streak for connected players who missed this round
+    for (const p of this.players.values()) {
+      p.frozenUntil = null;
+      p.frozenByName = null;
+      if (!p.hasGuessedCurrent) {
+        p.streak = 0;
+      }
+    }
+
+    this.catalog.recordSongOutcome(song.id, this.recentGuessers.length > 0);
+
+    const roundResults: RoundPlayerResult[] = Array.from(this.players.values())
+      .sort((a, b) => {
+        if (a.hasGuessedCurrent !== b.hasGuessedCurrent) return a.hasGuessedCurrent ? -1 : 1;
+        if (a.lastRoundPoints !== b.lastRoundPoints) return b.lastRoundPoints - a.lastRoundPoints;
+        return b.score - a.score;
+      })
+      .map((p) => ({
+        playerId: p.id,
+        playerName: p.name,
+        avatar: p.avatar,
+        guessed: p.hasGuessedCurrent,
+        timeMs: p.lastRoundTimeMs,
+        pointsEarned: p.lastRoundPoints,
+        isFirst: p.lastRoundIsFirst,
+        streakBonus: p.lastRoundStreakBonus,
+        totalScore: p.score,
+      }));
+
+    const isFinalRound = this.currentRoundNumber >= totalRounds;
+    this.revealEndsAt = Date.now() + REVEAL_MS;
+    this.currentReveal = {
+      roundNumber: this.currentRoundNumber,
+      totalRounds,
+      songTitle: song.title,
+      artistDisplay: song.artistDisplay,
+      releaseYear: song.releaseYear,
+      era: song.era,
+      coverUrl: audio.coverUrl || song.coverUrl,
+      audioProvider: audio.provider,
+      externalUrl: audio.externalUrl,
+      roundResults,
+      nextRoundAt: this.revealEndsAt,
+      isFinalRound,
+    };
+
+    this.phase = 'reveal';
+    this.callbacks.onBroadcastState(this);
+
+    this.phaseTimer = setTimeout(() => {
+      void this.advanceAfterReveal();
+    }, REVEAL_MS);
+  }
+
+  private async advanceAfterReveal() {
+    const totalRounds = Math.min(this.settings.roundsCount, this.songPool.length);
+    if (this.currentRoundNumber >= totalRounds) {
+      this.enterPodiumPhase();
+      return;
+    }
+
+    const next = this.nextPreparedPromise
+      ? await this.nextPreparedPromise
+      : await this.pullNextPlayableSong();
+    this.nextPreparedPromise = null;
+
+    if (!next) {
+      this.enterPodiumPhase();
+      return;
+    }
+
+    this.currentPrepared = next;
+    this.startCountdownForCurrent();
+  }
+
+  private enterPodiumPhase() {
+    this.clearPhaseTimer();
+    this.clearAllFreezeTimers();
+    this.phase = 'podium';
+
+    const sorted = Array.from(this.players.values()).sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      if (b.correctCount !== a.correctCount) return b.correctCount - a.correctCount;
+      const avgA = a.correctCount > 0 ? a.totalGuessMs / a.correctCount : Number.MAX_SAFE_INTEGER;
+      const avgB = b.correctCount > 0 ? b.totalGuessMs / b.correctCount : Number.MAX_SAFE_INTEGER;
+      return avgA - avgB;
+    });
+
+    const awards: PodiumAward[] = [];
+    if (sorted[0] && sorted[0].score > 0) {
+      awards.push({
+        icon: '👑',
+        title: 'Regele Manelelor',
+        playerName: sorted[0].name,
+        avatar: sorted[0].avatar,
+        detail: `${sorted[0].score.toLocaleString('ro-RO')} puncte · ${sorted[0].correctCount}/${this.currentRoundNumber} ghicite`,
+      });
+    }
+
+    const fastest = sorted
+      .filter((p) => p.fastestGuessMs !== null)
+      .sort((a, b) => (a.fastestGuessMs ?? 999999) - (b.fastestGuessMs ?? 999999))[0];
+    if (fastest && fastest.fastestGuessMs !== null) {
+      awards.push({
+        icon: '⚡',
+        title: 'Cel mai rapid deget',
+        playerName: fastest.name,
+        avatar: fastest.avatar,
+        detail: `Ghicit fulger în ${(fastest.fastestGuessMs / 1000).toFixed(2)}s`,
+      });
+    }
+
+    const streaker = [...sorted].sort((a, b) => b.bestStreak - a.bestStreak)[0];
+    if (streaker && streaker.bestStreak >= 2) {
+      awards.push({
+        icon: '🔥',
+        title: 'Serie de foc',
+        playerName: streaker.name,
+        avatar: streaker.avatar,
+        detail: `${streaker.bestStreak} piese ghicite la rând`,
+      });
+    }
+
+    const tactician = [...sorted].sort((a, b) => b.powerUpsUsedTotal - a.powerUpsUsedTotal)[0];
+    if (tactician && tactician.powerUpsUsedTotal > 0) {
+      awards.push({
+        icon: '🧠',
+        title: 'Maestrul Strategiei',
+        playerName: tactician.name,
+        avatar: tactician.avatar,
+        detail: `${tactician.powerUpsUsedTotal} power-up-uri folosite`,
+      });
+    }
+
+    const playlistLabel = this.catalog.getPlaylistNames(this.settings.playlistSlugs);
+    this.currentPodium = {
+      standings: sorted.map((p) => ({
+        id: p.id,
+        name: p.name,
+        avatar: p.avatar,
+        isHost: p.isHost,
+        isConnected: p.isConnected,
+        score: p.score,
+        streak: p.streak,
+        bestStreak: p.bestStreak,
+        correctCount: p.correctCount,
+        tokensLeft: p.tokensLeft,
+        hasGuessedCurrent: p.hasGuessedCurrent,
+        lockedOutCurrent: p.lockedOutCurrent,
+        lastRoundPoints: p.lastRoundPoints,
+        lastRoundTimeMs: p.lastRoundTimeMs,
+        frozenUntil: null,
+        frozenByName: null,
+      })),
+      awards,
+      playlistLabel,
+      roundsPlayed: this.currentRoundNumber,
+    };
+
+    if (sorted[0]) {
+      this.catalog.recordMatchHistory({
+        roomCode: this.code,
+        playlistName: playlistLabel,
+        winnerName: sorted[0].name,
+        winnerScore: sorted[0].score,
+        playerCount: this.players.size,
+        roundsCount: this.currentRoundNumber,
+      });
+    }
+
+    this.callbacks.onBroadcastState(this);
+  }
+
+  private async pullNextPlayableSong(): Promise<PreparedRound | null> {
+    let attempts = 0;
+    while (this.candidateQueue.length > 0 && attempts < 12) {
+      attempts++;
+      const song = this.candidateQueue.shift()!;
+      const audio = await this.resolver.resolve(song);
+      if (audio) {
+        // Small randomized start offset (0–4s) inside the 30s preview when round <= 25s
+        const maxOffset = Math.max(0, 29 - this.settings.roundDurationSec);
+        const audioOffsetSec = maxOffset > 0 ? Math.floor(Math.random() * (maxOffset + 1)) : 0;
+        return { song, audio, audioOffsetSec };
+      }
+    }
+    return null;
+  }
+
+  private resetPlayerForRound(p: InternalPlayer) {
+    p.hasGuessedCurrent = false;
+    p.lockedOutCurrent = false;
+    p.lastRoundPoints = 0;
+    p.lastRoundTimeMs = null;
+    p.lastRoundIsFirst = false;
+    p.lastRoundStreakBonus = 0;
+    p.frozenUntil = null;
+    p.freezeImmunityUntil = 0;
+    p.frozenByName = null;
+    p.privateState = { usedPowerUpThisRound: false };
+  }
+
+  private clearPhaseTimer() {
+    if (this.phaseTimer) {
+      clearTimeout(this.phaseTimer);
+      this.phaseTimer = null;
+    }
+  }
+
+  private clearFreezeTimer(playerId: string) {
+    const t = this.freezeTimers.get(playerId);
+    if (t) {
+      clearTimeout(t);
+      this.freezeTimers.delete(playerId);
+    }
+  }
+
+  private clearAllFreezeTimers() {
+    for (const t of this.freezeTimers.values()) clearTimeout(t);
+    this.freezeTimers.clear();
+  }
+
+  private touch() {
+    this.lastActivityAt = Date.now();
+  }
+}

@@ -1,0 +1,625 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import {
+  CheckCircle2,
+  Coins,
+  Crown,
+  Headphones,
+  Lightbulb,
+  ListChecks,
+  Lock,
+  Mic,
+  Send,
+  Snowflake,
+  Sparkles,
+  Volume2,
+  X,
+  Zap,
+} from 'lucide-react';
+import type {
+  GuessEvaluation,
+  PowerUpType,
+  PublicRoomSnapshot,
+} from '@regele/shared';
+import { sfx } from '../lib/sfx.js';
+
+interface GameScreenProps {
+  room: PublicRoomSnapshot;
+  clockOffsetMs: number;
+  feedback: GuessEvaluation | null;
+  onSubmitGuess: (guess: string) => void;
+  onUsePowerUp: (type: PowerUpType, targetPlayerId?: string) => void;
+  onSubmitOption: (option: string) => void;
+}
+
+export function GameScreen({
+  room,
+  clockOffsetMs,
+  feedback,
+  onSubmitGuess,
+  onUsePowerUp,
+  onSubmitOption,
+}: GameScreenProps) {
+  const [guessText, setGuessText] = useState('');
+  const [nowMs, setNowMs] = useState(() => Date.now() + clockOffsetMs);
+  const [powerUpOpen, setPowerUpOpen] = useState(false);
+  const [freezePickerOpen, setFreezePickerOpen] = useState(false);
+  const [shakeKey, setShakeKey] = useState(0);
+
+  const inputRef = useRef<HTMLInputElement>(null);
+  const lastTickSecRef = useRef<number>(-1);
+  const prevFrozenRef = useRef<boolean>(false);
+
+  const self = room.players.find((p) => p.id === room.selfPlayerId);
+  const selfRank = room.players.findIndex((p) => p.id === room.selfPlayerId) + 1;
+  const round = room.round;
+
+  // High-frequency local timer tick synced to server clock
+  useEffect(() => {
+    const id = setInterval(() => {
+      setNowMs(Date.now() + clockOffsetMs);
+    }, 80);
+    return () => clearInterval(id);
+  }, [clockOffsetMs]);
+
+  // Reset local input state on new round
+  useEffect(() => {
+    setGuessText('');
+    setPowerUpOpen(false);
+    setFreezePickerOpen(false);
+    lastTickSecRef.current = -1;
+  }, [round?.roundNumber]);
+
+  // Shake input on wrong/close feedback
+  useEffect(() => {
+    if (!feedback) return;
+    if (feedback.status === 'correct') {
+      sfx.playCorrect();
+      setGuessText('');
+    } else if (feedback.status === 'close' || feedback.status === 'artist') {
+      sfx.playClose();
+      setShakeKey((k) => k + 1);
+    } else {
+      sfx.playWrong();
+      setShakeKey((k) => k + 1);
+    }
+  }, [feedback]);
+
+  const isFrozen = Boolean(self?.frozenUntil && self.frozenUntil > nowMs);
+  const freezeRemainingSec = isFrozen && self?.frozenUntil
+    ? Math.max(0, (self.frozenUntil - nowMs) / 1000)
+    : 0;
+
+  // Play ice sound when freshly frozen
+  useEffect(() => {
+    if (isFrozen && !prevFrozenRef.current) {
+      sfx.playFreeze();
+      setPowerUpOpen(false);
+      setFreezePickerOpen(false);
+    }
+    prevFrozenRef.current = isFrozen;
+  }, [isFrozen]);
+
+  // Countdown tick SFX
+  const remainingPlayingMs = round?.endsAt ? Math.max(0, round.endsAt - nowMs) : 0;
+  const remainingPlayingSec = Math.ceil(remainingPlayingMs / 1000);
+  const countdownSec = round?.countdownEndsAt
+    ? Math.max(1, Math.ceil((round.countdownEndsAt - nowMs) / 1000))
+    : 3;
+
+  useEffect(() => {
+    if (room.phase === 'countdown') {
+      if (countdownSec !== lastTickSecRef.current) {
+        lastTickSecRef.current = countdownSec;
+        sfx.playTick(false);
+      }
+    } else if (room.phase === 'playing' && remainingPlayingSec <= 5 && remainingPlayingSec >= 1) {
+      if (remainingPlayingSec !== lastTickSecRef.current) {
+        lastTickSecRef.current = remainingPlayingSec;
+        sfx.playTick(true);
+      }
+    }
+  }, [room.phase, countdownSec, remainingPlayingSec]);
+
+  const progressRatio = useMemo(() => {
+    if (!round?.durationMs) return 1;
+    return Math.max(0, Math.min(1, remainingPlayingMs / round.durationMs));
+  }, [remainingPlayingMs, round?.durationMs]);
+
+  const freezableRivals = useMemo(
+    () =>
+      room.players.filter(
+        (p) =>
+          p.id !== room.selfPlayerId &&
+          p.isConnected &&
+          !p.hasGuessedCurrent &&
+          !p.lockedOutCurrent &&
+          !(p.frozenUntil && p.frozenUntil > nowMs)
+      ),
+    [room.players, room.selfPlayerId, nowMs]
+  );
+
+  const canUsePowerUp =
+    room.phase === 'playing' &&
+    room.settings.powerUpsEnabled &&
+    Boolean(self && self.tokensLeft > 0) &&
+    !self?.hasGuessedCurrent &&
+    !self?.lockedOutCurrent &&
+    !room.privateState.usedPowerUpThisRound &&
+    !isFrozen;
+
+  const handleGuessSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = guessText.trim();
+    if (!cleaned || isFrozen || self?.hasGuessedCurrent || self?.lockedOutCurrent) return;
+    onSubmitGuess(cleaned);
+  };
+
+  if (!round || !self) return null;
+
+  // Dramatic 3-2-1 Countdown Screen
+  if (room.phase === 'countdown') {
+    return (
+      <div className="flex h-[100dvh] flex-col items-center justify-center px-6 text-center">
+        <motion.div
+          key={`round-badge-${round.roundNumber}`}
+          initial={{ opacity: 0, y: -12 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="mb-6 rounded-full border border-[#F5C542]/40 bg-[#F5C542]/12 px-5 py-1.5 text-xs font-extrabold uppercase tracking-[0.22em] text-[#FCE38A]"
+        >
+          Runda {round.roundNumber} / {round.totalRounds}
+        </motion.div>
+
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={countdownSec}
+            initial={{ scale: 0.45, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            exit={{ scale: 1.4, opacity: 0 }}
+            transition={{ duration: 0.35 }}
+            className="font-royal text-8xl sm:text-9xl font-black text-gold-24k drop-shadow-[0_0_45px_rgba(245,197,66,0.45)]"
+          >
+            {countdownSec}
+          </motion.div>
+        </AnimatePresence>
+
+        <p className="mt-6 text-sm font-semibold text-[#E6D5A9]/80">
+          {round.shouldPlayAudio
+            ? '🔊 Pregătește boxa — începe maneaua!'
+            : '📱 Ascultă boxa și fii gata de tastare!'}
+        </p>
+      </div>
+    );
+  }
+
+  const urgent = remainingPlayingSec <= 5;
+  const ringRadius = 56;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const dashOffset = ringCircumference * (1 - progressRatio);
+  const options = room.privateState.options;
+
+  return (
+    <div className="mx-auto flex h-[100dvh] max-w-xl flex-col justify-between overflow-hidden px-3.5 pb-3 pt-3">
+      {/* Top Status Strip */}
+      <div className="flex shrink-0 items-center justify-between gap-2 pr-11">
+        <div className="flex items-center gap-2">
+          <span className="rounded-xl border border-[#F5C542]/35 bg-[#1B1030]/90 px-2.5 py-1 text-xs font-extrabold text-[#FCE38A]">
+            Runda {round.roundNumber}/{round.totalRounds}
+          </span>
+          <span className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-black/40 px-2.5 py-1 text-xs font-bold text-[#E6D5A9]">
+            #{selfRank} · {self.score.toLocaleString('ro-RO')} pct
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          {room.settings.powerUpsEnabled && (
+            <span className="inline-flex items-center gap-1 rounded-xl border border-[#F5C542]/35 bg-[#F5C542]/12 px-2.5 py-1 text-xs font-extrabold text-[#FCE38A]">
+              <Coins className="h-3.5 w-3.5 text-[#F5C542]" />
+              ×{self.tokensLeft}
+            </span>
+          )}
+          <span className="hidden sm:inline-flex items-center gap-1 rounded-xl border border-white/10 bg-black/35 px-2 py-1 text-[11px] text-[#C8B998]">
+            {room.settings.audioMode === 'party' ? (
+              <Volume2 className="h-3.5 w-3.5 text-[#F5C542]" />
+            ) : (
+              <Headphones className="h-3.5 w-3.5 text-[#F5C542]" />
+            )}
+          </span>
+        </div>
+      </div>
+
+      {/* Center Stage: Spinning 24K Gold Vinyl + Countdown Ring + Private Clues */}
+      <div className="flex min-h-0 flex-1 flex-col items-center justify-center py-1">
+        <div className="relative flex items-center justify-center">
+          {/* SVG Circular Countdown Ring */}
+          <svg className="h-32 w-32 sm:h-40 sm:w-40 -rotate-90" viewBox="0 0 128 128">
+            <circle
+              cx="64"
+              cy="64"
+              r={ringRadius}
+              fill="none"
+              stroke="rgba(245,197,66,0.14)"
+              strokeWidth="6"
+            />
+            <circle
+              cx="64"
+              cy="64"
+              r={ringRadius}
+              fill="none"
+              stroke={urgent ? '#F43F5E' : '#F5C542'}
+              strokeWidth="6"
+              strokeLinecap="round"
+              strokeDasharray={ringCircumference}
+              strokeDashoffset={dashOffset}
+              className="transition-[stroke-dashoffset] duration-75"
+            />
+          </svg>
+
+          {/* Spinning 24K Gold Vinyl Disc inside ring */}
+          <div
+            className={`absolute flex h-24 w-24 sm:h-30 sm:w-30 items-center justify-center rounded-full border-2 ${
+              urgent
+                ? 'border-rose-400/70 shadow-[0_0_32px_rgba(244,63,94,0.45)]'
+                : 'border-[#F5C542]/65 shadow-[0_0_32px_rgba(245,197,66,0.3)]'
+            } bg-[radial-gradient(circle_at_center,#2b1c08_0%,#130b1f_42%,#090512_70%,#2a1e0a_100%)] animate-vinyl`}
+          >
+            {/* Vinyl grooves */}
+            <div className="absolute inset-2 rounded-full border border-[#F5C542]/18" />
+            <div className="absolute inset-4 rounded-full border border-[#F5C542]/14" />
+            <div className="absolute inset-6 rounded-full border border-[#F5C542]/12" />
+            {/* Center 24K Gold Label */}
+            <div className="flex h-11 w-11 sm:h-13 sm:w-13 flex-col items-center justify-center rounded-full bg-gradient-to-br from-[#FCE38A] via-[#F5C542] to-[#B47812] text-[#140B02] shadow-inner">
+              <span className="text-lg sm:text-xl font-black leading-none tabular-nums">
+                {remainingPlayingSec}
+              </span>
+              <span className="text-[8px] font-extrabold uppercase tracking-wider">sec</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Equalizer Pulse Bars */}
+        <div className="mt-2 flex h-4 items-end gap-1">
+          {[0, 0.15, 0.3, 0.1, 0.4, 0.2, 0.35].map((delay, i) => (
+            <span
+              key={i}
+              style={{ animationDelay: `${delay}s` }}
+              className={`eq-bar h-full w-1 rounded-full ${
+                urgent ? 'bg-rose-400' : 'bg-gradient-to-t from-[#C98A12] to-[#FCE38A]'
+              }`}
+            />
+          ))}
+        </div>
+
+        {/* Private Clues Revealed via Power-Ups */}
+        {(room.privateState.revealedArtist || room.privateState.revealedHint) && (
+          <div className="mt-2.5 flex w-full flex-col items-center gap-1.5">
+            {room.privateState.revealedArtist && (
+              <div className="inline-flex items-center gap-1.5 rounded-full border border-[#F5C542]/55 bg-[#F5C542]/18 px-3.5 py-1 text-xs font-extrabold text-[#FCE38A] shadow-md">
+                <Mic className="h-3.5 w-3.5 text-[#F5C542]" />
+                Artist: {room.privateState.revealedArtist}
+              </div>
+            )}
+            {room.privateState.revealedHint && (
+              <div className="rounded-2xl border border-[#F5C542]/45 bg-black/55 px-4 py-1.5 text-center font-mono text-xs sm:text-sm font-bold tracking-wider text-[#FCE38A]">
+                {room.privateState.revealedHint}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Live Guesser Ticker */}
+        {round.recentGuessers.length > 0 && (
+          <div className="mt-2.5 flex max-w-full flex-wrap items-center justify-center gap-1.5">
+            {round.recentGuessers.slice(-4).map((g) => (
+              <motion.span
+                key={g.playerId}
+                initial={{ scale: 0.7, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                className="inline-flex items-center gap-1 rounded-full border border-emerald-400/35 bg-emerald-950/60 px-2.5 py-0.5 text-[11px] font-bold text-emerald-200"
+              >
+                {g.isFirst ? '⚡' : g.avatar} {g.playerName} · {(g.timeMs / 1000).toFixed(1)}s
+              </motion.span>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Bottom Interactive Area (Keyboard-Safe) */}
+      <div className="relative shrink-0">
+        {/* Dramatic 10s Frozen Overlay */}
+        <AnimatePresence>
+          {isFrozen && (
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.96 }}
+              className="absolute inset-0 z-20 flex flex-col items-center justify-center rounded-3xl border-2 border-cyan-300/75 bg-[#091b2e]/92 p-4 text-center backdrop-blur-md shadow-[0_0_40px_rgba(34,211,238,0.35)]"
+            >
+              <Snowflake className="mb-1.5 h-8 w-8 animate-spin text-cyan-300" style={{ animationDuration: '5s' }} />
+              <div className="font-royal text-base font-extrabold tracking-wider text-cyan-100">
+                ÎNGHEȚAT DE {self.frozenByName?.toUpperCase()}!
+              </div>
+              <p className="mt-0.5 text-xs font-bold text-cyan-200/85 tabular-nums">
+                Tastatura blocată încă {freezeRemainingSec.toFixed(1)}s
+              </p>
+              <div className="mt-2.5 h-1.5 w-40 overflow-hidden rounded-full bg-cyan-950">
+                <div
+                  className="h-full bg-gradient-to-r from-cyan-400 to-sky-200 transition-all duration-75"
+                  style={{ width: `${Math.min(100, (freezeRemainingSec / 10) * 100)}%` }}
+                />
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Already Guessed Right State */}
+        {self.hasGuessedCurrent ? (
+          <motion.div
+            initial={{ scale: 0.92, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            className="card-royal-glow rounded-3xl border-emerald-400/50 p-4 text-center"
+          >
+            <div className="flex items-center justify-center gap-2 text-emerald-300">
+              <CheckCircle2 className="h-6 w-6" />
+              <span className="font-royal text-lg font-extrabold tracking-wide">
+                AI GHICIT! +{self.lastRoundPoints} PCT
+              </span>
+            </div>
+            <p className="mt-1 text-xs text-[#E6D5A9]/80">
+              {round.shouldPlayAudio
+                ? '🔊 Muzica continuă pentru ceilalți jucători până se termină runda...'
+                : 'Așteptăm să ghicească și ceilalți...'}
+            </p>
+          </motion.div>
+        ) : self.lockedOutCurrent ? (
+          <div className="card-royal rounded-3xl border-rose-500/40 p-4 text-center">
+            <div className="flex items-center justify-center gap-2 text-rose-300">
+              <Lock className="h-5 w-5" />
+              <span className="text-sm font-extrabold">Variantă greșită — blocat runda asta</span>
+            </div>
+            <p className="mt-1 text-xs text-[#C8B998]/75">
+              Pregătește-te pentru runda următoare!
+            </p>
+          </div>
+        ) : options ? (
+          /* 4-Options Power-Up Final Choice Grid */
+          <div className="card-royal-glow rounded-3xl p-3">
+            <div className="mb-2 flex items-center justify-between px-1">
+              <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#FCE38A]">
+                🎯 Alege varianta corectă (decizie finală!)
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {options.map((opt, idx) => (
+                <button
+                  key={opt}
+                  type="button"
+                  disabled={isFrozen}
+                  onClick={() => onSubmitOption(opt)}
+                  className="flex items-center gap-2.5 rounded-2xl border border-[#F5C542]/40 bg-black/50 px-3.5 py-3 text-left text-sm font-bold text-[#FBF7EE] transition-all hover:border-[#F5C542] hover:bg-[#F5C542]/15 active:scale-[0.98]"
+                >
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#F5C542]/20 text-xs font-extrabold text-[#FCE38A]">
+                    {String.fromCharCode(65 + idx)}
+                  </span>
+                  <span className="line-clamp-2 leading-tight">{opt}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : (
+          /* Standard Fast-Typing Input + Power-Up Button */
+          <div className="space-y-2">
+            {/* Live Feedback Pill */}
+            <AnimatePresence mode="wait">
+              {feedback && feedback.status !== 'correct' && (
+                <motion.div
+                  key={`${feedback.message}-${shakeKey}`}
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0, x: [0, -6, 6, -4, 4, 0] }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.3 }}
+                  className={`rounded-xl px-3 py-1.5 text-center text-xs font-bold ${
+                    feedback.status === 'close'
+                      ? 'border border-amber-400/50 bg-amber-950/70 text-amber-200'
+                      : feedback.status === 'artist'
+                        ? 'border border-purple-400/50 bg-purple-950/70 text-purple-200'
+                        : 'border border-rose-500/40 bg-rose-950/60 text-rose-200'
+                  }`}
+                >
+                  {feedback.message}
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            <form onSubmit={handleGuessSubmit} className="flex items-center gap-2">
+              {room.settings.powerUpsEnabled && (
+                <button
+                  type="button"
+                  disabled={!canUsePowerUp}
+                  onClick={() => {
+                    setFreezePickerOpen(false);
+                    setPowerUpOpen(true);
+                  }}
+                  className={`flex h-13 shrink-0 items-center gap-1 rounded-2xl border px-3 text-xs font-extrabold transition-all active:scale-95 ${
+                    canUsePowerUp
+                      ? 'border-[#F5C542]/60 bg-gradient-to-b from-[#F5C542]/25 to-[#B87D14]/20 text-[#FCE38A] shadow-lg shadow-[#F5C542]/15'
+                      : 'border-white/10 bg-black/35 text-[#C8B998]/40'
+                  }`}
+                  title="Power-up-uri"
+                >
+                  <Zap className="h-4 w-4 text-[#F5C542]" />
+                  <span>{self.tokensLeft}</span>
+                </button>
+              )}
+
+              <input
+                ref={inputRef}
+                type="text"
+                value={guessText}
+                onChange={(e) => setGuessText(e.target.value)}
+                disabled={isFrozen}
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="off"
+                spellCheck={false}
+                enterKeyHint="send"
+                placeholder="Scrie numele manelei..."
+                className="h-13 min-w-0 flex-1 rounded-2xl border border-[#F5C542]/40 bg-[#120920]/95 px-4 text-base font-semibold text-[#FBF7EE] placeholder:text-[#A99B7D]/55 focus:border-[#F5C542] focus:outline-none focus:ring-2 focus:ring-[#F5C542]/25"
+              />
+
+              <button
+                type="submit"
+                disabled={isFrozen || !guessText.trim()}
+                aria-label="Trimite răspuns"
+                className="btn-gold-24k flex h-13 w-13 shrink-0 items-center justify-center rounded-2xl"
+              >
+                <Send className="h-5 w-5" />
+              </button>
+            </form>
+          </div>
+        )}
+      </div>
+
+      {/* Power-Up Selection Bottom Sheet */}
+      <AnimatePresence>
+        {powerUpOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setPowerUpOpen(false)}
+            className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-3 backdrop-blur-sm"
+          >
+            <motion.div
+              initial={{ y: 80, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: 80, opacity: 0 }}
+              onClick={(e) => e.stopPropagation()}
+              className="card-royal-glow w-full max-w-md rounded-3xl p-4"
+            >
+              <div className="mb-3 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="h-4 w-4 text-[#F5C542]" />
+                  <h3 className="font-royal text-sm font-extrabold tracking-wider text-gold-24k">
+                    {freezePickerOpen ? 'ALEGE ȚINTA DE ÎNGHEȚAT (10S)' : `POWER-UP-URI (${self.tokensLeft} JETOANE)`}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPowerUpOpen(false)}
+                  className="rounded-lg p-1 text-[#C8B998] hover:text-white"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+
+              {freezePickerOpen ? (
+                <div className="space-y-2">
+                  {freezableRivals.length === 0 ? (
+                    <p className="py-4 text-center text-xs text-[#C8B998]">
+                      Nu există adversari eligibili în acest moment.
+                    </p>
+                  ) : (
+                    freezableRivals.map((rival) => (
+                      <button
+                        key={rival.id}
+                        type="button"
+                        onClick={() => {
+                          onUsePowerUp('freeze', rival.id);
+                          setPowerUpOpen(false);
+                          setFreezePickerOpen(false);
+                        }}
+                        className="flex w-full items-center justify-between rounded-2xl border border-cyan-400/35 bg-cyan-950/40 px-4 py-3 text-left transition-all hover:border-cyan-300 active:scale-98"
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <span className="text-xl">{rival.avatar}</span>
+                          <div>
+                            <div className="text-sm font-bold text-[#FBF7EE]">{rival.name}</div>
+                            <div className="text-[11px] text-cyan-200/75">
+                              {rival.score.toLocaleString('ro-RO')} pct
+                            </div>
+                          </div>
+                        </div>
+                        <span className="inline-flex items-center gap-1 rounded-xl bg-cyan-400/20 px-2.5 py-1 text-xs font-extrabold text-cyan-200">
+                          <Snowflake className="h-3.5 w-3.5" />
+                          Îngheață 10s
+                        </span>
+                      </button>
+                    ))
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setFreezePickerOpen(false)}
+                    className="mt-1 w-full rounded-xl border border-white/10 py-2 text-xs font-bold text-[#C8B998]"
+                  >
+                    ← Înapoi
+                  </button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    disabled={freezableRivals.length === 0}
+                    onClick={() => setFreezePickerOpen(true)}
+                    className="flex flex-col items-start rounded-2xl border border-cyan-400/35 bg-cyan-950/35 p-3.5 text-left transition-all hover:border-cyan-300 disabled:opacity-40 active:scale-95"
+                  >
+                    <Snowflake className="mb-1.5 h-5 w-5 text-cyan-300" />
+                    <span className="text-sm font-extrabold text-[#FBF7EE]">Blochează 10s</span>
+                    <span className="mt-0.5 text-[11px] text-[#C8B998]">
+                      Îngheață tastatura unui rival
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onUsePowerUp('artist');
+                      setPowerUpOpen(false);
+                    }}
+                    className="flex flex-col items-start rounded-2xl border border-[#F5C542]/35 bg-[#F5C542]/12 p-3.5 text-left transition-all hover:border-[#F5C542] active:scale-95"
+                  >
+                    <Mic className="mb-1.5 h-5 w-5 text-[#F5C542]" />
+                    <span className="text-sm font-extrabold text-[#FBF7EE]">Cine Cântă?</span>
+                    <span className="mt-0.5 text-[11px] text-[#C8B998]">
+                      Îți arată numele artistului
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onUsePowerUp('hint');
+                      setPowerUpOpen(false);
+                    }}
+                    className="flex flex-col items-start rounded-2xl border border-amber-400/35 bg-amber-950/35 p-3.5 text-left transition-all hover:border-amber-300 active:scale-95"
+                  >
+                    <Lightbulb className="mb-1.5 h-5 w-5 text-amber-300" />
+                    <span className="text-sm font-extrabold text-[#FBF7EE]">Indiciu Litere</span>
+                    <span className="mt-0.5 text-[11px] text-[#C8B998]">
+                      Dezvăluie o parte din titlu
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onUsePowerUp('options');
+                      setPowerUpOpen(false);
+                    }}
+                    className="flex flex-col items-start rounded-2xl border border-fuchsia-400/35 bg-fuchsia-950/35 p-3.5 text-left transition-all hover:border-fuchsia-300 active:scale-95"
+                  >
+                    <ListChecks className="mb-1.5 h-5 w-5 text-fuchsia-300" />
+                    <span className="text-sm font-extrabold text-[#FBF7EE]">4 Variante</span>
+                    <span className="mt-0.5 text-[11px] text-[#C8B998]">
+                      Alegi din 4 titluri (1 click final)
+                    </span>
+                  </button>
+                </div>
+              )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
