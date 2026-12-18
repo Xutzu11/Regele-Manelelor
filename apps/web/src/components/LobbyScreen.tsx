@@ -66,23 +66,35 @@ export function LobbyScreen({
   const filteredPlaylists = useMemo(() => {
     return playlists.filter((pl) => {
       if (catFilter === 'all') return true;
-      if (catFilter === 'era') return pl.category === 'era' || pl.category === 'all';
+      if (catFilter === 'era') return pl.category === 'era';
       if (catFilter === 'mood') return pl.category === 'mood' || pl.category === 'curated';
       if (catFilter === 'artist') return pl.category === 'artist';
       return true;
     });
   }, [playlists, catFilter]);
 
+  const handleCategoryChange = (nextCat: string) => {
+    if (nextCat === catFilter) return;
+    setCatFilter(nextCat);
+    if (!isHost) return;
+    if (nextCat === 'all') {
+      onUpdateSettings({ playlistSlugs: ['toate-piesele'] });
+    } else {
+      onUpdateSettings({ playlistSlugs: [] });
+    }
+  };
+
   const togglePlaylist = (slug: string) => {
     if (!isHost) return;
     if (slug === 'toate-piesele') {
-      onUpdateSettings({ playlistSlugs: ['toate-piesele'] });
+      const isSelected = settings.playlistSlugs.includes('toate-piesele');
+      onUpdateSettings({ playlistSlugs: isSelected ? [] : ['toate-piesele'] });
       return;
     }
     const current = settings.playlistSlugs.filter((s) => s !== 'toate-piesele');
     const exists = current.includes(slug);
     const next = exists ? current.filter((s) => s !== slug) : [...current, slug];
-    onUpdateSettings({ playlistSlugs: next.length > 0 ? next : ['toate-piesele'] });
+    onUpdateSettings({ playlistSlugs: next });
   };
 
   const handleCopyInvite = async () => {
@@ -223,7 +235,7 @@ export function LobbyScreen({
                   type="button"
                   disabled={!isHost}
                   onClick={() => onUpdateSettings({ roundsCount: r })}
-                  className={`rounded-lg py-2 text-xs font-extrabold transition-all ${
+                  className={`rounded-lg py-2.5 text-sm font-extrabold transition-all ${
                     settings.roundsCount === r
                       ? 'bg-[#F5C542]/22 text-[#FCE38A] border border-[#F5C542]/50'
                       : 'text-[#C8B998]/70 hover:text-[#FBF7EE]'
@@ -240,8 +252,8 @@ export function LobbyScreen({
               <span className="text-[11px] font-bold uppercase tracking-wider text-[#E6D5A9]/75">
                 Muzică
               </span>
-              <span className="text-[10px] text-[#C8B998]/60">
-                {settings.audioMode === 'party' ? 'Doar gazda' : 'Pe toate telefoanele'}
+              <span className="text-[11px] text-[#C8B998]/60">
+                {settings.audioMode === 'party' ? 'Doar gazda' : 'Toate telefoanele'}
               </span>
             </div>
             <div className="grid grid-cols-2 gap-1 rounded-xl bg-black/40 p-1 border border-white/8">
@@ -249,26 +261,26 @@ export function LobbyScreen({
                 type="button"
                 disabled={!isHost}
                 onClick={() => onUpdateSettings({ audioMode: 'party' })}
-                className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-bold transition-all ${
+                className={`flex items-center justify-center gap-1.5 rounded-lg py-2.5 text-sm font-bold transition-all ${
                   settings.audioMode === 'party'
                     ? 'bg-[#F5C542]/22 text-[#FCE38A] border border-[#F5C542]/50'
                     : 'text-[#C8B998]/70 hover:text-[#FBF7EE]'
                 }`}
               >
-                <Volume2 className="h-3.5 w-3.5" />
+                <Volume2 className="h-4 w-4" />
                 Boxă
               </button>
               <button
                 type="button"
                 disabled={!isHost}
                 onClick={() => onUpdateSettings({ audioMode: 'remote' })}
-                className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-bold transition-all ${
+                className={`flex items-center justify-center gap-1.5 rounded-lg py-2.5 text-sm font-bold transition-all ${
                   settings.audioMode === 'remote'
                     ? 'bg-[#F5C542]/22 text-[#FCE38A] border border-[#F5C542]/50'
                     : 'text-[#C8B998]/70 hover:text-[#FBF7EE]'
                 }`}
               >
-                <Headphones className="h-3.5 w-3.5" />
+                <Headphones className="h-4 w-4" />
                 Online
               </button>
             </div>
@@ -293,7 +305,7 @@ export function LobbyScreen({
                 type="button"
                 disabled={!isHost}
                 onClick={() => onUpdateSettings({ difficulty: d.id })}
-                className={`rounded-lg py-2 text-xs font-bold transition-all ${
+                className={`rounded-lg py-2.5 text-sm font-bold transition-all ${
                   settings.difficulty === d.id
                     ? 'bg-[#F5C542]/22 text-[#FCE38A] border border-[#F5C542]/50'
                     : 'text-[#C8B998]/70 hover:text-[#FBF7EE]'
@@ -311,13 +323,13 @@ export function LobbyScreen({
             Album / Playlist
           </span>
 
-          <div className="mb-2.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          <div className="mb-3 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
             {CATEGORIES.map((c) => (
               <button
                 key={c.id}
                 type="button"
-                onClick={() => setCatFilter(c.id)}
-                className={`shrink-0 rounded-full px-3 py-1 text-[11px] font-bold transition-all ${
+                onClick={() => handleCategoryChange(c.id)}
+                className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-bold transition-all ${
                   catFilter === c.id
                     ? 'bg-[#F5C542] text-[#140B02]'
                     : 'border border-white/10 bg-black/35 text-[#C8B998]/80'
@@ -328,7 +340,7 @@ export function LobbyScreen({
             ))}
           </div>
 
-          <div className="grid max-h-64 grid-cols-2 gap-2 overflow-y-auto pr-0.5">
+          <div className="grid grid-cols-2 gap-2">
             {filteredPlaylists.map((pl) => {
               const selected = settings.playlistSlugs.includes(pl.slug);
               return (
@@ -337,7 +349,7 @@ export function LobbyScreen({
                   type="button"
                   disabled={!isHost}
                   onClick={() => togglePlaylist(pl.slug)}
-                  className={`flex items-center gap-2.5 rounded-2xl border px-3 py-2.5 text-left transition-all ${
+                  className={`flex items-center gap-2.5 rounded-2xl border px-3 py-3 text-left transition-all ${
                     selected
                       ? 'border-[#F5C542] bg-[#F5C542]/16 shadow-sm shadow-[#F5C542]/15'
                       : 'border-white/8 bg-black/30 hover:border-[#F5C542]/35'
@@ -348,17 +360,17 @@ export function LobbyScreen({
                       src={pl.coverImageUrl}
                       alt={pl.name}
                       loading="lazy"
-                      className="h-9 w-9 shrink-0 rounded-full border border-[#F5C542]/55 object-cover shadow-sm"
+                      className="h-10 w-10 shrink-0 rounded-full border border-[#F5C542]/55 object-cover shadow-sm"
                     />
                   ) : (
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-black/40 text-lg">
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-black/40 text-xl">
                       {pl.coverEmoji}
                     </span>
                   )}
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-xs font-bold text-[#FBF7EE]">{pl.name}</div>
+                    <div className="truncate text-[13px] font-bold text-[#FBF7EE]">{pl.name}</div>
                   </div>
-                  {selected && <Check className="h-3.5 w-3.5 shrink-0 text-[#F5C542]" />}
+                  {selected && <Check className="h-4 w-4 shrink-0 text-[#F5C542]" />}
                 </button>
               );
             })}
@@ -378,16 +390,20 @@ export function LobbyScreen({
           {isHost ? (
             <button
               type="button"
-              disabled={starting || room.availableSongsForSettings < 3}
+              disabled={starting || settings.playlistSlugs.length === 0 || room.availableSongsForSettings < 3}
               onClick={() => {
                 unlockMobileAudio();
                 sfx.unlock();
                 onStartGame();
               }}
-              className="btn-gold-24k flex w-full items-center justify-center gap-2 rounded-2xl py-3.5 text-sm font-extrabold uppercase tracking-widest"
+              className="btn-gold-24k flex w-full items-center justify-center gap-2 rounded-2xl py-4 text-sm font-extrabold uppercase tracking-widest"
             >
               <Play className="h-4.5 w-4.5 fill-current" />
-              {starting ? 'Se încarcă...' : 'Începe Jocul'}
+              {starting
+                ? 'Se încarcă...'
+                : settings.playlistSlugs.length === 0
+                  ? 'Alege un album'
+                  : 'Începe Jocul'}
             </button>
           ) : (
             <div

@@ -52,7 +52,7 @@ export function HomeScreen({
         initial={{ opacity: 0, y: 14 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.4 }}
-        className="w-full max-w-sm"
+        className="w-full max-w-md"
       >
         <div className="mb-8">
           <GoldCrownLogo />
@@ -127,7 +127,7 @@ export function HomeScreen({
                     key={em}
                     type="button"
                     onClick={() => setAvatar(em)}
-                    className={`flex h-10 items-center justify-center rounded-xl text-lg transition-all active:scale-90 ${
+                    className={`flex h-11 items-center justify-center rounded-xl text-xl transition-all active:scale-90 ${
                       active
                         ? 'border border-[#F5C542] bg-[#F5C542]/20 shadow-sm shadow-[#F5C542]/25'
                         : 'border border-white/8 bg-black/30 opacity-75 hover:opacity-100'
@@ -148,7 +148,7 @@ export function HomeScreen({
             <button
               type="submit"
               disabled={loading || !name.trim() || (mode === 'join' && roomCode.trim().length < 3)}
-              className="btn-gold-24k flex w-full items-center justify-center gap-2 rounded-2xl py-3.5 text-sm font-extrabold uppercase tracking-widest"
+              className="btn-gold-24k flex w-full items-center justify-center gap-2 rounded-2xl py-4 text-sm font-extrabold uppercase tracking-widest"
             >
               {loading ? (
                 <span>Se conectează...</span>

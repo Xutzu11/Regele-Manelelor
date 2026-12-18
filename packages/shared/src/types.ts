@@ -54,7 +54,7 @@ export const RoomPhaseSchema = z.enum([
 export type RoomPhase = z.infer<typeof RoomPhaseSchema>;
 
 export const RoomSettingsSchema = z.object({
-  playlistSlugs: z.array(z.string().min(1)).min(1),
+  playlistSlugs: z.array(z.string().min(1)),
   roundsCount: RoundsCountSchema,
   roundDurationSec: RoundDurationSchema,
   difficulty: DifficultySchema,

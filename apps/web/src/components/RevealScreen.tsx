@@ -7,6 +7,7 @@ import {
   Crown,
   Disc3,
   Flame,
+  Square,
   Zap,
 } from 'lucide-react';
 import type { PublicRoomSnapshot } from '@regele/shared';
@@ -15,15 +16,28 @@ interface RevealScreenProps {
   room: PublicRoomSnapshot;
   clockOffsetMs: number;
   onNextRound: () => void;
+  onEndGame: () => void;
 }
 
-export function RevealScreen({ room, clockOffsetMs, onNextRound }: RevealScreenProps) {
+export function RevealScreen({
+  room,
+  clockOffsetMs,
+  onNextRound,
+  onEndGame,
+}: RevealScreenProps) {
   const reveal = room.reveal;
   const self = room.players.find((p) => p.id === room.selfPlayerId);
   const isHost = Boolean(self?.isHost);
+  const [confirmEnd, setConfirmEnd] = useState(false);
   const [remainingMs, setRemainingMs] = useState(() =>
     reveal ? Math.max(0, reveal.nextRoundAt - (Date.now() + clockOffsetMs)) : 6500
   );
+
+  useEffect(() => {
+    if (!confirmEnd) return;
+    const t = setTimeout(() => setConfirmEnd(false), 3000);
+    return () => clearTimeout(t);
+  }, [confirmEnd]);
 
   useEffect(() => {
     if (!reveal) return;
@@ -42,15 +56,42 @@ export function RevealScreen({ room, clockOffsetMs, onNextRound }: RevealScreenP
   const progressPct = Math.max(0, Math.min(100, (remainingMs / totalMs) * 100));
 
   return (
-    <div className="mx-auto flex min-h-[100dvh] max-w-xl flex-col justify-between px-4 pb-5 pt-4">
+    <div className="mx-auto flex min-h-[100dvh] max-w-xl flex-col justify-between px-4 pb-5 pt-3">
       <div>
-        <div className="mb-2 flex items-center justify-between pr-10">
-          <span className="rounded-xl border border-[#F5C542]/30 bg-[#F5C542]/10 px-2.5 py-1 text-[11px] font-extrabold uppercase tracking-wider text-[#FCE38A]">
-            Runda {reveal.roundNumber} / {reveal.totalRounds}
+        <div
+          className={`mb-2.5 flex items-center justify-between gap-2 ${
+            room.round?.shouldPlayAudio ? 'pr-12' : ''
+          }`}
+        >
+          <span className="flex h-9 items-center rounded-xl border border-[#F5C542]/30 bg-[#F5C542]/10 px-3 text-xs sm:text-sm font-extrabold uppercase tracking-wider text-[#FCE38A]">
+            Runda {reveal.roundNumber}/{reveal.totalRounds}
           </span>
-          <span className="text-xs font-semibold text-[#C8B998]/70 tabular-nums">
-            {reveal.isFinalRound ? `Podium în ${secsLeft}s` : `Următoarea în ${secsLeft}s`}
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="text-xs sm:text-sm font-semibold text-[#C8B998]/75 tabular-nums">
+              {reveal.isFinalRound ? `Podium ${secsLeft}s` : `${secsLeft}s`}
+            </span>
+            {isHost && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (!confirmEnd) {
+                    setConfirmEnd(true);
+                    return;
+                  }
+                  setConfirmEnd(false);
+                  onEndGame();
+                }}
+                className={`flex h-9 items-center gap-1 rounded-xl border px-2.5 text-xs font-bold transition-all active:scale-95 ${
+                  confirmEnd
+                    ? 'border-rose-400 bg-rose-600/90 text-white'
+                    : 'border-white/12 bg-black/40 text-[#C8B998]/85 hover:border-rose-400/50 hover:text-rose-200'
+                }`}
+              >
+                <Square className="h-3 w-3 fill-current" />
+                {confirmEnd ? 'Sigur?' : 'Încheie'}
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Sleek 24K Gold Reveal Timer Bar */}

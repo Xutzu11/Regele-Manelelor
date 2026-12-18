@@ -344,12 +344,14 @@ export default function App() {
           onUsePowerUp={handleUsePowerUp}
           onSubmitOption={handleSubmitOption}
           onGiveUp={handleGiveUp}
+          onEndGame={handleReturnLobby}
         />
       ) : room.phase === 'reveal' ? (
         <RevealScreen
           room={room}
           clockOffsetMs={clockOffsetMs}
           onNextRound={handleNextRound}
+          onEndGame={handleReturnLobby}
         />
       ) : (
         <PodiumScreen

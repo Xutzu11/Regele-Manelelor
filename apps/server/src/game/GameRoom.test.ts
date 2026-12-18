@@ -248,4 +248,40 @@ describe('GameRoom Engine', () => {
     assert.equal(p1.player.gaveUpCurrent, true);
     assert.equal(p1.player.lockedOutCurrent, true);
   });
+
+  it('blocks start when playlistSlugs is empty and allows host to end game mid-round', async () => {
+    const { appDb, dbPath } = createTempDbWithSongs();
+    const catalog = new CatalogRepository(appDb);
+    const room = new GameRoom('END1', catalog, mockResolver, {
+      onBroadcastState: () => {},
+      onToast: () => {},
+      onPlayerFeedback: () => {},
+    });
+    cleanups.push(() => {
+      room.destroy();
+      appDb.sqlite.close();
+      try { fs.unlinkSync(dbPath); } catch {}
+    });
+
+    const host = room.addPlayer('h1', 'Rege', '👑', true);
+    assert.ok('player' in host);
+
+    // Clear playlist selection -> 0 available songs and cannot start
+    const upd = room.updateSettings('h1', { playlistSlugs: [] });
+    assert.equal(upd.ok, true);
+    assert.equal(room.getSnapshotForPlayer(host.player.id).availableSongsForSettings, 0);
+    const failStart = await room.startGame('h1');
+    assert.equal(failStart.ok, false);
+
+    // Restore selection, start game, then end game mid-round back to lobby
+    room.updateSettings('h1', { playlistSlugs: ['toate-piesele'] });
+    const okStart = await room.startGame('h1');
+    assert.equal(okStart.ok, true);
+    (room as unknown as { enterPlayingPhase: () => void }).enterPlayingPhase();
+    assert.equal(room.getPhase(), 'playing');
+
+    const endRes = room.returnToLobby('h1');
+    assert.equal(endRes.ok, true);
+    assert.equal(room.getPhase(), 'lobby');
+  });
 });

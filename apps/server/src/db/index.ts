@@ -220,7 +220,8 @@ export class CatalogRepository implements ICatalogRepository {
   }
 
   getSongsForSelection(playlistSlugs: string[], difficulty: Difficulty): CatalogSong[] {
-    const useAll = playlistSlugs.length === 0 || playlistSlugs.includes('toate-piesele');
+    if (playlistSlugs.length === 0) return [];
+    const useAll = playlistSlugs.includes('toate-piesele');
     let rows: SongDbRow[];
 
     if (useAll) {

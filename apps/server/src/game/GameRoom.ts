@@ -151,6 +151,10 @@ export class GameRoom {
   }
 
   public refreshAvailableSongsCount() {
+    if (this.settings.playlistSlugs.length === 0) {
+      this.availableSongsCache = 0;
+      return;
+    }
     this.availableSongsCache = this.catalog.getSongsForSelection(
       this.settings.playlistSlugs,
       this.settings.difficulty
@@ -325,9 +329,7 @@ export class GameRoom {
       ...this.settings,
       ...patch,
       playlistSlugs:
-        patch.playlistSlugs && patch.playlistSlugs.length > 0
-          ? patch.playlistSlugs
-          : this.settings.playlistSlugs,
+        patch.playlistSlugs !== undefined ? patch.playlistSlugs : this.settings.playlistSlugs,
     };
 
     this.refreshAvailableSongsCount();
@@ -349,6 +351,13 @@ export class GameRoom {
       return { ok: false, error: 'Jocul este deja în desfășurare.' };
     }
 
+    if (this.settings.playlistSlugs.length === 0) {
+      return {
+        ok: false,
+        error: 'Selectează cel puțin un album.',
+      };
+    }
+
     const pool = this.catalog.getSongsForSelection(
       this.settings.playlistSlugs,
       this.settings.difficulty
@@ -356,7 +365,7 @@ export class GameRoom {
     if (pool.length < 3) {
       return {
         ok: false,
-        error: 'Nu există destule piese active în acest playlist. Alege „Toate Piesele” sau dificultatea „Expert”.',
+        error: 'Prea puține piese pentru selecția asta.',
       };
     }
 

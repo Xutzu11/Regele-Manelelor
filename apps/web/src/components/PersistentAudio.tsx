@@ -175,10 +175,10 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
           }
         }
 
-        const startPlayback = () => {
+        const seekAndPlay = () => {
           try {
-            if (targetSec > 0 && Number.isFinite(audio.duration || 30)) {
-              audio.currentTime = Math.min(targetSec, Math.max(0, (audio.duration || 29) - 1));
+            if (targetSec > 0 && Number.isFinite(audio.duration) && audio.duration > 1) {
+              audio.currentTime = Math.min(targetSec, Math.max(0, audio.duration - 1));
             }
           } catch {}
           safeSetVolume(audio, 1);
@@ -188,16 +188,15 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
         };
 
         if (audio.readyState >= 2) {
-          startPlayback();
+          seekAndPlay();
         } else {
-          const onCanPlay = () => {
-            audio.removeEventListener('canplay', onCanPlay);
-            startPlayback();
+          const onReady = () => {
+            audio.removeEventListener('loadedmetadata', onReady);
+            audio.removeEventListener('canplay', onReady);
+            seekAndPlay();
           };
-          audio.addEventListener('canplay', onCanPlay);
-          audio.play().catch(() => {
-            setAutoplayBlocked(true);
-          });
+          audio.addEventListener('loadedmetadata', onReady);
+          audio.addEventListener('canplay', onReady);
         }
       }
       return;
@@ -241,7 +240,7 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
   }
 
   return (
-    <div className="fixed top-3 right-3 z-50 flex items-center gap-2">
+    <div className="fixed top-3 right-3.5 z-50 flex items-center gap-2">
       {autoplayBlocked && phase === 'playing' && (
         <button
           type="button"
