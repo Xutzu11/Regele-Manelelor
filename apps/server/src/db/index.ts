@@ -250,11 +250,13 @@ export class CatalogRepository implements ICatalogRepository {
     }
 
     let sliced = rows;
-    if (difficulty === 'hits' && rows.length > 35) {
-      const keepCount = Math.min(450, Math.max(35, Math.ceil(rows.length * 0.16)));
+    if (difficulty === 'hits' && rows.length > 30) {
+      // Top 5% most famous hits (min 30 for a full 30-round match, max 150 mega-hits)
+      const keepCount = Math.min(150, Math.max(30, Math.ceil(rows.length * 0.05)));
       sliced = rows.slice(0, keepCount);
-    } else if (difficulty === 'medium' && rows.length > 50) {
-      const keepCount = Math.min(1200, Math.max(50, Math.ceil(rows.length * 0.5)));
+    } else if (difficulty === 'medium' && rows.length > 60) {
+      // Top 25% known tracks (min 60, max 600)
+      const keepCount = Math.min(600, Math.max(60, Math.ceil(rows.length * 0.25)));
       sliced = rows.slice(0, keepCount);
     }
 

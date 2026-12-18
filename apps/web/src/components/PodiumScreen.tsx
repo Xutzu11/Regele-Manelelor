@@ -163,7 +163,7 @@ export function PodiumScreen({ room, onPlayAgain, onReturnLobby }: PodiumScreenP
 
         {/* Staged 3 -> 2 -> 1 Royal Podium */}
         <div className="mb-5 grid grid-cols-3 items-end gap-2.5 sm:gap-4 pt-9">
-          {/* 2nd Place — Prințul */}
+          {/* 2nd Place — Prințul / Prințesa */}
           <div className="flex flex-col items-center">
             {second && showSecond && (
               <motion.div
@@ -180,22 +180,51 @@ export function PodiumScreen({ room, onPlayAgain, onReturnLobby }: PodiumScreenP
                 <span className="mt-2 max-w-full truncate text-xs sm:text-sm font-extrabold text-[#FBF7EE]">
                   {second.name}
                 </span>
-                <span className="text-[11px] font-bold text-slate-300/90 tabular-nums">
-                  {second.score.toLocaleString('ro-RO')}
-                </span>
               </motion.div>
             )}
-            <div className="flex h-26 sm:h-32 w-full flex-col items-center justify-start rounded-t-2xl border border-slate-300/30 bg-gradient-to-b from-slate-300/20 to-black/45 pt-3">
-              <span className="font-royal text-2xl font-black text-slate-200">2</span>
-              {second && (
-                <span className="mt-0.5 text-[9px] font-black uppercase tracking-widest text-slate-200/80">
-                  {secondTitle}
+            <div
+              className={`flex min-h-[140px] sm:min-h-[154px] w-full flex-col items-center rounded-t-2xl border border-slate-300/35 bg-gradient-to-b from-slate-300/22 via-slate-400/10 to-black/50 px-1.5 py-2.5 ${
+                second ? 'justify-between' : 'justify-center opacity-45'
+              }`}
+            >
+              <div className="flex flex-col items-center">
+                <span className="font-royal text-2xl sm:text-3xl font-black leading-none text-slate-100">
+                  2
                 </span>
+                {second && showSecond && (
+                  <motion.span
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    className="mt-1 text-[9px] font-black uppercase tracking-[0.14em] text-slate-200/85"
+                  >
+                    {secondTitle}
+                  </motion.span>
+                )}
+              </div>
+
+              {second && showSecond && (
+                <motion.div
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: 0.12 }}
+                  className="flex w-full flex-col items-center"
+                >
+                  <div className="mb-2 h-px w-10 bg-gradient-to-r from-transparent via-slate-300/45 to-transparent" />
+                  <div className="flex items-baseline gap-0.5 tabular-nums">
+                    <span className="text-sm sm:text-base font-black leading-none text-slate-100">
+                      {second.score.toLocaleString('ro-RO')}
+                    </span>
+                    <span className="text-[9px] font-bold uppercase text-slate-300/70">pct</span>
+                  </div>
+                  <span className="mt-1.5 rounded-full border border-slate-300/20 bg-black/35 px-2 py-0.5 text-[10px] font-semibold text-slate-200/80 tabular-nums">
+                    {second.correctCount}/{podium.roundsPlayed} ghicite
+                  </span>
+                </motion.div>
               )}
             </div>
           </div>
 
-          {/* 1st Place — Regele (Grand Reveal + Descending 24K Crown + Money Rain + Victory Beat) */}
+          {/* 1st Place — Regele / Regina (Grand Reveal + Descending 24K Crown + Money Rain + Victory Beat) */}
           <div className="flex flex-col items-center">
             {first && showFirst && (
               <motion.div
@@ -217,26 +246,57 @@ export function PodiumScreen({ room, onPlayAgain, onReturnLobby }: PodiumScreenP
                 <span className="mt-2 max-w-full truncate text-sm sm:text-base font-black text-[#FCE38A]">
                   {first.name}
                 </span>
-                <span className="text-xs font-extrabold text-[#F5C542] tabular-nums">
-                  {first.score.toLocaleString('ro-RO')}
-                </span>
               </motion.div>
             )}
             <div
-              className={`flex h-36 sm:h-42 w-full flex-col items-center justify-start rounded-t-2xl border-2 pt-3 transition-shadow duration-500 ${
+              className={`flex min-h-[172px] sm:min-h-[190px] w-full flex-col items-center justify-between rounded-t-2xl border-2 px-1.5 py-3 transition-shadow duration-500 ${
                 showFirst
-                  ? 'border-[#F5C542]/85 bg-gradient-to-b from-[#F5C542]/35 via-[#C98A12]/18 to-black/55 shadow-[0_0_44px_rgba(245,197,66,0.38)]'
+                  ? 'border-[#F5C542]/85 bg-gradient-to-b from-[#F5C542]/35 via-[#C98A12]/18 to-black/60 shadow-[0_0_44px_rgba(245,197,66,0.38)]'
                   : 'border-[#F5C542]/35 bg-gradient-to-b from-[#F5C542]/12 to-black/55'
               }`}
             >
-              <span className="font-royal text-3xl font-black text-gold-24k">1</span>
-              <span className="mt-0.5 text-[9px] font-black uppercase tracking-widest text-[#FCE38A]">
-                {firstTitle}
-              </span>
+              <div className="flex flex-col items-center">
+                <span className="font-royal text-3xl sm:text-4xl font-black leading-none text-gold-24k">
+                  1
+                </span>
+                {first && showFirst && (
+                  <motion.span
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    className="mt-1 text-[10px] font-black uppercase tracking-[0.16em] text-[#FCE38A]"
+                  >
+                    {firstTitle}
+                  </motion.span>
+                )}
+              </div>
+
+              {first && showFirst && (
+                <motion.div
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: 0.16 }}
+                  className="flex w-full flex-col items-center"
+                >
+                  <div className="mb-2.5 flex items-center gap-1.5">
+                    <span className="h-px w-5 bg-gradient-to-r from-transparent to-[#F5C542]/70" />
+                    <span className="h-1.5 w-1.5 rotate-45 bg-[#FCE38A]/85" />
+                    <span className="h-px w-5 bg-gradient-to-l from-transparent to-[#F5C542]/70" />
+                  </div>
+                  <div className="flex items-baseline gap-0.5 tabular-nums">
+                    <span className="text-base sm:text-lg font-black leading-none text-[#FFF4C2]">
+                      {first.score.toLocaleString('ro-RO')}
+                    </span>
+                    <span className="text-[9px] font-bold uppercase text-[#F5C542]/85">pct</span>
+                  </div>
+                  <span className="mt-2 rounded-full border border-[#F5C542]/35 bg-black/40 px-2.5 py-0.5 text-[10px] font-bold text-[#FCE38A] tabular-nums">
+                    {first.correctCount}/{podium.roundsPlayed} ghicite
+                  </span>
+                </motion.div>
+              )}
             </div>
           </div>
 
-          {/* 3rd Place — Boierul */}
+          {/* 3rd Place — Boierul / Domnița */}
           <div className="flex flex-col items-center">
             {third && showThird && (
               <motion.div
@@ -253,17 +313,46 @@ export function PodiumScreen({ room, onPlayAgain, onReturnLobby }: PodiumScreenP
                 <span className="mt-2 max-w-full truncate text-xs sm:text-sm font-extrabold text-[#FBF7EE]">
                   {third.name}
                 </span>
-                <span className="text-[11px] font-bold text-amber-300/85 tabular-nums">
-                  {third.score.toLocaleString('ro-RO')}
-                </span>
               </motion.div>
             )}
-            <div className="flex h-20 sm:h-24 w-full flex-col items-center justify-start rounded-t-2xl border border-amber-600/40 bg-gradient-to-b from-amber-700/25 to-black/45 pt-2.5">
-              <span className="font-royal text-2xl font-black text-amber-400">3</span>
-              {third && (
-                <span className="mt-0.5 text-[9px] font-black uppercase tracking-widest text-amber-300/80">
-                  {thirdTitle}
+            <div
+              className={`flex min-h-[116px] sm:min-h-[126px] w-full flex-col items-center rounded-t-2xl border border-amber-600/45 bg-gradient-to-b from-amber-700/28 via-amber-900/12 to-black/50 px-1.5 py-2 ${
+                third ? 'justify-between' : 'justify-center opacity-45'
+              }`}
+            >
+              <div className="flex flex-col items-center">
+                <span className="font-royal text-2xl font-black leading-none text-amber-400">
+                  3
                 </span>
+                {third && showThird && (
+                  <motion.span
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    className="mt-0.5 text-[9px] font-black uppercase tracking-[0.14em] text-amber-300/85"
+                  >
+                    {thirdTitle}
+                  </motion.span>
+                )}
+              </div>
+
+              {third && showThird && (
+                <motion.div
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: 0.12 }}
+                  className="flex w-full flex-col items-center"
+                >
+                  <div className="mb-1.5 h-px w-9 bg-gradient-to-r from-transparent via-amber-500/50 to-transparent" />
+                  <div className="flex items-baseline gap-0.5 tabular-nums">
+                    <span className="text-xs sm:text-sm font-black leading-none text-amber-100">
+                      {third.score.toLocaleString('ro-RO')}
+                    </span>
+                    <span className="text-[8px] font-bold uppercase text-amber-300/75">pct</span>
+                  </div>
+                  <span className="mt-1 rounded-full border border-amber-500/25 bg-black/35 px-2 py-0.5 text-[9px] sm:text-[10px] font-semibold text-amber-200/80 tabular-nums">
+                    {third.correctCount}/{podium.roundsPlayed} ghicite
+                  </span>
+                </motion.div>
               )}
             </div>
           </div>

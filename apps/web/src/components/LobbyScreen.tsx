@@ -387,6 +387,55 @@ export function LobbyScreen({
                 );
               })}
             </div>
+          ) : catFilter === 'artist' ? (
+            /* 3-column circular portrait grid so every artist's full name fits without truncation */
+            <div className="grid grid-cols-3 gap-2">
+              {filteredPlaylists.map((pl) => {
+                const selected = settings.playlistSlugs.includes(pl.slug);
+                return (
+                  <button
+                    key={pl.slug}
+                    type="button"
+                    disabled={!isHost}
+                    onClick={() => togglePlaylist(pl.slug)}
+                    className={`flex flex-col items-center justify-start rounded-2xl border px-1.5 py-2.5 text-center transition-all ${
+                      selected
+                        ? 'border-[#F5C542] bg-[#F5C542]/16 shadow-sm shadow-[#F5C542]/20'
+                        : 'border-white/8 bg-black/30 hover:border-[#F5C542]/40'
+                    }`}
+                  >
+                    <div className="relative">
+                      {pl.coverImageUrl ? (
+                        <img
+                          src={pl.coverImageUrl}
+                          alt={pl.name}
+                          loading="lazy"
+                          className={`h-14 w-14 sm:h-16 sm:w-16 rounded-full object-cover transition-all ${
+                            selected
+                              ? 'ring-2 ring-[#F5C542] shadow-[0_0_16px_rgba(245,197,66,0.35)]'
+                              : 'border border-[#F5C542]/45'
+                          }`}
+                        />
+                      ) : (
+                        <PlaylistIcon slug={pl.slug} name={pl.name} large />
+                      )}
+                      {selected && (
+                        <span className="absolute -right-0.5 -top-0.5 flex h-5 w-5 items-center justify-center rounded-full border border-[#140B02] bg-[#F5C542] text-[#140B02] shadow">
+                          <Check className="h-3 w-3 stroke-[3]" />
+                        </span>
+                      )}
+                    </div>
+                    <span
+                      className={`mt-2 w-full text-center text-[11px] sm:text-xs font-bold leading-snug ${
+                        selected ? 'text-[#FCE38A]' : 'text-[#FBF7EE]'
+                      }`}
+                    >
+                      {pl.name}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           ) : (
             <div className="grid grid-cols-2 gap-2">
               {filteredPlaylists.map((pl) => {
