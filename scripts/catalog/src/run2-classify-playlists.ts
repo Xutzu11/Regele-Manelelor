@@ -76,6 +76,22 @@ const ARTIST_MATCHERS: Array<{ slug: string; patterns: string[] }> = [
   { slug: 'artist-bogdan-dlp', patterns: ['bogdan dlp', 'bogdan de la ploiesti'] },
   { slug: 'artist-dani-mocanu', patterns: ['dani mocanu'] },
   { slug: 'artist-luis-gabriel', patterns: ['luis gabriel'] },
+  { slug: 'artist-costel-biju', patterns: ['costel biju'] },
+  { slug: 'artist-jador', patterns: ['jador'] },
+  { slug: 'artist-georgiana-lobont', patterns: ['georgiana lobont'] },
+  { slug: 'artist-denisa', patterns: ['denisa'] },
+  { slug: 'artist-leo-de-la-rosiori', patterns: ['leo de la rosiori'] },
+  { slug: 'artist-adi-de-la-valcea', patterns: ['adi de la valcea'] },
+  { slug: 'artist-liviu-guta', patterns: ['liviu guta'] },
+  { slug: 'artist-sorin-copilul-de-aur', patterns: ['sorin copilul de aur'] },
+  { slug: 'artist-ionut-cercel', patterns: ['ionut cercel'] },
+  { slug: 'artist-nicu-paleru', patterns: ['nicu paleru'] },
+  { slug: 'artist-carmen-de-la-salciua', patterns: ['carmen de la salciua'] },
+  { slug: 'artist-nikolas-sax', patterns: ['nikolas sax'] },
+  { slug: 'artist-iuly-neamtu', patterns: ['iuly neamtu'] },
+  { slug: 'artist-culita-sterp', patterns: ['culita sterp'] },
+  { slug: 'artist-jean-de-la-craiova', patterns: ['jean de la craiova'] },
+  { slug: 'artist-babasha', patterns: ['babasha'] },
 ];
 
 async function classifyBatchWithRetry(
@@ -106,13 +122,12 @@ Albume tematice disponibile (folosește STRICT aceste slug-uri):
 ${JSON.stringify(albumGuide)}
 
 Ghid de clasificare:
-- "hituri-all-time": include DOAR piesele cu adevărat legendare / mega-hituri recunoscute instant de majoritatea românilor (selectiv! ~10–18% dintre piese).
-- "de-petrecere": piese ritmate de chef, dans, distracție, voie bună, pahare, petrecere.
-- "de-jale": piese emoționante de suflet, dor, lacrimi, suferință, dragoste pierdută, trădare, mamă/tată.
-- "bani-lux-dusmani": piese despre bani, dolari, euro, dușmani, invidie, valoare, șmecherie, mașini, iahturi, lux.
-- "nunta-si-botez": piese clasice de nuntă, mireasă, nași, botez, cumetrie, chef de familie.
-- "trapanele": manele moderne cu beat trap/bass/club (2019+, Tzanca, Bogdan DLP, Babasha, Costel Biju, Jador, Luis Gabriel, Dani Mocanu etc. pe stil nou).
-- "duete-legendare": colaborări/duete celebre între 2+ artiști cunoscuți (ex: Guță & Denisa, Salam & Minune, Tzanca & Biju etc.).
+- "nunta": piese de petrecere, nuntă, botez, chef, ridicat toată masa în picioare, veselie, dans, pahare.
+- "club": mega-hituri moderne de club, vară, lux, vacanțe, Dubai, Saint-Tropez, Maldive, Ibiza, Miami, bani, mașini de lux.
+- "lautaresti": manele vechi (90s/2000s), piese live, de pahar, acordeon, vioară, taraf, lăutărie autentică (inclusiv versiuni live / clasice de suflet).
+- "trapanele": manele moderne cu beat trap/bass greu/viral (2019+, Tzancă, Bogdan DLP, Babasha, Costel Biju, Jador, Luis Gabriel, Dani Mocanu, Iuly Neamțu, Nikolas Sax pe stil nou).
+- "duete": colaborări / duete celebre între 2+ artiști (ex: Guță & Denisa, Salam & Minune, Tzancă & Biju, Vijelie & Georgiana Lobonț etc.).
+- "dragoste": manele de dragoste, iubire, dor, inimă, romantice / de suflet.
 
 Returnează STRICT un JSON array valid de forma [{"id": 123, "albums": ["slug1", "slug2"]}].
 
@@ -205,27 +220,31 @@ async function main() {
   const semanticAlbums = playlists.filter((p) => p.category === 'mood' || p.category === 'curated');
   const semanticSlugSet = new Set(semanticAlbums.map((p) => p.slug));
 
-  const songs = sqlite
+  const cols = sqlite.prepare('PRAGMA table_info(songs)').all() as Array<{ name: string }>;
+  if (!cols.some((c) => c.name === 'ai_classified')) {
+    sqlite.exec('ALTER TABLE songs ADD COLUMN ai_classified INTEGER NOT NULL DEFAULT 0');
+  }
+
+  const classifyAll = process.argv.includes('--all');
+  const allActiveSongs = sqlite
     .prepare(
       `SELECT id, title, artist_display, artists_json, release_year, era, popularity_rank
        FROM songs
        WHERE is_active = 1
-       ORDER BY popularity_rank DESC
-       LIMIT ?`
+       ORDER BY popularity_rank DESC`
     )
-    .all(MAX_SONGS) as SongClassifyRow[];
+    .all() as SongClassifyRow[];
 
-  // Step A: Rebuild exact deterministic era & top-artist album links from cleaned metadata!
-  console.log(`\n📐 Pas A: Sincronizez legăturile exacte pe Epoci & Top Artiști pentru ${songs.length} piese...`);
+  // Step A: Sync exact deterministic Era, Top Artist & Duet links (INSERT OR IGNORE — preserves existing AI themes!)
+  console.log(`\n📐 Pas A: Sincronizez legăturile exacte pe Epoci, Top Artiști & Duete pentru ${allActiveSongs.length} piese...`);
   const insertLink = sqlite.prepare(
     'INSERT OR IGNORE INTO playlist_songs (playlist_id, song_id) VALUES (?, ?)'
   );
+  const duetPid = plIdBySlug.get('duete');
 
   let detLinks = 0;
   const rebuildTx = sqlite.transaction(() => {
-    sqlite.prepare('DELETE FROM playlist_songs').run();
-
-    for (const s of songs) {
+    for (const s of allActiveSongs) {
       // Era album
       if (s.era) {
         const eraPid = plIdBySlug.get(`manele-${s.era}`);
@@ -246,16 +265,45 @@ async function main() {
           if (artPid) detLinks += insertLink.run(artPid, s.id).changes;
         }
       }
+
+      // Deterministic duets (>=2 distinct artists or explicit collab separator)
+      if (duetPid && (artists.length >= 2 || /\b(feat\.?|ft\.?|cu|si|&)\b/i.test(s.artist_display))) {
+        detLinks += insertLink.run(duetPid, s.id).changes;
+      }
     }
   });
   rebuildTx();
-  console.log(`  ✔ ${detLinks} legături exacte Epoci + Top Artiști construite.`);
+  console.log(`  ✔ +${detLinks} legături exacte Epoci + Top Artiști + Duete sincronizate.`);
 
-  // Step B: Gemini Run #2 semantic classification across all curated & mood albums
+  // Step B: Gemini Run #2 semantic classification (STRICTLY INCREMENTAL: only ai_classified = 0 unless --all!)
+  const songs = sqlite
+    .prepare(
+      classifyAll
+        ? `SELECT id, title, artist_display, artists_json, release_year, era, popularity_rank
+           FROM songs
+           WHERE is_active = 1
+           ORDER BY popularity_rank DESC
+           LIMIT ?`
+        : `SELECT id, title, artist_display, artists_json, release_year, era, popularity_rank
+           FROM songs
+           WHERE is_active = 1 AND ai_classified = 0
+           ORDER BY popularity_rank DESC
+           LIMIT ?`
+    )
+    .all(MAX_SONGS) as SongClassifyRow[];
+
+  if (songs.length === 0) {
+    console.log('\n✅ Toate piesele active sunt deja clasificate (ai_classified = 1). Nimic nou pentru Gemini!');
+    sqlite.pragma('wal_checkpoint(TRUNCATE)');
+    sqlite.close();
+    return;
+  }
+
+  const markClassified = sqlite.prepare('UPDATE songs SET ai_classified = 1 WHERE id = ?');
   const modelRef = { current: PRIMARY_MODEL };
   const totalBatches = Math.ceil(songs.length / BATCH_SIZE);
   console.log(
-    `\n🗂️ Pas B (Gemini Run #2): Clasificare semantică în ${semanticAlbums.length} albume tematice (${modelRef.current})`
+    `\n🗂️ Pas B (Gemini Run #2): Clasificare semantică ${classifyAll ? 'completă' : 'INCREMENTALĂ (doar piese noi)'} în ${semanticAlbums.length} tematice (${modelRef.current})`
   );
   console.log(`   ${songs.length} piese în ${totalBatches} batch-uri de ${BATCH_SIZE}\n`);
 
@@ -278,6 +326,9 @@ async function main() {
       try {
         const results = await classifyBatchWithRetry(batch, semanticAlbums, modelRef);
         const tx = sqlite.transaction(() => {
+          for (const s of batch) {
+            markClassified.run(s.id);
+          }
           for (const item of results) {
             if (!item || typeof item.id !== 'number' || !Array.isArray(item.albums)) continue;
             for (const slug of item.albums) {
@@ -305,6 +356,7 @@ async function main() {
 
   await Promise.all(Array.from({ length: Math.min(CONCURRENCY, batches.length) }, () => worker()));
 
+  sqlite.pragma('wal_checkpoint(TRUNCATE)');
   console.log(`\n✅ Gemini Run #2 finalizat! Total legături: ${detLinks} exacte + ${aiLinks} tematice AI.\n`);
   sqlite.close();
 }

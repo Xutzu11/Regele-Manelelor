@@ -6,6 +6,7 @@ import { parseAvatar, type PublicRoomSnapshot } from '@regele/shared';
 import { podiumAudio } from '../lib/podiumAudio.js';
 import { PlayerAvatar } from './PlayerAvatar.js';
 import { MoneyRain } from './MoneyRain.js';
+import { AwardIcon } from './RoyalIcons.js';
 
 interface PodiumScreenProps {
   room: PublicRoomSnapshot;
@@ -285,7 +286,7 @@ export function PodiumScreen({ room, onPlayAgain, onReturnLobby }: PodiumScreenP
                   key={award.title}
                   className="flex items-center gap-2.5 rounded-2xl border border-[#F5C542]/18 bg-black/35 px-3 py-2.5"
                 >
-                  <span className="text-xl shrink-0">{award.icon}</span>
+                  <AwardIcon title={award.title} />
                   <div className="min-w-0">
                     <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#F5C542]">
                       {award.title}

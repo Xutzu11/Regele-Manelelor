@@ -5,12 +5,15 @@ import {
   Check,
   Copy,
   Crown,
+  Flame,
   Headphones,
   LogOut,
   Play,
   QrCode,
+  Scale,
   Volume2,
   X,
+  Zap,
 } from 'lucide-react';
 import {
   computeStartingTokens,
@@ -22,6 +25,7 @@ import {
 } from '@regele/shared';
 import { GoldCrownLogo } from './GoldCrownLogo.js';
 import { PlayerAvatar } from './PlayerAvatar.js';
+import { PlaylistIcon } from './RoyalIcons.js';
 import { unlockMobileAudio } from '../lib/audioUnlock.js';
 import { sfx } from '../lib/sfx.js';
 import { podiumAudio } from '../lib/podiumAudio.js';
@@ -56,7 +60,15 @@ export function LobbyScreen({
 }: LobbyScreenProps) {
   const [copied, setCopied] = useState(false);
   const [showQr, setShowQr] = useState(false);
-  const [catFilter, setCatFilter] = useState('all');
+  const [catFilter, setCatFilter] = useState(() => {
+    const slugs = room.settings.playlistSlugs;
+    if (!slugs.length || slugs.includes('toate-piesele')) return 'all';
+    const first = playlists.find((p) => slugs.includes(p.slug));
+    if (!first) return 'all';
+    if (first.category === 'artist') return 'artist';
+    if (first.category === 'era') return 'era';
+    return 'mood';
+  });
 
   const self = room.players.find((p) => p.id === room.selfPlayerId);
   const isHost = Boolean(self?.isHost);
@@ -67,11 +79,11 @@ export function LobbyScreen({
 
   const filteredPlaylists = useMemo(() => {
     return playlists.filter((pl) => {
-      if (catFilter === 'all') return true;
+      if (catFilter === 'all') return pl.slug === 'toate-piesele';
       if (catFilter === 'era') return pl.category === 'era';
       if (catFilter === 'mood') return pl.category === 'mood' || pl.category === 'curated';
       if (catFilter === 'artist') return pl.category === 'artist';
-      return true;
+      return false;
     });
   }, [playlists, catFilter]);
 
@@ -89,8 +101,7 @@ export function LobbyScreen({
   const togglePlaylist = (slug: string) => {
     if (!isHost) return;
     if (slug === 'toate-piesele') {
-      const isSelected = settings.playlistSlugs.includes('toate-piesele');
-      onUpdateSettings({ playlistSlugs: isSelected ? [] : ['toate-piesele'] });
+      onUpdateSettings({ playlistSlugs: ['toate-piesele'] });
       return;
     }
     const current = settings.playlistSlugs.filter((s) => s !== 'toate-piesele');
@@ -226,8 +237,9 @@ export function LobbyScreen({
               <span className="text-[11px] font-bold uppercase tracking-wider text-[#E6D5A9]/75">
                 Runde
               </span>
-              <span className="text-[10px] font-semibold text-[#F5C542]/80">
-                ⚡ {tokenCount} power-up{tokenCount === 1 ? '' : '-uri'}
+              <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#F5C542]/85">
+                <Zap className="h-3 w-3 text-[#F5C542]" />
+                {tokenCount} power-up{tokenCount === 1 ? '' : '-uri'}
               </span>
             </div>
             <div className="grid grid-cols-4 gap-1 rounded-xl bg-black/40 p-1 border border-white/8">
@@ -289,7 +301,7 @@ export function LobbyScreen({
           </div>
         </div>
 
-        {/* Row 2: Difficulty */}
+        {/* Row 2: Difficulty (zero emojis — crisp gold vector icons) */}
         <div>
           <span className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-[#E6D5A9]/75">
             Nivel Piese
@@ -297,23 +309,24 @@ export function LobbyScreen({
           <div className="grid grid-cols-3 gap-1 rounded-xl bg-black/40 p-1 border border-white/8">
             {(
               [
-                { id: 'hits', label: '🔥 Hituri' },
-                { id: 'medium', label: '⚖️ Mediu' },
-                { id: 'all', label: '👑 Toate' },
-              ] as Array<{ id: Difficulty; label: string }>
-            ).map((d) => (
+                { id: 'hits', label: 'Hituri', Icon: Flame },
+                { id: 'medium', label: 'Mediu', Icon: Scale },
+                { id: 'all', label: 'Toate', Icon: Crown },
+              ] as Array<{ id: Difficulty; label: string; Icon: typeof Flame }>
+            ).map(({ id, label, Icon }) => (
               <button
-                key={d.id}
+                key={id}
                 type="button"
                 disabled={!isHost}
-                onClick={() => onUpdateSettings({ difficulty: d.id })}
-                className={`rounded-lg py-2.5 text-sm font-bold transition-all ${
-                  settings.difficulty === d.id
+                onClick={() => onUpdateSettings({ difficulty: id })}
+                className={`flex items-center justify-center gap-1.5 rounded-lg py-2.5 text-sm font-bold transition-all ${
+                  settings.difficulty === id
                     ? 'bg-[#F5C542]/22 text-[#FCE38A] border border-[#F5C542]/50'
                     : 'text-[#C8B998]/70 hover:text-[#FBF7EE]'
                 }`}
               >
-                {d.label}
+                <Icon className="h-3.5 w-3.5 shrink-0" />
+                {label}
               </button>
             ))}
           </div>
@@ -342,41 +355,70 @@ export function LobbyScreen({
             ))}
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
-            {filteredPlaylists.map((pl) => {
-              const selected = settings.playlistSlugs.includes(pl.slug);
-              return (
-                <button
-                  key={pl.slug}
-                  type="button"
-                  disabled={!isHost}
-                  onClick={() => togglePlaylist(pl.slug)}
-                  className={`flex items-center gap-2.5 rounded-2xl border px-3 py-3 text-left transition-all ${
-                    selected
-                      ? 'border-[#F5C542] bg-[#F5C542]/16 shadow-sm shadow-[#F5C542]/15'
-                      : 'border-white/8 bg-black/30 hover:border-[#F5C542]/35'
-                  }`}
-                >
-                  {pl.coverImageUrl ? (
-                    <img
-                      src={pl.coverImageUrl}
-                      alt={pl.name}
-                      loading="lazy"
-                      className="h-10 w-10 shrink-0 rounded-full border border-[#F5C542]/55 object-cover shadow-sm"
+          {catFilter === 'all' ? (
+            /* Single full-width royal card for "Toate Piesele" */
+            <div className="space-y-2">
+              {filteredPlaylists.map((pl) => {
+                const selected = settings.playlistSlugs.includes(pl.slug);
+                return (
+                  <button
+                    key={pl.slug}
+                    type="button"
+                    disabled={!isHost}
+                    onClick={() => togglePlaylist(pl.slug)}
+                    className={`flex w-full items-center gap-3.5 rounded-2xl border px-4 py-3.5 text-left transition-all ${
+                      selected
+                        ? 'border-[#F5C542] bg-gradient-to-r from-[#F5C542]/18 via-[#F5C542]/10 to-black/40 shadow-md shadow-[#F5C542]/15'
+                        : 'border-white/10 bg-black/35 hover:border-[#F5C542]/40'
+                    }`}
+                  >
+                    <PlaylistIcon slug={pl.slug} name={pl.name} large />
+                    <div className="min-w-0 flex-1">
+                      <div className="font-royal text-sm sm:text-base font-extrabold tracking-wide text-[#FCE38A]">
+                        {pl.name}
+                      </div>
+                    </div>
+                    {selected && (
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#F5C542]/20 text-[#F5C542]">
+                        <Check className="h-4 w-4" />
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-2">
+              {filteredPlaylists.map((pl) => {
+                const selected = settings.playlistSlugs.includes(pl.slug);
+                return (
+                  <button
+                    key={pl.slug}
+                    type="button"
+                    disabled={!isHost}
+                    onClick={() => togglePlaylist(pl.slug)}
+                    className={`flex items-center gap-2 rounded-2xl border px-2.5 py-2.5 text-left transition-all ${
+                      selected
+                        ? 'border-[#F5C542] bg-[#F5C542]/16 shadow-sm shadow-[#F5C542]/15'
+                        : 'border-white/8 bg-black/30 hover:border-[#F5C542]/35'
+                    }`}
+                  >
+                    <PlaylistIcon
+                      slug={pl.slug}
+                      name={pl.name}
+                      coverImageUrl={pl.coverImageUrl}
                     />
-                  ) : (
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-black/40 text-xl">
-                      {pl.coverEmoji}
-                    </span>
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-[13px] font-bold text-[#FBF7EE]">{pl.name}</div>
-                  </div>
-                  {selected && <Check className="h-4 w-4 shrink-0 text-[#F5C542]" />}
-                </button>
-              );
-            })}
-          </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-xs font-bold leading-tight text-[#FBF7EE]">
+                        {pl.name}
+                      </div>
+                    </div>
+                    {selected && <Check className="h-3.5 w-3.5 shrink-0 text-[#F5C542]" />}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
 

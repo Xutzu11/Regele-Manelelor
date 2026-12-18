@@ -3,9 +3,9 @@ export type AvatarGender = 'm' | 'f';
 export interface AvatarConfig {
   gender: AvatarGender;
   skin: number;      // 0..4
-  hair: number;      // 0..7
-  accessory: number; // 0..7
-  outfit: number;    // 0..9
+  hair: number;      // m: 0..14 (15), f: 0..9 (10)
+  accessory: number; // 0..14 (15)
+  outfit: number;    // m: 0..14 (15), f: 0..9 (10)
 }
 
 export interface SkinToneOption {
@@ -34,6 +34,13 @@ export const AVATAR_HAIR_STYLES: Record<AvatarGender, Array<{ id: number; label:
     { id: 5, label: 'Blond VIP' },
     { id: 6, label: 'Fade + Barbă' },
     { id: 7, label: 'Păr Lung' },
+    { id: 8, label: 'Mustață Boss' },
+    { id: 9, label: 'Pălărie Mafia' },
+    { id: 10, label: 'Bandană 24K' },
+    { id: 11, label: 'Creastă Gel' },
+    { id: 12, label: 'Căciulă Lux' },
+    { id: 13, label: 'Grizonat + Cioc' },
+    { id: 14, label: 'Coc Modern' },
   ],
   f: [
     { id: 0, label: 'Lung Negru' },
@@ -44,6 +51,8 @@ export const AVATAR_HAIR_STYLES: Record<AvatarGender, Array<{ id: number; label:
     { id: 5, label: 'Roșcat Foc' },
     { id: 6, label: 'Coc Regal' },
     { id: 7, label: 'Roz Ombre' },
+    { id: 8, label: 'Două Cozi Aur' },
+    { id: 9, label: 'Beretă Divă' },
   ],
 };
 
@@ -56,6 +65,13 @@ export const AVATAR_ACCESSORIES: Array<{ id: number; label: string }> = [
   { id: 5, label: 'Piercing Aur' },
   { id: 6, label: 'Ochelari Club' },
   { id: 7, label: 'Combo Boss' },
+  { id: 8, label: 'Trabuc' },
+  { id: 9, label: 'Ochelari $' },
+  { id: 10, label: '500€ Flex' },
+  { id: 11, label: 'Oglindă 24K' },
+  { id: 12, label: 'Monoclu 24K' },
+  { id: 13, label: 'Căști 24K' },
+  { id: 14, label: 'Tatuaj + Albastru' },
 ];
 
 export const AVATAR_OUTFITS: Record<AvatarGender, Array<{ id: number; label: string }>> = {
@@ -70,6 +86,11 @@ export const AVATAR_OUTFITS: Record<AvatarGender, Array<{ id: number; label: str
     { id: 7, label: 'Catifea Regală' },
     { id: 8, label: 'Tricou 500€' },
     { id: 9, label: 'Cămașă Leopard' },
+    { id: 10, label: 'Costum Alb Naș' },
+    { id: 11, label: 'Hanorac + Coroană' },
+    { id: 12, label: 'Mătase 24K' },
+    { id: 13, label: 'Vestă Lăutar' },
+    { id: 14, label: 'Cămașă Dubai' },
   ],
   f: [
     { id: 0, label: 'Rochie + Diamante' },
@@ -103,26 +124,26 @@ function clampInt(val: number, min: number, max: number): number {
 export function encodeAvatar(config: AvatarConfig): string {
   const g: AvatarGender = config.gender === 'f' ? 'f' : 'm';
   const skin = clampInt(config.skin, 0, AVATAR_SKIN_TONES.length - 1);
-  const hair = clampInt(config.hair, 0, 7);
+  const hair = clampInt(config.hair, 0, AVATAR_HAIR_STYLES[g].length - 1);
   const acc = clampInt(config.accessory, 0, AVATAR_ACCESSORIES.length - 1);
-  const outfit = clampInt(config.outfit, 0, 9);
+  const outfit = clampInt(config.outfit, 0, AVATAR_OUTFITS[g].length - 1);
   return `av1:${g}:${skin}:${hair}:${acc}:${outfit}`;
 }
 
 export function parseAvatar(raw: string | null | undefined): AvatarConfig {
   if (!raw || !raw.startsWith('av1:')) {
-    // Deterministic conversion for legacy emoji avatars so old sessions still look distinct
     let hash = 0;
     const str = raw || 'rege';
     for (let i = 0; i < str.length; i++) {
       hash = (hash * 31 + str.charCodeAt(i)) >>> 0;
     }
+    const g: AvatarGender = hash % 5 === 0 ? 'f' : 'm';
     return {
-      gender: hash % 5 === 0 ? 'f' : 'm',
+      gender: g,
       skin: hash % AVATAR_SKIN_TONES.length,
-      hair: (hash >> 2) % 8,
+      hair: (hash >> 2) % AVATAR_HAIR_STYLES[g].length,
       accessory: (hash >> 4) % AVATAR_ACCESSORIES.length,
-      outfit: (hash >> 6) % 10,
+      outfit: (hash >> 6) % AVATAR_OUTFITS[g].length,
     };
   }
 
@@ -131,9 +152,9 @@ export function parseAvatar(raw: string | null | undefined): AvatarConfig {
   return {
     gender,
     skin: clampInt(Number(parts[2]), 0, AVATAR_SKIN_TONES.length - 1),
-    hair: clampInt(Number(parts[3]), 0, 7),
+    hair: clampInt(Number(parts[3]), 0, AVATAR_HAIR_STYLES[gender].length - 1),
     accessory: clampInt(Number(parts[4]), 0, AVATAR_ACCESSORIES.length - 1),
-    outfit: clampInt(Number(parts[5]), 0, 9),
+    outfit: clampInt(Number(parts[5]), 0, AVATAR_OUTFITS[gender].length - 1),
   };
 }
 
@@ -142,8 +163,8 @@ export function randomAvatar(gender?: AvatarGender): AvatarConfig {
   return {
     gender: g,
     skin: Math.floor(Math.random() * AVATAR_SKIN_TONES.length),
-    hair: Math.floor(Math.random() * 8),
+    hair: Math.floor(Math.random() * AVATAR_HAIR_STYLES[g].length),
     accessory: Math.floor(Math.random() * AVATAR_ACCESSORIES.length),
-    outfit: Math.floor(Math.random() * 10),
+    outfit: Math.floor(Math.random() * AVATAR_OUTFITS[g].length),
   };
 }

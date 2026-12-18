@@ -182,15 +182,33 @@ async function main() {
   console.log(`   - Resetat placeholder Deezer rank=100000 -> 15000: ${fixedRank} piese`);
   console.log(`   - Normalizat diacritice artiști: Tzancă (${fixedTzanca}), Narcis (${fixedNarcis})`);
 
-  // Step 2: Strict 95%+ AI audit for non-manele
+  // Step 2: Strict 95%+ AI audit for non-manele (incremental by default: ONLY ai_filtered = 0!)
+  const cols = sqlite.prepare('PRAGMA table_info(songs)').all() as Array<{ name: string }>;
+  if (!cols.some((c) => c.name === 'ai_filtered')) {
+    sqlite.exec('ALTER TABLE songs ADD COLUMN ai_filtered INTEGER NOT NULL DEFAULT 0');
+  }
+
+  const auditAll = process.argv.includes('--all');
   const songs = sqlite
     .prepare(
-      `SELECT id, title, raw_title, artist_display, album_name, popularity_rank
-       FROM songs
-       WHERE is_active = 1
-       ORDER BY popularity_rank DESC`
+      auditAll
+        ? `SELECT id, title, raw_title, artist_display, album_name, popularity_rank
+           FROM songs
+           WHERE is_active = 1
+           ORDER BY popularity_rank DESC`
+        : `SELECT id, title, raw_title, artist_display, album_name, popularity_rank
+           FROM songs
+           WHERE is_active = 1 AND ai_filtered = 0
+           ORDER BY popularity_rank DESC`
     )
     .all() as SongAuditRow[];
+
+  if (songs.length === 0) {
+    console.log('\n✅ Toate piesele active au fost deja auditate (ai_filtered = 1). Nimic nou de filtrat!');
+    sqlite.pragma('wal_checkpoint(TRUNCATE)');
+    sqlite.close();
+    return;
+  }
 
   const batches: Array<{ batchNum: number; items: SongAuditRow[] }> = [];
   for (let i = 0; i < songs.length; i += BATCH_SIZE) {
@@ -198,9 +216,11 @@ async function main() {
   }
 
   const modelRef = { current: PRIMARY_MODEL };
-  console.log(`\n🛡️ Audit AI strict (95%+ siguranță non-manea) pe ${songs.length} piese active (${batches.length} batch-uri de ${BATCH_SIZE})...\n`);
+  console.log(`\n🛡️ Audit AI strict (95%+ siguranță non-manea) pe ${songs.length} piese ${auditAll ? 'active' : 'NOI'} (${batches.length} batch-uri de ${BATCH_SIZE})...\n`);
 
-  const disableStmt = sqlite.prepare('UPDATE songs SET is_active = 0 WHERE id = ?');
+  const disableStmt = sqlite.prepare('UPDATE songs SET is_active = 0, ai_filtered = 1 WHERE id = ?');
+  const markFilteredStmt = sqlite.prepare('UPDATE songs SET ai_filtered = 1 WHERE id = ?');
+  const deleteLinksStmt = sqlite.prepare('DELETE FROM playlist_songs WHERE song_id = ?');
   const removedAudit: Array<{ id: number; title: string; artist: string; reason: string }> = [];
 
   let cursor = 0;
@@ -218,11 +238,15 @@ async function main() {
         const toRemove = await auditBatchWithRetry(batch, modelRef);
         let removedInBatch = 0;
         const tx = sqlite.transaction(() => {
+          for (const s of batch) {
+            markFilteredStmt.run(s.id);
+          }
           for (const item of toRemove) {
             if (!item || typeof item.id !== 'number') continue;
             const orig = byId.get(item.id);
             if (!orig) continue;
             disableStmt.run(item.id);
+            deleteLinksStmt.run(item.id);
             removedInBatch++;
             removedAudit.push({
               id: orig.id,
@@ -263,6 +287,7 @@ async function main() {
       console.log(`   ✗ ${r.title} — ${r.artist} (${r.reason})`);
     }
   }
+  sqlite.pragma('wal_checkpoint(TRUNCATE)');
   console.log('');
   sqlite.close();
 }

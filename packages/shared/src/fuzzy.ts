@@ -323,7 +323,7 @@ export function evaluateSongGuess(
     return {
       status: 'correct',
       score: bestScore,
-      message: '👑 Corect! Bravo, Rege!',
+      message: 'Corect! Bravo, Rege!',
     };
   }
 
@@ -337,7 +337,7 @@ export function evaluateSongGuess(
     return {
       status: 'artist',
       score: bestScore,
-      message: '🎤 Ăla e artistul — scrie numele piesei!',
+      message: 'Ăla e artistul — scrie numele piesei!',
     };
   }
 
@@ -345,14 +345,14 @@ export function evaluateSongGuess(
     return {
       status: 'close',
       score: bestScore,
-      message: '🔥 Ești aproape! Mai încearcă!',
+      message: 'Ești aproape! Mai încearcă!',
     };
   }
 
   return {
     status: 'wrong',
     score: bestScore,
-    message: '❌ Nu e asta, mai încearcă!',
+    message: 'Nu e asta, mai încearcă!',
   };
 }
 

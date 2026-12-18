@@ -515,7 +515,7 @@ export class GameRoom {
         this.callbacks.onPlayerFeedback(player.socketId, {
           status: 'correct',
           score: 1,
-          message: '🎯 Lovitură perfectă! Varianta corectă!',
+          message: 'Corect! Varianta bună!',
         });
       }
     } else {
@@ -525,7 +525,7 @@ export class GameRoom {
         this.callbacks.onPlayerFeedback(player.socketId, {
           status: 'wrong',
           score: 0,
-          message: '❌ Variantă greșită! Ești blocat până la runda următoare.',
+          message: 'Variantă greșită — blocat runda asta.',
         });
       }
       this.callbacks.onBroadcastState(this);
@@ -617,7 +617,7 @@ export class GameRoom {
 
       this.callbacks.onToast(this.code, {
         type: 'freeze',
-        text: `🧊 ${player.name} l-a înghețat pe ${target.name} pentru 10 secunde!`,
+        text: `${player.name} l-a înghețat pe ${target.name} 10s!`,
       });
       this.callbacks.onBroadcastState(this);
       return { ok: true };
@@ -763,7 +763,7 @@ export class GameRoom {
 
     this.callbacks.onToast(this.code, {
       type: 'guess',
-      text: `${isFirst ? '⚡' : '👑'} ${player.name} a ghicit în ${(elapsedMs / 1000).toFixed(1)}s (+${totalEarned} pct)`,
+      text: `${player.name} a ghicit în ${(elapsedMs / 1000).toFixed(1)}s (+${totalEarned})`,
     });
 
     this.callbacks.onBroadcastState(this);

@@ -9,9 +9,11 @@ import {
   Lock,
   Mic,
   Send,
+  Smartphone,
   Snowflake,
   Sparkles,
   Square,
+  Volume2,
   X,
   Zap,
 } from 'lucide-react';
@@ -242,10 +244,18 @@ export function GameScreen({
           </motion.div>
         </AnimatePresence>
 
-        <p className="mt-6 text-sm font-semibold text-[#E6D5A9]/80">
-          {round.shouldPlayAudio
-            ? '🔊 Pregătește boxa!'
-            : '📱 Ascultă și fii gata!'}
+        <p className="mt-6 inline-flex items-center gap-2 text-sm font-semibold text-[#E6D5A9]/80">
+          {round.shouldPlayAudio ? (
+            <>
+              <Volume2 className="h-4 w-4 text-[#F5C542]" />
+              Pregătește boxa!
+            </>
+          ) : (
+            <>
+              <Smartphone className="h-4 w-4 text-[#F5C542]" />
+              Ascultă și fii gata!
+            </>
+          )}
         </p>
       </div>
     );
@@ -421,7 +431,8 @@ export function GameScreen({
                 className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/35 bg-emerald-950/60 py-0.5 pl-1 pr-2.5 text-[11px] font-bold text-emerald-200"
               >
                 <PlayerAvatar avatar={g.avatar} size={20} ringClassName="border-emerald-400/50" />
-                {g.isFirst ? '⚡ ' : ''}{g.playerName} · {(g.timeMs / 1000).toFixed(1)}s
+                {g.isFirst && <Zap className="h-3 w-3 text-[#F5C542]" />}
+                <span>{g.playerName} · {(g.timeMs / 1000).toFixed(1)}s</span>
               </motion.span>
             ))}
           </div>
@@ -471,7 +482,7 @@ export function GameScreen({
             </div>
             <p className="mt-1 text-xs text-[#E6D5A9]/80">
               {round.shouldPlayAudio
-                ? '🔊 Muzica continuă pentru ceilalți jucători până se termină runda...'
+                ? 'Muzica continuă pentru ceilalți jucători...'
                 : 'Așteptăm să ghicească și ceilalți...'}
             </p>
           </motion.div>
@@ -498,7 +509,7 @@ export function GameScreen({
           <div className="card-royal-glow rounded-3xl p-3">
             <div className="mb-2 flex items-center justify-between px-1">
               <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#FCE38A]">
-                🎯 Alege varianta corectă
+                Alege varianta corectă
               </span>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">

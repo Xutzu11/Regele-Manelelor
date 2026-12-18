@@ -202,7 +202,8 @@ export class CatalogRepository implements ICatalogRepository {
 
     for (const row of rows) {
       if (row.slug === 'toate-piesele') continue;
-      if (row.songCount < 5) continue;
+      const minRequired = row.category === 'artist' ? 65 : 5;
+      if (row.songCount < minRequired) continue;
       result.push({
         id: row.id,
         slug: row.slug,
