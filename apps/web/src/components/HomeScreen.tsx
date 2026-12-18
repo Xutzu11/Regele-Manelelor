@@ -14,6 +14,7 @@ import { encodeAvatar, parseAvatar, randomAvatar, type AvatarConfig } from '@reg
 import { GoldCrownLogo } from './GoldCrownLogo.js';
 import { PlayerAvatar } from './PlayerAvatar.js';
 import { AvatarEditorModal } from './AvatarEditorModal.js';
+import { InstallAppButton } from './InstallAppButton.js';
 import { unlockMobileAudio } from '../lib/audioUnlock.js';
 import { sfx } from '../lib/sfx.js';
 import { podiumAudio } from '../lib/podiumAudio.js';
@@ -245,6 +246,9 @@ export function HomeScreen({
             )}
           </span>
         </button>
+
+        {/* Discreet PWA Install App Button (auto-hidden when already installed) */}
+        <InstallAppButton />
       </motion.div>
 
       <AvatarEditorModal

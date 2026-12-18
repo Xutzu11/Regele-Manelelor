@@ -1,21 +1,82 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#1E1038"/>
+    <radialGradient id="velvet-bg" cx="50%" cy="38%" r="72%">
+      <stop offset="0%" stop-color="#29144A"/>
+      <stop offset="52%" stop-color="#140924"/>
       <stop offset="100%" stop-color="#090512"/>
+    </radialGradient>
+    <radialGradient id="gold-aura" cx="50%" cy="48%" r="44%">
+      <stop offset="0%" stop-color="#F5C542" stop-opacity="0.34"/>
+      <stop offset="55%" stop-color="#F5C542" stop-opacity="0.09"/>
+      <stop offset="100%" stop-color="#F5C542" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="gold-main" x1="8%" y1="0%" x2="92%" y2="100%">
+      <stop offset="0%" stop-color="#FFF9D9"/>
+      <stop offset="22%" stop-color="#FCE38A"/>
+      <stop offset="52%" stop-color="#F5C542"/>
+      <stop offset="80%" stop-color="#CC8E16"/>
+      <stop offset="100%" stop-color="#8E5B08"/>
     </linearGradient>
-    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#FFF2B2"/>
-      <stop offset="45%" stop-color="#F5C542"/>
-      <stop offset="100%" stop-color="#B87D14"/>
+    <linearGradient id="gold-dark" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#C98A12"/>
+      <stop offset="100%" stop-color="#5C3804"/>
+    </linearGradient>
+    <linearGradient id="gold-band" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#9A640B"/>
+      <stop offset="22%" stop-color="#F5C542"/>
+      <stop offset="50%" stop-color="#FFF4C2"/>
+      <stop offset="78%" stop-color="#E6AE24"/>
+      <stop offset="100%" stop-color="#8C5907"/>
+    </linearGradient>
+    <linearGradient id="frame-gold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FCE38A" stop-opacity="0.72"/>
+      <stop offset="50%" stop-color="#F5C542" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#FCE38A" stop-opacity="0.65"/>
     </linearGradient>
   </defs>
-  <rect width="128" height="128" rx="28" fill="url(#bg)"/>
-  <rect x="4" y="4" width="120" height="120" rx="24" fill="none" stroke="url(#gold)" stroke-width="3" opacity="0.65"/>
-  <path d="M22 90 L16 42 L44 62 L64 28 L84 62 L112 42 L106 90 Z" fill="url(#gold)"/>
-  <rect x="22" y="95" width="84" height="10" rx="5" fill="url(#gold)"/>
-  <circle cx="64" cy="24" r="6" fill="#FFF2B2"/>
-  <circle cx="16" cy="38" r="5" fill="#F5C542"/>
-  <circle cx="112" cy="38" r="5" fill="#F5C542"/>
-  <circle cx="64" cy="72" r="6" fill="#E11D74"/>
+
+  <!-- Full-bleed Royal Velvet background (opaque for iOS & Android launchers) -->
+  <rect width="512" height="512" fill="url(#velvet-bg)"/>
+  <circle cx="256" cy="248" r="210" fill="url(#gold-aura)"/>
+  <rect x="22" y="22" width="468" height="468" rx="88" fill="none" stroke="url(#frame-gold)" stroke-width="5"/>
+
+  <!-- Sculpted 5-Spire 24K Royal Crown (scaled cleanly from GoldCrownLogo) -->
+  <g transform="translate(26, 152) scale(1.77)">
+    <!-- Back interior depth silhouette -->
+    <path d="M44 78 L48 44 Q74 62 100 36 Q130 60 160 36 Q186 62 212 44 L216 78 Q130 88 44 78 Z" fill="url(#gold-dark)" opacity="0.78"/>
+
+    <!-- Main 5-spire 24K crown body -->
+    <path d="M34 80 L22 36 Q42 58 58 56 Q68 42 74 26 Q92 54 106 52 Q120 32 130 16 Q140 32 154 52 Q168 54 186 26 Q192 42 202 56 Q218 58 238 36 L226 80 Q130 92 34 80 Z"
+      fill="url(#gold-main)" stroke="#FFF4C2" stroke-opacity="0.65" stroke-width="1.4" stroke-linejoin="round"/>
+
+    <!-- Inner engraved filigree ridges -->
+    <path d="M43 75 Q130 85 217 75" fill="none" stroke="#FFF9D9" stroke-opacity="0.55" stroke-width="1.6" stroke-linecap="round"/>
+    <path d="M130 24 L130 76" stroke="#FFF8D6" stroke-opacity="0.5" stroke-width="1.5" stroke-linecap="round"/>
+    <path d="M76 34 L82 76 M184 34 L178 76" stroke="#FFF8D6" stroke-opacity="0.36" stroke-width="1.3" stroke-linecap="round"/>
+
+    <!-- Lower royal diadem band -->
+    <path d="M35 84 Q130 96 225 84 L220 100 Q130 111 40 100 Z"
+      fill="url(#gold-band)" stroke="#FFF4C2" stroke-opacity="0.55" stroke-width="1.3"/>
+    <path d="M38 87 Q130 98 222 87" fill="none" stroke="#FFFDF0" stroke-opacity="0.48" stroke-width="1.1"/>
+
+    <!-- Center crimson ruby + side gems -->
+    <polygon points="130,89 137.5,96.5 130,104.5 122.5,96.5" fill="#E11D74" stroke="#FFF4C2" stroke-width="1.3"/>
+    <polygon points="130,91.5 133.8,96 130,97.8 126.2,96" fill="#FDA4AF" opacity="0.75"/>
+    <polygon points="88,89 93,94.5 88,100 83,94.5" fill="#FFF7CC" stroke="#8E5B08" stroke-width="1"/>
+    <polygon points="172,89 177,94.5 172,100 167,94.5" fill="#FFF7CC" stroke="#8E5B08" stroke-width="1"/>
+    <circle cx="55" cy="91.5" r="3.2" fill="#FCE38A" stroke="#8E5B08" stroke-width="0.9"/>
+    <circle cx="205" cy="91.5" r="3.2" fill="#FCE38A" stroke="#8E5B08" stroke-width="0.9"/>
+
+    <!-- Spire pearls & central finial -->
+    <circle cx="22" cy="33" r="4.8" fill="url(#gold-main)" stroke="#FFF9D9" stroke-width="1.1"/>
+    <circle cx="74" cy="23" r="5.8" fill="url(#gold-main)" stroke="#FFF9D9" stroke-width="1.1"/>
+    <circle cx="186" cy="23" r="5.8" fill="url(#gold-main)" stroke="#FFF9D9" stroke-width="1.1"/>
+    <circle cx="238" cy="33" r="4.8" fill="url(#gold-main)" stroke="#FFF9D9" stroke-width="1.1"/>
+    <circle cx="130" cy="13" r="7.4" fill="url(#gold-main)" stroke="#FFFDF0" stroke-width="1.3"/>
+    <circle cx="128" cy="11" r="2.3" fill="#FFFFFF" opacity="0.92"/>
+
+    <!-- Diamond starlight glints -->
+    <path d="M130 0 L132.2 9.8 L142 12 L132.2 14.2 L130 24 L127.8 14.2 L118 12 L127.8 9.8 Z" fill="#FFFDF0" opacity="0.95"/>
+    <path d="M74 14 L75.5 20.5 L82 22 L75.5 23.5 L74 30 L72.5 23.5 L66 22 L72.5 20.5 Z" fill="#FCE38A" opacity="0.88"/>
+  </g>
 </svg>
