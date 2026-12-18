@@ -1,5 +1,5 @@
 {
-  "exportedAt": "2026-12-17T17:51:42.231Z",
+  "exportedAt": "2026-12-18T00:17:33.764Z",
   "songs": [
     {
       "id": 1,
@@ -1420,8 +1420,8 @@
       "fallback_external_id": "1876573551",
       "itunes_preview_url": null,
       "cover_url": "https://cdn-images.dzcdn.net/images/cover/284b8b97b17d4210bb7e0e78fb81eb53/500x500-000000-80-0-0.jpg",
-      "play_count": 0,
-      "correct_count": 0,
+      "play_count": 1,
+      "correct_count": 1,
       "is_ai_enriched": 1,
       "is_active": 1,
       "created_at": "2026-12-17T15:28:19.917Z"
@@ -2820,8 +2820,8 @@
       "fallback_external_id": "1618130012",
       "itunes_preview_url": null,
       "cover_url": "https://cdn-images.dzcdn.net/images/cover/76e9f8b27519fb23b11ab878c0826a0b/500x500-000000-80-0-0.jpg",
-      "play_count": 0,
-      "correct_count": 0,
+      "play_count": 1,
+      "correct_count": 1,
       "is_ai_enriched": 1,
       "is_active": 1,
       "created_at": "2026-12-17T15:28:19.917Z"
@@ -4795,8 +4795,8 @@
       "fallback_external_id": "1884372743",
       "itunes_preview_url": null,
       "cover_url": "https://cdn-images.dzcdn.net/images/cover/b6e1bc3fb26e844bb0f1559ba11189f1/500x500-000000-80-0-0.jpg",
-      "play_count": 0,
-      "correct_count": 0,
+      "play_count": 1,
+      "correct_count": 1,
       "is_ai_enriched": 1,
       "is_active": 1,
       "created_at": "2026-12-17T15:28:19.917Z"
@@ -4895,7 +4895,7 @@
       "fallback_external_id": "1638346000",
       "itunes_preview_url": null,
       "cover_url": "https://cdn-images.dzcdn.net/images/cover/ad01d8357983070bb6dbbd929d9de545/500x500-000000-80-0-0.jpg",
-      "play_count": 0,
+      "play_count": 1,
       "correct_count": 0,
       "is_ai_enriched": 1,
       "is_active": 1,
@@ -5320,7 +5320,7 @@
       "fallback_external_id": "1611377017",
       "itunes_preview_url": null,
       "cover_url": "https://cdn-images.dzcdn.net/images/cover/45a7922dab2c4ac3534d60ff475a254b/500x500-000000-80-0-0.jpg",
-      "play_count": 0,
+      "play_count": 1,
       "correct_count": 0,
       "is_ai_enriched": 1,
       "is_active": 1,
@@ -5395,8 +5395,8 @@
       "fallback_external_id": null,
       "itunes_preview_url": null,
       "cover_url": "https://cdn-images.dzcdn.net/images/cover/8097af31d93c0eb371c71745b7e6e925/500x500-000000-80-0-0.jpg",
-      "play_count": 0,
-      "correct_count": 0,
+      "play_count": 1,
+      "correct_count": 1,
       "is_ai_enriched": 1,
       "is_active": 1,
       "created_at": "2026-12-17T15:28:19.917Z"
@@ -5445,8 +5445,8 @@
       "fallback_external_id": "1536744570",
       "itunes_preview_url": null,
       "cover_url": "https://cdn-images.dzcdn.net/images/cover/5a00313fbc1c1801b44058b49dfdefaa/500x500-000000-80-0-0.jpg",
-      "play_count": 0,
-      "correct_count": 0,
+      "play_count": 1,
+      "correct_count": 1,
       "is_ai_enriched": 1,
       "is_active": 1,
       "created_at": "2026-12-17T15:28:19.917Z"
@@ -7745,7 +7745,7 @@
       "fallback_external_id": "1882651459",
       "itunes_preview_url": null,
       "cover_url": "https://cdn-images.dzcdn.net/images/cover/fdcf8c3535d2ba0f021fb6c822854541/500x500-000000-80-0-0.jpg",
-      "play_count": 0,
+      "play_count": 1,
       "correct_count": 0,
       "is_ai_enriched": 1,
       "is_active": 1,
@@ -8345,7 +8345,7 @@
       "fallback_external_id": null,
       "itunes_preview_url": null,
       "cover_url": "https://cdn-images.dzcdn.net/images/cover/d2a4b2944ef3ed364de17689cb6a6ea2/500x500-000000-80-0-0.jpg",
-      "play_count": 0,
+      "play_count": 1,
       "correct_count": 0,
       "is_ai_enriched": 1,
       "is_active": 1,
@@ -9220,8 +9220,8 @@
       "fallback_external_id": null,
       "itunes_preview_url": null,
       "cover_url": "https://cdn-images.dzcdn.net/images/cover/36f374ba1b8598e755065d836cc94148/500x500-000000-80-0-0.jpg",
-      "play_count": 0,
-      "correct_count": 0,
+      "play_count": 1,
+      "correct_count": 1,
       "is_ai_enriched": 1,
       "is_active": 1,
       "created_at": "2026-12-17T15:28:19.917Z"
@@ -9645,7 +9645,7 @@
       "fallback_external_id": null,
       "itunes_preview_url": null,
       "cover_url": "https://cdn-images.dzcdn.net/images/cover/604b340849cd4f8c52c1110c7329a4c0/500x500-000000-80-0-0.jpg",
-      "play_count": 0,
+      "play_count": 1,
       "correct_count": 0,
       "is_ai_enriched": 1,
       "is_active": 1,
@@ -9770,8 +9770,8 @@
       "fallback_external_id": "1751096371",
       "itunes_preview_url": null,
       "cover_url": "https://cdn-images.dzcdn.net/images/cover/1caa4946670f0f9dc5ae0584d8b89b83/500x500-000000-80-0-0.jpg",
-      "play_count": 0,
-      "correct_count": 0,
+      "play_count": 1,
+      "correct_count": 1,
       "is_ai_enriched": 1,
       "is_active": 1,
       "created_at": "2026-12-17T15:28:19.917Z"
@@ -10095,8 +10095,8 @@
       "fallback_external_id": null,
       "itunes_preview_url": null,
       "cover_url": "https://cdn-images.dzcdn.net/images/cover/ee9f91af1b95789acdc93a3dd9f19d11/500x500-000000-80-0-0.jpg",
-      "play_count": 0,
-      "correct_count": 0,
+      "play_count": 1,
+      "correct_count": 1,
       "is_ai_enriched": 1,
       "is_active": 1,
       "created_at": "2026-12-17T15:28:19.917Z"
@@ -10295,7 +10295,7 @@
       "fallback_external_id": null,
       "itunes_preview_url": null,
       "cover_url": "https://cdn-images.dzcdn.net/images/cover/468e9b5e053897db0c33f2015fc3c868/500x500-000000-80-0-0.jpg",
-      "play_count": 0,
+      "play_count": 1,
       "correct_count": 0,
       "is_ai_enriched": 1,
       "is_active": 1,
@@ -10945,8 +10945,8 @@
       "fallback_external_id": "1882960900",
       "itunes_preview_url": null,
       "cover_url": "https://cdn-images.dzcdn.net/images/cover/486b8f6bcd5c2aeeb14b9b881e059903/500x500-000000-80-0-0.jpg",
-      "play_count": 0,
-      "correct_count": 0,
+      "play_count": 1,
+      "correct_count": 1,
       "is_ai_enriched": 1,
       "is_active": 1,
       "created_at": "2026-12-17T15:28:19.917Z"
@@ -11395,7 +11395,7 @@
       "fallback_external_id": "1882651785",
       "itunes_preview_url": null,
       "cover_url": "https://cdn-images.dzcdn.net/images/cover/83837ee39158b860ace0ced045204e55/500x500-000000-80-0-0.jpg",
-      "play_count": 0,
+      "play_count": 1,
       "correct_count": 0,
       "is_ai_enriched": 1,
       "is_active": 1,
@@ -12570,7 +12570,7 @@
       "fallback_external_id": "1884464314",
       "itunes_preview_url": null,
       "cover_url": "https://cdn-images.dzcdn.net/images/cover/fab188f65e7fbfb69a6d13f742f3cca2/500x500-000000-80-0-0.jpg",
-      "play_count": 0,
+      "play_count": 1,
       "correct_count": 0,
       "is_ai_enriched": 1,
       "is_active": 1,
@@ -12870,8 +12870,8 @@
       "fallback_external_id": "1453802134",
       "itunes_preview_url": null,
       "cover_url": "https://cdn-images.dzcdn.net/images/cover/edac87d4cd234e96dd99bfa640c3fc30/500x500-000000-80-0-0.jpg",
-      "play_count": 0,
-      "correct_count": 0,
+      "play_count": 1,
+      "correct_count": 1,
       "is_ai_enriched": 1,
       "is_active": 1,
       "created_at": "2026-12-17T15:28:19.917Z"
@@ -13120,7 +13120,7 @@
       "fallback_external_id": null,
       "itunes_preview_url": null,
       "cover_url": "https://cdn-images.dzcdn.net/images/cover/f9dda0cace2651ca9496fff2cc72773b/500x500-000000-80-0-0.jpg",
-      "play_count": 0,
+      "play_count": 1,
       "correct_count": 0,
       "is_ai_enriched": 1,
       "is_active": 1,
@@ -14295,8 +14295,8 @@
       "fallback_external_id": null,
       "itunes_preview_url": null,
       "cover_url": "https://cdn-images.dzcdn.net/images/cover/968b1e9515cbdb3408606ed6a2e76076/500x500-000000-80-0-0.jpg",
-      "play_count": 0,
-      "correct_count": 0,
+      "play_count": 1,
+      "correct_count": 1,
       "is_ai_enriched": 1,
       "is_active": 1,
       "created_at": "2026-12-17T15:28:19.917Z"
@@ -14595,7 +14595,7 @@
       "fallback_external_id": null,
       "itunes_preview_url": null,
       "cover_url": "https://cdn-images.dzcdn.net/images/cover/3ac44ab5f5c883ade2e3426f35030ec1/500x500-000000-80-0-0.jpg",
-      "play_count": 0,
+      "play_count": 1,
       "correct_count": 0,
       "is_ai_enriched": 1,
       "is_active": 1,
@@ -38395,7 +38395,7 @@
       "fallback_external_id": null,
       "itunes_preview_url": null,
       "cover_url": "https://cdn-images.dzcdn.net/images/cover/20c9bd24a4dddd84a727bf2baf5e2ed4/500x500-000000-80-0-0.jpg",
-      "play_count": 0,
+      "play_count": 1,
       "correct_count": 0,
       "is_ai_enriched": 1,
       "is_active": 1,
@@ -38995,7 +38995,7 @@
       "fallback_external_id": null,
       "itunes_preview_url": null,
       "cover_url": "https://cdn-images.dzcdn.net/images/cover/79e2718e0a685754629369ac5b581e82/500x500-000000-80-0-0.jpg",
-      "play_count": 0,
+      "play_count": 1,
       "correct_count": 0,
       "is_ai_enriched": 1,
       "is_active": 1,
@@ -40520,7 +40520,7 @@
       "fallback_external_id": null,
       "itunes_preview_url": null,
       "cover_url": "https://cdn-images.dzcdn.net/images/cover/853e54390b754b3db99e2ee9f1e7476a/500x500-000000-80-0-0.jpg",
-      "play_count": 0,
+      "play_count": 1,
       "correct_count": 0,
       "is_ai_enriched": 1,
       "is_active": 1,
@@ -40970,7 +40970,7 @@
       "fallback_external_id": null,
       "itunes_preview_url": null,
       "cover_url": "https://cdn-images.dzcdn.net/images/cover/94fae11a85ad4aa578c228fa0b152d55/500x500-000000-80-0-0.jpg",
-      "play_count": 0,
+      "play_count": 1,
       "correct_count": 0,
       "is_ai_enriched": 1,
       "is_active": 1,
@@ -42995,8 +42995,8 @@
       "fallback_external_id": null,
       "itunes_preview_url": null,
       "cover_url": "https://cdn-images.dzcdn.net/images/cover/524f7d2108eb2b90ff01d7187d47c4fe/500x500-000000-80-0-0.jpg",
-      "play_count": 0,
-      "correct_count": 0,
+      "play_count": 2,
+      "correct_count": 1,
       "is_ai_enriched": 1,
       "is_active": 1,
       "created_at": "2026-12-17T15:28:19.917Z"
@@ -45620,7 +45620,7 @@
       "fallback_external_id": null,
       "itunes_preview_url": null,
       "cover_url": "https://cdn-images.dzcdn.net/images/cover/4fcc6f7b211eea843a109a5c0ac2e9dc/500x500-000000-80-0-0.jpg",
-      "play_count": 0,
+      "play_count": 1,
       "correct_count": 0,
       "is_ai_enriched": 1,
       "is_active": 1,
@@ -119286,7 +119286,8 @@
       "category": "curated",
       "cover_emoji": "🔥",
       "accent_color": "#F59E0B",
-      "sort_order": 10
+      "sort_order": 10,
+      "cover_image_url": null
     },
     {
       "id": 6,
@@ -119296,7 +119297,8 @@
       "category": "mood",
       "cover_emoji": "🍾",
       "accent_color": "#FBBF24",
-      "sort_order": 15
+      "sort_order": 15,
+      "cover_image_url": null
     },
     {
       "id": 7,
@@ -119306,7 +119308,8 @@
       "category": "mood",
       "cover_emoji": "💔",
       "accent_color": "#EC4899",
-      "sort_order": 16
+      "sort_order": 16,
+      "cover_image_url": null
     },
     {
       "id": 28,
@@ -119316,7 +119319,8 @@
       "category": "mood",
       "cover_emoji": "💸",
       "accent_color": "#F5C542",
-      "sort_order": 17
+      "sort_order": 17,
+      "cover_image_url": null
     },
     {
       "id": 29,
@@ -119326,7 +119330,8 @@
       "category": "mood",
       "cover_emoji": "💍",
       "accent_color": "#FDE047",
-      "sort_order": 18
+      "sort_order": 18,
+      "cover_image_url": null
     },
     {
       "id": 30,
@@ -119336,7 +119341,8 @@
       "category": "curated",
       "cover_emoji": "🎙️",
       "accent_color": "#C084FC",
-      "sort_order": 19
+      "sort_order": 19,
+      "cover_image_url": null
     },
     {
       "id": 31,
@@ -119346,7 +119352,8 @@
       "category": "curated",
       "cover_emoji": "⚡",
       "accent_color": "#A855F7",
-      "sort_order": 20
+      "sort_order": 20,
+      "cover_image_url": null
     },
     {
       "id": 2,
@@ -119356,7 +119363,8 @@
       "category": "era",
       "cover_emoji": "📼",
       "accent_color": "#D97706",
-      "sort_order": 30
+      "sort_order": 30,
+      "cover_image_url": null
     },
     {
       "id": 3,
@@ -119366,7 +119374,8 @@
       "category": "era",
       "cover_emoji": "💿",
       "accent_color": "#F5C542",
-      "sort_order": 31
+      "sort_order": 31,
+      "cover_image_url": null
     },
     {
       "id": 4,
@@ -119376,7 +119385,8 @@
       "category": "era",
       "cover_emoji": "🪩",
       "accent_color": "#E11D74",
-      "sort_order": 32
+      "sort_order": 32,
+      "cover_image_url": null
     },
     {
       "id": 5,
@@ -119386,7 +119396,8 @@
       "category": "era",
       "cover_emoji": "🚀",
       "accent_color": "#8B5CF6",
-      "sort_order": 33
+      "sort_order": 33,
+      "cover_image_url": null
     },
     {
       "id": 8,
@@ -119396,7 +119407,8 @@
       "category": "artist",
       "cover_emoji": "👑",
       "accent_color": "#F5C542",
-      "sort_order": 50
+      "sort_order": 50,
+      "cover_image_url": "https://cdn-images.dzcdn.net/images/artist/a3c2987c6eed0ef02dca344b6c9a4465/250x250-000000-80-0-0.jpg"
     },
     {
       "id": 9,
@@ -119406,7 +119418,8 @@
       "category": "artist",
       "cover_emoji": "🎤",
       "accent_color": "#F5C542",
-      "sort_order": 51
+      "sort_order": 51,
+      "cover_image_url": "https://cdn-images.dzcdn.net/images/artist/770136768795b29be22f27fe2fa8f275/250x250-000000-80-0-0.jpg"
     },
     {
       "id": 10,
@@ -119416,7 +119429,8 @@
       "category": "artist",
       "cover_emoji": "💎",
       "accent_color": "#F5C542",
-      "sort_order": 52
+      "sort_order": 52,
+      "cover_image_url": "https://cdn-images.dzcdn.net/images/artist/7415a8acaefb3322fa53bb336c67ace0/250x250-000000-80-0-0.jpg"
     },
     {
       "id": 16,
@@ -119426,7 +119440,8 @@
       "category": "artist",
       "cover_emoji": "🌪️",
       "accent_color": "#F5C542",
-      "sort_order": 53
+      "sort_order": 53,
+      "cover_image_url": "https://cdn-images.dzcdn.net/images/artist/c3e9ae7037992ee7930d0b3fe1683948/250x250-000000-80-0-0.jpg"
     },
     {
       "id": 11,
@@ -119436,7 +119451,8 @@
       "category": "artist",
       "cover_emoji": "🥂",
       "accent_color": "#F5C542",
-      "sort_order": 54
+      "sort_order": 54,
+      "cover_image_url": "https://cdn-images.dzcdn.net/images/artist/41947cfcc578dd6746e6f6913d829602/250x250-000000-80-0-0.jpg"
     },
     {
       "id": 17,
@@ -119446,7 +119462,8 @@
       "category": "artist",
       "cover_emoji": "🕶️",
       "accent_color": "#F5C542",
-      "sort_order": 55
+      "sort_order": 55,
+      "cover_image_url": "https://cdn-images.dzcdn.net/images/artist/5102e560d8e013ff94531cb2c6191062/250x250-000000-80-0-0.jpg"
     },
     {
       "id": 18,
@@ -119456,7 +119473,8 @@
       "category": "artist",
       "cover_emoji": "🦁",
       "accent_color": "#F5C542",
-      "sort_order": 56
+      "sort_order": 56,
+      "cover_image_url": "https://cdn-images.dzcdn.net/images/artist/ad21548c6443f7e778736f9f63baf434/250x250-000000-80-0-0.jpg"
     },
     {
       "id": 19,
@@ -119466,7 +119484,8 @@
       "category": "artist",
       "cover_emoji": "✨",
       "accent_color": "#F5C542",
-      "sort_order": 57
+      "sort_order": 57,
+      "cover_image_url": "https://cdn-images.dzcdn.net/images/artist/946bcc0d14abeb2dbb7d1a10a7148b3d/250x250-000000-80-0-0.jpg"
     }
   ],
   "playlistSongs": [

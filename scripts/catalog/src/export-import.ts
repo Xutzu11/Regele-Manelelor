@@ -92,6 +92,7 @@ if (mode === 'export') {
       description TEXT NOT NULL DEFAULT '',
       category TEXT NOT NULL,
       cover_emoji TEXT NOT NULL DEFAULT '👑',
+      cover_image_url TEXT,
       accent_color TEXT NOT NULL DEFAULT '#F5C542',
       sort_order INTEGER NOT NULL DEFAULT 100
     );
@@ -113,13 +114,14 @@ if (mode === 'export') {
   `);
 
   const upsertPlaylist = sqlite.prepare(`
-    INSERT INTO playlists (slug, name, description, category, cover_emoji, accent_color, sort_order)
-    VALUES (@slug, @name, @description, @category, @cover_emoji, @accent_color, @sort_order)
+    INSERT INTO playlists (slug, name, description, category, cover_emoji, cover_image_url, accent_color, sort_order)
+    VALUES (@slug, @name, @description, @category, @cover_emoji, @cover_image_url, @accent_color, @sort_order)
     ON CONFLICT(slug) DO UPDATE SET
       name = excluded.name,
       description = excluded.description,
       category = excluded.category,
       cover_emoji = excluded.cover_emoji,
+      cover_image_url = excluded.cover_image_url,
       accent_color = excluded.accent_color,
       sort_order = excluded.sort_order
   `);

@@ -7,11 +7,20 @@ interface PersistentAudioProps {
   room: PublicRoomSnapshot | null;
 }
 
+const FADE_OUT_MS = 5000;
+
+function safeSetVolume(audio: HTMLAudioElement, value: number) {
+  try {
+    audio.volume = Math.max(0, Math.min(1, value));
+  } catch {}
+}
+
 /**
  * Always-mounted audio controller.
  * - Preloads the audio snippet during countdown
- * - Starts playing when phase enters 'playing' and NEVER stops when Host guesses
- * - Softens slightly during 'reveal' so everyone enjoys the revealed chorus
+ * - Plays cleanly during 'playing' and NEVER stops when Host guesses
+ * - Smooth 5-second fade-out when round finishes (time up or everyone guessed -> 'reveal')
+ *   AND during the final 5 seconds of the 30s preview clip itself
  * - Cleanly stops on 'lobby' / 'podium'
  */
 export function PersistentAudio({ room }: PersistentAudioProps) {
@@ -21,12 +30,23 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
 
   const loadedUrlRef = useRef<string | null>(null);
   const startedRoundRef = useRef<number>(0);
+  const fadeTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const phaseRef = useRef<string>('lobby');
 
   const shouldPlay = Boolean(room?.round?.shouldPlayAudio && room?.round?.audioUrl);
   const audioUrl = room?.round?.audioUrl ?? null;
   const phase = room?.phase ?? 'lobby';
   const roundNumber = room?.round?.roundNumber ?? 0;
   const audioOffsetSec = room?.round?.audioOffsetSec ?? 0;
+
+  phaseRef.current = phase;
+
+  const stopFade = () => {
+    if (fadeTimerRef.current) {
+      clearInterval(fadeTimerRef.current);
+      fadeTimerRef.current = null;
+    }
+  };
 
   useEffect(() => {
     const audio = getSharedAudio();
@@ -35,15 +55,31 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
       setAutoplayBlocked(false);
     };
     const onPause = () => setIsPlaying(false);
-    const onEnded = () => setIsPlaying(false);
+    const onEnded = () => {
+      stopFade();
+      setIsPlaying(false);
+    };
+    const onTimeUpdate = () => {
+      // Smoothly fade out during the final 5s of the 30s audio clip if still playing
+      if (phaseRef.current !== 'playing') return;
+      if (Number.isFinite(audio.duration) && audio.duration > 6) {
+        const remainingSec = audio.duration - audio.currentTime;
+        if (remainingSec <= 5) {
+          safeSetVolume(audio, Math.max(0, remainingSec / 5));
+        }
+      }
+    };
 
     audio.addEventListener('play', onPlay);
     audio.addEventListener('pause', onPause);
     audio.addEventListener('ended', onEnded);
+    audio.addEventListener('timeupdate', onTimeUpdate);
     return () => {
+      stopFade();
       audio.removeEventListener('play', onPlay);
       audio.removeEventListener('pause', onPause);
       audio.removeEventListener('ended', onEnded);
+      audio.removeEventListener('timeupdate', onTimeUpdate);
     };
   }, []);
 
@@ -56,33 +92,38 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
     const audio = getSharedAudio();
 
     if (!shouldPlay || !audioUrl || phase === 'lobby' || phase === 'podium') {
+      stopFade();
       if (!audio.paused) audio.pause();
+      safeSetVolume(audio, 1);
       loadedUrlRef.current = null;
       startedRoundRef.current = 0;
       setAutoplayBlocked(false);
       return;
     }
 
-    // Preload new track URL during countdown (or if newly reconnected mid-round)
     if (loadedUrlRef.current !== audioUrl) {
+      stopFade();
       loadedUrlRef.current = audioUrl;
       audio.pause();
+      safeSetVolume(audio, 1);
       audio.src = audioUrl;
       audio.load();
     }
 
     if (phase === 'countdown') {
+      stopFade();
       audio.pause();
+      safeSetVolume(audio, 1);
       startedRoundRef.current = 0;
       return;
     }
 
     if (phase === 'playing') {
-      audio.volume = 1;
+      stopFade();
+      safeSetVolume(audio, 1);
       if (startedRoundRef.current !== roundNumber) {
         startedRoundRef.current = roundNumber;
 
-        // Calculate synchronized offset if reconnecting or remote mode
         let targetSec = audioOffsetSec;
         if (room?.round?.startedAt && room?.serverNow) {
           const elapsedSec = Math.max(0, (room.serverNow - room.round.startedAt) / 1000);
@@ -97,6 +138,7 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
               audio.currentTime = Math.min(targetSec, Math.max(0, (audio.duration || 29) - 1));
             }
           } catch {}
+          safeSetVolume(audio, 1);
           audio.play().catch(() => {
             setAutoplayBlocked(true);
           });
@@ -110,7 +152,6 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
             startPlayback();
           };
           audio.addEventListener('canplay', onCanPlay);
-          // Also attempt play directly to preserve mobile gesture trust
           audio.play().catch(() => {
             setAutoplayBlocked(true);
           });
@@ -120,8 +161,24 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
     }
 
     if (phase === 'reveal') {
-      // Gently lower volume during reveal while letting the chorus finish smoothly
-      audio.volume = 0.55;
+      // Trigger smooth 5-second fade-out once round finishes (timer up or everyone guessed)
+      stopFade();
+      if (!audio.paused) {
+        const startVol = audio.volume > 0 ? audio.volume : 1;
+        const fadeStart = Date.now();
+        fadeTimerRef.current = setInterval(() => {
+          const elapsed = Date.now() - fadeStart;
+          const progress = Math.min(1, elapsed / FADE_OUT_MS);
+          // Smooth ease-out curve so the fade sounds natural to human ears
+          const nextVol = startVol * Math.pow(1 - progress, 1.5);
+          safeSetVolume(audio, nextVol);
+          if (progress >= 1) {
+            stopFade();
+            audio.pause();
+            safeSetVolume(audio, 1);
+          }
+        }, 50);
+      }
     }
   }, [shouldPlay, audioUrl, phase, roundNumber, audioOffsetSec, room?.round?.startedAt, room?.serverNow]);
 
@@ -129,6 +186,7 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
     const audio = getSharedAudio();
     audio.muted = false;
     setMuted(false);
+    safeSetVolume(audio, 1);
     audio
       .play()
       .then(() => setAutoplayBlocked(false))

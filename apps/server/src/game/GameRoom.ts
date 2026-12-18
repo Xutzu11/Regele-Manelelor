@@ -62,7 +62,7 @@ export interface RoomEventCallbacks {
   onPlayerFeedback: (socketId: string, evaluation: GuessEvaluation) => void;
 }
 
-const COUNTDOWN_MS = 3200;
+const COUNTDOWN_MS = 3000;
 const REVEAL_MS = 6500;
 const FREEZE_DURATION_MS = 10_000;
 const FREEZE_IMMUNITY_MS = 15_000;

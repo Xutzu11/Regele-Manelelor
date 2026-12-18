@@ -77,6 +77,7 @@ export interface PlaylistSummary {
   description: string;
   category: 'all' | 'era' | 'artist' | 'mood' | 'curated';
   coverEmoji: string;
+  coverImageUrl?: string | null;
   accentColor: string;
   songCount: number;
 }

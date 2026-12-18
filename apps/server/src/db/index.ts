@@ -92,6 +92,7 @@ export function initDatabase(customPath?: string): AppDatabase {
       description TEXT NOT NULL DEFAULT '',
       category TEXT NOT NULL,
       cover_emoji TEXT NOT NULL DEFAULT '👑',
+      cover_image_url TEXT,
       accent_color TEXT NOT NULL DEFAULT '#F5C542',
       sort_order INTEGER NOT NULL DEFAULT 100
     );
@@ -113,6 +114,12 @@ export function initDatabase(customPath?: string): AppDatabase {
       played_at TEXT NOT NULL
     );
   `);
+
+  // Safe schema migration for existing DBs missing cover_image_url
+  const plCols = sqlite.prepare('PRAGMA table_info(playlists)').all() as Array<{ name: string }>;
+  if (!plCols.some((c) => c.name === 'cover_image_url')) {
+    sqlite.exec('ALTER TABLE playlists ADD COLUMN cover_image_url TEXT');
+  }
 
   return { sqlite, dbPath };
 }
@@ -167,7 +174,8 @@ export class CatalogRepository implements ICatalogRepository {
         `
         SELECT
           p.id, p.slug, p.name, p.description, p.category,
-          p.cover_emoji as coverEmoji, p.accent_color as accentColor,
+          p.cover_emoji as coverEmoji, p.cover_image_url as coverImageUrl,
+          p.accent_color as accentColor,
           p.sort_order as sortOrder,
           COUNT(CASE WHEN s.is_active = 1 THEN 1 END) as songCount
         FROM playlists p
@@ -202,6 +210,7 @@ export class CatalogRepository implements ICatalogRepository {
         description: row.description,
         category: row.category,
         coverEmoji: row.coverEmoji,
+        coverImageUrl: row.coverImageUrl ?? null,
         accentColor: row.accentColor,
         songCount: row.songCount,
       });

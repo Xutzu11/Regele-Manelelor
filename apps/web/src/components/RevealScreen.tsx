@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { ArrowRight, Crown, Disc3, ExternalLink, Flame, Zap } from 'lucide-react';
+import { ArrowRight, Crown, Disc3, Flame, Zap } from 'lucide-react';
 import type { PublicRoomSnapshot } from '@regele/shared';
 
 interface RevealScreenProps {
@@ -25,8 +25,6 @@ export function RevealScreen({ room, clockOffsetMs, onNextRound }: RevealScreenP
   }, [reveal, clockOffsetMs]);
 
   if (!reveal) return null;
-
-  const providerLabel = reveal.audioProvider === 'deezer' ? 'Deezer' : 'Apple Music';
 
   return (
     <div className="mx-auto flex min-h-[100dvh] max-w-xl flex-col justify-between px-4 pb-5 pt-4">
@@ -66,22 +64,13 @@ export function RevealScreen({ room, clockOffsetMs, onNextRound }: RevealScreenP
               <p className="mt-0.5 text-sm font-semibold text-[#FCE38A]/90">
                 {reveal.artistDisplay}
               </p>
-              <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                {reveal.releaseYear && (
+              {reveal.releaseYear && (
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
                   <span className="rounded-full bg-black/45 px-2.5 py-0.5 text-[11px] font-bold text-[#E6D5A9]/80">
                     {reveal.releaseYear}
                   </span>
-                )}
-                <a
-                  href={reveal.externalUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 rounded-full border border-[#F5C542]/30 bg-[#F5C542]/10 px-2.5 py-0.5 text-[11px] font-bold text-[#FCE38A] hover:bg-[#F5C542]/20"
-                >
-                  {providerLabel}
-                  <ExternalLink className="h-3 w-3" />
-                </a>
-              </div>
+                </div>
+              )}
             </div>
           </div>
         </motion.div>

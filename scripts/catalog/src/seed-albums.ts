@@ -11,6 +11,7 @@ export interface CuratedAlbum {
   description: string;
   category: 'era' | 'artist' | 'mood' | 'curated';
   coverEmoji: string;
+  coverImageUrl?: string | null;
   accentColor: string;
   sortOrder: number;
 }
@@ -119,13 +120,14 @@ export const CURATED_ALBUMS: CuratedAlbum[] = [
     sortOrder: 33,
   },
 
-  // Top 8 Iconic Artists (4 Legends + 4 Modern Kings)
+  // Top 8 Iconic Artists (4 Legends + 4 Modern Kings) — with official portrait photos
   {
     slug: 'artist-florin-salam',
     name: 'Florin Salam',
     description: 'Regele — cele mai tari piese semnate Florin Salam',
     category: 'artist',
     coverEmoji: '👑',
+    coverImageUrl: 'https://cdn-images.dzcdn.net/images/artist/a3c2987c6eed0ef02dca344b6c9a4465/250x250-000000-80-0-0.jpg',
     accentColor: '#F5C542',
     sortOrder: 50,
   },
@@ -135,6 +137,7 @@ export const CURATED_ALBUMS: CuratedAlbum[] = [
     description: 'Legenda manelelor — catalogul lui Nicolae Guță',
     category: 'artist',
     coverEmoji: '🎤',
+    coverImageUrl: 'https://cdn-images.dzcdn.net/images/artist/770136768795b29be22f27fe2fa8f275/250x250-000000-80-0-0.jpg',
     accentColor: '#F5C542',
     sortOrder: 51,
   },
@@ -144,6 +147,7 @@ export const CURATED_ALBUMS: CuratedAlbum[] = [
     description: 'Clasicii nemuritori semnați Adrian Copilul Minune',
     category: 'artist',
     coverEmoji: '💎',
+    coverImageUrl: 'https://cdn-images.dzcdn.net/images/artist/7415a8acaefb3322fa53bb336c67ace0/250x250-000000-80-0-0.jpg',
     accentColor: '#F5C542',
     sortOrder: 52,
   },
@@ -153,6 +157,7 @@ export const CURATED_ALBUMS: CuratedAlbum[] = [
     description: 'Uraganul hiturilor moderne — Tzanca Uraganu',
     category: 'artist',
     coverEmoji: '🌪️',
+    coverImageUrl: 'https://cdn-images.dzcdn.net/images/artist/c3e9ae7037992ee7930d0b3fe1683948/250x250-000000-80-0-0.jpg',
     accentColor: '#F5C542',
     sortOrder: 53,
   },
@@ -162,6 +167,7 @@ export const CURATED_ALBUMS: CuratedAlbum[] = [
     description: 'Chef, petrecere și clasice de la Vali Vijelie',
     category: 'artist',
     coverEmoji: '🥂',
+    coverImageUrl: 'https://cdn-images.dzcdn.net/images/artist/41947cfcc578dd6746e6f6913d829602/250x250-000000-80-0-0.jpg',
     accentColor: '#F5C542',
     sortOrder: 54,
   },
@@ -171,6 +177,7 @@ export const CURATED_ALBUMS: CuratedAlbum[] = [
     description: 'Hiturile de top ale lui Bogdan de la Ploiești',
     category: 'artist',
     coverEmoji: '🕶️',
+    coverImageUrl: 'https://cdn-images.dzcdn.net/images/artist/5102e560d8e013ff94531cb2c6191062/250x250-000000-80-0-0.jpg',
     accentColor: '#F5C542',
     sortOrder: 55,
   },
@@ -180,6 +187,7 @@ export const CURATED_ALBUMS: CuratedAlbum[] = [
     description: 'Stilul inconfundabil Dani Mocanu',
     category: 'artist',
     coverEmoji: '🦁',
+    coverImageUrl: 'https://cdn-images.dzcdn.net/images/artist/ad21548c6443f7e778736f9f63baf434/250x250-000000-80-0-0.jpg',
     accentColor: '#F5C542',
     sortOrder: 56,
   },
@@ -189,6 +197,7 @@ export const CURATED_ALBUMS: CuratedAlbum[] = [
     description: 'Toate diamantele și hiturile lui Luis Gabriel',
     category: 'artist',
     coverEmoji: '✨',
+    coverImageUrl: 'https://cdn-images.dzcdn.net/images/artist/946bcc0d14abeb2dbb7d1a10a7148b3d/250x250-000000-80-0-0.jpg',
     accentColor: '#F5C542',
     sortOrder: 57,
   },
@@ -204,14 +213,20 @@ const sqlite = new Database(resolveDbPath());
 sqlite.pragma('journal_mode = WAL');
 sqlite.pragma('foreign_keys = ON');
 
+const plCols = sqlite.prepare('PRAGMA table_info(playlists)').all() as Array<{ name: string }>;
+if (!plCols.some((c) => c.name === 'cover_image_url')) {
+  sqlite.exec('ALTER TABLE playlists ADD COLUMN cover_image_url TEXT');
+}
+
 const upsert = sqlite.prepare(`
-  INSERT INTO playlists (slug, name, description, category, cover_emoji, accent_color, sort_order)
-  VALUES (@slug, @name, @description, @category, @coverEmoji, @accentColor, @sortOrder)
+  INSERT INTO playlists (slug, name, description, category, cover_emoji, cover_image_url, accent_color, sort_order)
+  VALUES (@slug, @name, @description, @category, @coverEmoji, @coverImageUrl, @accentColor, @sortOrder)
   ON CONFLICT(slug) DO UPDATE SET
     name = excluded.name,
     description = excluded.description,
     category = excluded.category,
     cover_emoji = excluded.cover_emoji,
+    cover_image_url = excluded.cover_image_url,
     accent_color = excluded.accent_color,
     sort_order = excluded.sort_order
 `);
@@ -220,10 +235,9 @@ const keepSlugs = CURATED_ALBUMS.map((a) => a.slug);
 const placeholders = keepSlugs.map(() => '?').join(',');
 
 const tx = sqlite.transaction(() => {
-  // Remove non-curated old auto-generated playlists so the lobby stays focused and crisp
   sqlite.prepare(`DELETE FROM playlists WHERE slug NOT IN (${placeholders})`).run(...keepSlugs);
   for (const alb of CURATED_ALBUMS) {
-    upsert.run(alb);
+    upsert.run({ ...alb, coverImageUrl: alb.coverImageUrl ?? null });
   }
 });
 tx();

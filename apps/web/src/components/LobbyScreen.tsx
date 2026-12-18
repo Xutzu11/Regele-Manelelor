@@ -329,7 +329,18 @@ export function LobbyScreen({
                       : 'border-white/8 bg-black/30 hover:border-[#F5C542]/35'
                   }`}
                 >
-                  <span className="text-lg shrink-0">{pl.coverEmoji}</span>
+                  {pl.coverImageUrl ? (
+                    <img
+                      src={pl.coverImageUrl}
+                      alt={pl.name}
+                      loading="lazy"
+                      className="h-9 w-9 shrink-0 rounded-full border border-[#F5C542]/55 object-cover shadow-sm"
+                    />
+                  ) : (
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-black/40 text-lg">
+                      {pl.coverEmoji}
+                    </span>
+                  )}
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-xs font-bold text-[#FBF7EE]">{pl.name}</div>
                     <div className="text-[10px] text-[#C8B998]/65">

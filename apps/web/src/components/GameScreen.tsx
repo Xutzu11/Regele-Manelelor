@@ -104,7 +104,7 @@ export function GameScreen({
   const remainingPlayingMs = round?.endsAt ? Math.max(0, round.endsAt - nowMs) : 0;
   const remainingPlayingSec = Math.ceil(remainingPlayingMs / 1000);
   const countdownSec = round?.countdownEndsAt
-    ? Math.max(1, Math.ceil((round.countdownEndsAt - nowMs) / 1000))
+    ? Math.min(3, Math.max(1, Math.ceil((round.countdownEndsAt - nowMs) / 1000)))
     : 3;
 
   useEffect(() => {
