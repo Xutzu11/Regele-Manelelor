@@ -90,6 +90,9 @@ export function PodiumScreen({ room, onPlayAgain, onReturnLobby }: PodiumScreenP
                 </span>
                 <div className="flex h-26 sm:h-32 w-full flex-col items-center justify-start rounded-t-2xl border border-slate-300/30 bg-gradient-to-b from-slate-300/20 to-black/45 pt-3">
                   <span className="font-royal text-2xl font-black text-slate-200">2</span>
+                  <span className="mt-0.5 text-[9px] font-black uppercase tracking-widest text-slate-200/80">
+                    Prințul
+                  </span>
                 </div>
               </motion.div>
             )}
@@ -146,6 +149,9 @@ export function PodiumScreen({ room, onPlayAgain, onReturnLobby }: PodiumScreenP
                 </span>
                 <div className="flex h-20 sm:h-24 w-full flex-col items-center justify-start rounded-t-2xl border border-amber-600/40 bg-gradient-to-b from-amber-700/25 to-black/45 pt-2.5">
                   <span className="font-royal text-2xl font-black text-amber-400">3</span>
+                  <span className="mt-0.5 text-[9px] font-black uppercase tracking-widest text-amber-300/80">
+                    Boierul
+                  </span>
                 </div>
               </motion.div>
             )}

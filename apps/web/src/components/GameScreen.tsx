@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   CheckCircle2,
-  Coins,
   Crown,
   Flag,
   Lightbulb,
@@ -275,12 +274,6 @@ export function GameScreen({
         </div>
 
         <div className="flex items-center gap-1.5">
-          {room.settings.powerUpsEnabled && (
-            <span className="flex h-9 items-center gap-1 rounded-xl border border-[#F5C542]/35 bg-[#F5C542]/12 px-2.5 text-xs sm:text-sm font-extrabold text-[#FCE38A]">
-              <Coins className="h-3.5 w-3.5 text-[#F5C542]" />
-              ×{self.tokensLeft}
-            </span>
-          )}
           {isHost && (
             <button
               type="button"
@@ -390,8 +383,27 @@ export function GameScreen({
               </div>
             )}
             {room.privateState.revealedHint && (
-              <div className="rounded-2xl border border-[#F5C542]/45 bg-black/55 px-4 py-1.5 text-center font-mono text-xs sm:text-sm font-bold tracking-wider text-[#FCE38A]">
-                {room.privateState.revealedHint}
+              <div className="flex max-w-full flex-wrap items-center justify-center gap-x-4 gap-y-2 rounded-2xl border border-[#F5C542]/45 bg-black/55 px-4 py-2">
+                {room.privateState.revealedHint
+                  .split(/\s{2,}/)
+                  .filter(Boolean)
+                  .map((word, wIdx) => (
+                    <span
+                      key={wIdx}
+                      className="inline-flex items-baseline gap-[3px] font-mono text-sm sm:text-base font-extrabold text-[#FCE38A]"
+                    >
+                      {word.split(' ').map((ch, cIdx) =>
+                        ch === '_' ? (
+                          <span
+                            key={cIdx}
+                            className="inline-block h-[2px] w-2.5 translate-y-[-1px] rounded-full bg-[#F5C542]/60"
+                          />
+                        ) : (
+                          <span key={cIdx}>{ch}</span>
+                        )
+                      )}
+                    </span>
+                  ))}
               </div>
             )}
           </div>
@@ -484,7 +496,7 @@ export function GameScreen({
           <div className="card-royal-glow rounded-3xl p-3">
             <div className="mb-2 flex items-center justify-between px-1">
               <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#FCE38A]">
-                🎯 Alege varianta corectă (decizie finală!)
+                🎯 Alege varianta corectă
               </span>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -729,7 +741,7 @@ export function GameScreen({
                     <ListChecks className="mb-1.5 h-5 w-5 text-fuchsia-300" />
                     <span className="text-sm font-extrabold text-[#FBF7EE]">4 Variante</span>
                     <span className="mt-0.5 text-[11px] text-[#C8B998]">
-                      Alegi din 4 titluri (1 click final)
+                      Alegi din 4 titluri
                     </span>
                   </button>
                 </div>

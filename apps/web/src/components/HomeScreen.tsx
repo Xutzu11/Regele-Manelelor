@@ -54,7 +54,7 @@ export function HomeScreen({
         transition={{ duration: 0.4 }}
         className="w-full max-w-md"
       >
-        <div className="mb-8">
+        <div className="mb-6">
           <GoldCrownLogo />
         </div>
 

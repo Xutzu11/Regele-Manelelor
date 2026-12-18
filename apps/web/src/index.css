@@ -150,3 +150,56 @@
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+/* Luxury 24K Gold Crown animations */
+@keyframes crownFloat {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes crownShimmer {
+  0% {
+    transform: translateX(-140px) skewX(-22deg);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.9;
+  }
+  42% {
+    transform: translateX(340px) skewX(-22deg);
+    opacity: 0;
+  }
+  100% {
+    transform: translateX(340px) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
+@keyframes crownTwinkle {
+  0%, 100% {
+    opacity: 0.15;
+    transform: scale(0.55) rotate(0deg);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.15) rotate(45deg);
+  }
+}
+
+.animate-crown-float {
+  animation: crownFloat 4.2s ease-in-out infinite;
+}
+
+.animate-crown-shimmer {
+  animation: crownShimmer 3.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.animate-crown-twinkle {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: crownTwinkle 2.6s ease-in-out infinite;
+}

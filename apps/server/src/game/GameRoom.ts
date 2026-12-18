@@ -64,7 +64,7 @@ export interface RoomEventCallbacks {
 }
 
 const COUNTDOWN_MS = 3000;
-const REVEAL_MS = 6500;
+const REVEAL_MS = 5000;
 const FREEZE_DURATION_MS = 10_000;
 const FREEZE_IMMUNITY_MS = 15_000;
 const GUESS_COOLDOWN_MS = 350;

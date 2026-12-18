@@ -30,7 +30,7 @@ export function RevealScreen({
   const isHost = Boolean(self?.isHost);
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [remainingMs, setRemainingMs] = useState(() =>
-    reveal ? Math.max(0, reveal.nextRoundAt - (Date.now() + clockOffsetMs)) : 6500
+    reveal ? Math.max(0, reveal.nextRoundAt - (Date.now() + clockOffsetMs)) : 5000
   );
 
   useEffect(() => {
@@ -52,7 +52,7 @@ export function RevealScreen({
   if (!reveal) return null;
 
   const secsLeft = Math.ceil(remainingMs / 1000);
-  const totalMs = reveal.revealDurationMs || 6500;
+  const totalMs = reveal.revealDurationMs || 5000;
   const progressPct = Math.max(0, Math.min(100, (remainingMs / totalMs) * 100));
 
   return (
