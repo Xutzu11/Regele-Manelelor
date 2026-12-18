@@ -10,6 +10,7 @@ import {
   Play,
   QrCode,
   Volume2,
+  X,
 } from 'lucide-react';
 import {
   computeStartingTokens,
@@ -31,6 +32,7 @@ interface LobbyScreenProps {
   onUpdateSettings: (patch: Partial<RoomSettings>) => void;
   onStartGame: () => void;
   onLeaveRoom: () => void;
+  onKickPlayer: (targetPlayerId: string) => void;
 }
 
 const CATEGORIES: Array<{ id: string; label: string }> = [
@@ -48,6 +50,7 @@ export function LobbyScreen({
   onUpdateSettings,
   onStartGame,
   onLeaveRoom,
+  onKickPlayer,
 }: LobbyScreenProps) {
   const [copied, setCopied] = useState(false);
   const [showQr, setShowQr] = useState(false);
@@ -172,12 +175,28 @@ export function LobbyScreen({
                 className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-bold ${
                   p.id === room.selfPlayerId
                     ? 'border-[#F5C542]/55 bg-[#F5C542]/15 text-[#FCE38A]'
-                    : 'border-white/10 bg-black/35 text-[#FBF7EE]'
-                } ${!p.isConnected ? 'opacity-40' : ''}`}
+                    : !p.isConnected
+                      ? 'border-rose-400/30 bg-rose-950/30 text-[#C8B998]/60'
+                      : 'border-white/10 bg-black/35 text-[#FBF7EE]'
+                }`}
               >
                 <span>{p.avatar}</span>
                 <span>{p.name}</span>
                 {p.isHost && <Crown className="h-3 w-3 text-[#F5C542]" />}
+                {isHost && !p.isHost && (
+                  <button
+                    type="button"
+                    onClick={() => onKickPlayer(p.id)}
+                    title={`Scoate pe ${p.name}`}
+                    className={`ml-0.5 rounded-full p-0.5 transition-colors ${
+                      !p.isConnected
+                        ? 'text-rose-300 hover:bg-rose-500/25'
+                        : 'text-[#C8B998]/45 hover:bg-white/10 hover:text-rose-300'
+                    }`}
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                )}
               </span>
             ))}
           </div>
@@ -288,14 +307,9 @@ export function LobbyScreen({
 
         {/* Album / Playlist Selection */}
         <div className="pt-1">
-          <div className="mb-2 flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[#E6D5A9]/75">
-              Album / Playlist
-            </span>
-            <span className="text-[11px] font-semibold text-[#F5C542]/80">
-              {room.availableSongsForSettings.toLocaleString('ro-RO')} piese
-            </span>
-          </div>
+          <span className="mb-2 block text-[11px] font-bold uppercase tracking-wider text-[#E6D5A9]/75">
+            Album / Playlist
+          </span>
 
           <div className="mb-2.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
             {CATEGORIES.map((c) => (
@@ -343,9 +357,6 @@ export function LobbyScreen({
                   )}
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-xs font-bold text-[#FBF7EE]">{pl.name}</div>
-                    <div className="text-[10px] text-[#C8B998]/65">
-                      {pl.songCount.toLocaleString('ro-RO')} piese
-                    </div>
                   </div>
                   {selected && <Check className="h-3.5 w-3.5 shrink-0 text-[#F5C542]" />}
                 </button>

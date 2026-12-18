@@ -114,6 +114,34 @@
   animation: eqBounce 0.75s ease-in-out infinite;
 }
 
+/* Large hero 24K gold vinyl stage, gracefully compacting when mobile keyboard opens */
+.vinyl-stage {
+  width: 14.5rem;
+  height: 14.5rem;
+  transition: width 180ms ease, height 180ms ease;
+}
+
+@media (min-width: 640px) {
+  .vinyl-stage {
+    width: 16.5rem;
+    height: 16.5rem;
+  }
+}
+
+@media (max-height: 620px) {
+  .vinyl-stage {
+    width: 9.75rem;
+    height: 9.75rem;
+  }
+}
+
+@media (max-height: 500px) {
+  .vinyl-stage {
+    width: 7.75rem;
+    height: 7.75rem;
+  }
+}
+
 /* Hide scrollbars cleanly on horizontal mobile strips */
 .no-scrollbar::-webkit-scrollbar {
   display: none;

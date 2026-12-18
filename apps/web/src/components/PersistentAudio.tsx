@@ -32,6 +32,7 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
   const startedRoundRef = useRef<number>(0);
   const fadeTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const phaseRef = useRef<string>('lobby');
+  const wakeLockRef = useRef<WakeLockSentinel | null>(null);
 
   const shouldPlay = Boolean(room?.round?.shouldPlayAudio && room?.round?.audioUrl);
   const audioUrl = room?.round?.audioUrl ?? null;
@@ -40,6 +41,48 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
   const audioOffsetSec = room?.round?.audioOffsetSec ?? 0;
 
   phaseRef.current = phase;
+
+  // Keep screen awake on the audio-playing device (crucial for Bluetooth speaker / Mod Boxă!)
+  const keepAwake = shouldPlay && (phase === 'countdown' || phase === 'playing' || phase === 'reveal');
+  useEffect(() => {
+    let active = true;
+    const requestLock = async () => {
+      try {
+        if (!active || !keepAwake || !('wakeLock' in navigator)) return;
+        if (wakeLockRef.current && !wakeLockRef.current.released) return;
+        wakeLockRef.current = await navigator.wakeLock.request('screen');
+      } catch {
+        // Silently ignore if browser/OS denies wake lock
+      }
+    };
+    const releaseLock = async () => {
+      try {
+        if (wakeLockRef.current) {
+          await wakeLockRef.current.release();
+          wakeLockRef.current = null;
+        }
+      } catch {}
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible' && keepAwake) {
+        void requestLock();
+      }
+    };
+
+    if (keepAwake) {
+      void requestLock();
+      document.addEventListener('visibilitychange', onVisibility);
+    } else {
+      void releaseLock();
+    }
+
+    return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', onVisibility);
+      void releaseLock();
+    };
+  }, [keepAwake]);
 
   const stopFade = () => {
     if (fadeTimerRef.current) {

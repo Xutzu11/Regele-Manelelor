@@ -34,6 +34,10 @@ export class RoomManager {
     this.socketRoomMap.set(socketId, roomCode);
   }
 
+  public unbindSocket(socketId: string) {
+    this.socketRoomMap.delete(socketId);
+  }
+
   public getRoomForSocket(socketId: string): GameRoom | null {
     const code = this.socketRoomMap.get(socketId);
     if (!code) return null;

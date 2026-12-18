@@ -32,13 +32,14 @@ interface RoomToast {
 export default function App() {
   const [room, setRoom] = useState<PublicRoomSnapshot | null>(null);
   const [playlists, setPlaylists] = useState<PlaylistSummary[]>([]);
-  const [totalCatalogSongs, setTotalCatalogSongs] = useState(0);
   const [loading, setLoading] = useState(false);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<GuessEvaluation | null>(null);
   const [toasts, setToasts] = useState<RoomToast[]>([]);
   const [clockOffsetMs, setClockOffsetMs] = useState(0);
+  const [socketConnected, setSocketConnected] = useState(() => getSocket().connected);
+  const [showWakeBanner, setShowWakeBanner] = useState(false);
 
   const savedProfile = loadSavedProfile();
   const urlRoomCode =
@@ -54,16 +55,25 @@ export default function App() {
     }, 3400);
   }, []);
 
-  // Load available playlists & song count
+  // Load available playlists
   useEffect(() => {
     fetch('/api/playlists')
       .then((r) => r.json())
-      .then((data: { playlists?: PlaylistSummary[]; totalSongs?: number }) => {
+      .then((data: { playlists?: PlaylistSummary[] }) => {
         if (data.playlists) setPlaylists(data.playlists);
-        if (typeof data.totalSongs === 'number') setTotalCatalogSongs(data.totalSongs);
       })
       .catch(() => {});
   }, []);
+
+  // Delay showing cold-start connecting banner by 1.2s so fast connections never flash
+  useEffect(() => {
+    if (socketConnected) {
+      setShowWakeBanner(false);
+      return;
+    }
+    const timer = setTimeout(() => setShowWakeBanner(true), 1200);
+    return () => clearTimeout(timer);
+  }, [socketConnected]);
 
   // Socket.IO connection & live event listeners
   useEffect(() => {
@@ -87,7 +97,20 @@ export default function App() {
       setFeedback(evaluation);
     };
 
+    const onKicked = (payload: { reason?: string }) => {
+      clearSession();
+      setRoom(null);
+      setFeedback(null);
+      window.history.replaceState({}, '', '/');
+      pushToast('error', payload?.reason || 'Ai fost scos din cameră.');
+    };
+
+    const onDisconnect = () => {
+      setSocketConnected(false);
+    };
+
     const attemptAutoReconnect = () => {
+      setSocketConnected(true);
       const saved = loadSession();
       if (!saved) return;
       // If user clicked a DIFFERENT invite link, don't force them back into an old room
@@ -107,6 +130,8 @@ export default function App() {
     socket.on('room:state', onRoomState);
     socket.on('room:toast', onToast);
     socket.on('guess:feedback', onFeedback);
+    socket.on('room:kicked', onKicked);
+    socket.on('disconnect', onDisconnect);
     socket.on('connect', attemptAutoReconnect);
 
     if (socket.connected) {
@@ -117,6 +142,8 @@ export default function App() {
       socket.off('room:state', onRoomState);
       socket.off('room:toast', onToast);
       socket.off('guess:feedback', onFeedback);
+      socket.off('room:kicked', onKicked);
+      socket.off('disconnect', onDisconnect);
       socket.off('connect', attemptAutoReconnect);
     };
   }, [pushToast, urlRoomCode]);
@@ -227,10 +254,39 @@ export default function App() {
     });
   };
 
+  const handleKickPlayer = (targetPlayerId: string) => {
+    getSocket().emit('room:kick', { targetPlayerId }, (res: RoomActionAck) => {
+      if (!res?.ok && res?.error) pushToast('error', res.error);
+    });
+  };
+
+  const handleGiveUp = () => {
+    getSocket().emit('game:give-up', (res: RoomActionAck) => {
+      if (!res?.ok && res?.error) pushToast('error', res.error);
+    });
+  };
+
   return (
     <div className="bg-royal-velvet relative min-h-[100dvh] w-full overflow-x-hidden">
       {/* Always-mounted Audio Engine — never stops when Host guesses! */}
       <PersistentAudio room={room} />
+
+      {/* Render Cold-Start / Reconnecting Pill */}
+      <AnimatePresence>
+        {showWakeBanner && (
+          <motion.div
+            initial={{ opacity: 0, y: -16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -16 }}
+            className="fixed inset-x-0 top-3 z-50 flex justify-center px-4 pointer-events-none"
+          >
+            <div className="inline-flex items-center gap-2 rounded-full border border-[#F5C542]/45 bg-[#160D28]/95 px-4 py-1.5 text-xs font-bold text-[#FCE38A] shadow-xl backdrop-blur-md">
+              <span className="h-2 w-2 rounded-full bg-[#F5C542] animate-ping" />
+              Se conectează la masa regală...
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Live Royal Toast Notifications */}
       <div className="pointer-events-none fixed inset-x-0 top-14 z-40 flex flex-col items-center gap-1.5 px-4">
@@ -263,7 +319,6 @@ export default function App() {
           initialName={savedProfile.playerName}
           initialAvatar={savedProfile.avatar}
           initialRoomCode={urlRoomCode}
-          totalCatalogSongs={totalCatalogSongs}
           loading={loading}
           error={error}
           onCreateRoom={handleCreateRoom}
@@ -278,6 +333,7 @@ export default function App() {
           onUpdateSettings={handleUpdateSettings}
           onStartGame={handleStartGame}
           onLeaveRoom={handleLeaveRoom}
+          onKickPlayer={handleKickPlayer}
         />
       ) : room.phase === 'countdown' || room.phase === 'playing' ? (
         <GameScreen
@@ -287,6 +343,7 @@ export default function App() {
           onSubmitGuess={handleSubmitGuess}
           onUsePowerUp={handleUsePowerUp}
           onSubmitOption={handleSubmitOption}
+          onGiveUp={handleGiveUp}
         />
       ) : room.phase === 'reveal' ? (
         <RevealScreen

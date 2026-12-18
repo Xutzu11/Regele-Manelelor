@@ -10,7 +10,6 @@ interface HomeScreenProps {
   initialName: string;
   initialAvatar: string;
   initialRoomCode: string;
-  totalCatalogSongs: number;
   loading: boolean;
   error: string | null;
   onCreateRoom: (name: string, avatar: string) => void;
@@ -21,7 +20,6 @@ export function HomeScreen({
   initialName,
   initialAvatar,
   initialRoomCode,
-  totalCatalogSongs,
   loading,
   error,
   onCreateRoom,
@@ -168,12 +166,6 @@ export function HomeScreen({
             </button>
           </form>
         </div>
-
-        {totalCatalogSongs > 0 && (
-          <p className="mt-5 text-center text-[11px] font-medium tracking-wider text-[#C8B998]/55">
-            {totalCatalogSongs.toLocaleString('ro-RO')} manele pregătite
-          </p>
-        )}
       </motion.div>
     </div>
   );

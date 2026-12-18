@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Coins,
   Crown,
+  Flag,
   Headphones,
   Lightbulb,
   ListChecks,
@@ -30,6 +31,7 @@ interface GameScreenProps {
   onSubmitGuess: (guess: string) => void;
   onUsePowerUp: (type: PowerUpType, targetPlayerId?: string) => void;
   onSubmitOption: (option: string) => void;
+  onGiveUp: () => void;
 }
 
 export function GameScreen({
@@ -39,6 +41,7 @@ export function GameScreen({
   onSubmitGuess,
   onUsePowerUp,
   onSubmitOption,
+  onGiveUp,
 }: GameScreenProps) {
   const [guessText, setGuessText] = useState('');
   const [nowMs, setNowMs] = useState(() => Date.now() + clockOffsetMs);
@@ -70,7 +73,9 @@ export function GameScreen({
     lastTickSecRef.current = -1;
   }, [round?.roundNumber]);
 
-  // Shake input on wrong/close feedback
+  // Smart input behavior on feedback:
+  // - wrong -> auto-clear input & keep keyboard open so user doesn't waste time with backspace
+  // - close / artist -> KEEP text & focus so user can quickly fix 1-2 letters!
   useEffect(() => {
     if (!feedback) return;
     if (feedback.status === 'correct') {
@@ -79,9 +84,12 @@ export function GameScreen({
     } else if (feedback.status === 'close' || feedback.status === 'artist') {
       sfx.playClose();
       setShakeKey((k) => k + 1);
+      inputRef.current?.focus();
     } else {
       sfx.playWrong();
+      setGuessText('');
       setShakeKey((k) => k + 1);
+      inputRef.current?.focus();
     }
   }, [feedback]);
 
@@ -137,6 +145,21 @@ export function GameScreen({
           !(p.frozenUntil && p.frozenUntil > nowMs)
       ),
     [room.players, room.selfPlayerId, nowMs]
+  );
+
+  const leaderScore = useMemo(() => {
+    let max = 0;
+    for (const p of room.players) if (p.score > max) max = p.score;
+    return max;
+  }, [room.players]);
+
+  const connectedPlayersCount = useMemo(
+    () => room.players.filter((p) => p.isConnected).length,
+    [room.players]
+  );
+  const guessedCount = useMemo(
+    () => room.players.filter((p) => p.hasGuessedCurrent).length,
+    [room.players]
   );
 
   const canUsePowerUp =
@@ -228,18 +251,18 @@ export function GameScreen({
         </div>
       </div>
 
-      {/* Center Stage: Spinning 24K Gold Vinyl + Countdown Ring + Private Clues */}
+      {/* Center Stage: Large Spinning 24K Gold Vinyl + Countdown Ring + Private Clues */}
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center py-1">
-        <div className="relative flex items-center justify-center">
+        <div className="vinyl-stage relative flex items-center justify-center">
           {/* SVG Circular Countdown Ring */}
-          <svg className="h-32 w-32 sm:h-40 sm:w-40 -rotate-90" viewBox="0 0 128 128">
+          <svg className="h-full w-full -rotate-90" viewBox="0 0 128 128">
             <circle
               cx="64"
               cy="64"
               r={ringRadius}
               fill="none"
               stroke="rgba(245,197,66,0.14)"
-              strokeWidth="6"
+              strokeWidth="5"
             />
             <circle
               cx="64"
@@ -247,7 +270,7 @@ export function GameScreen({
               r={ringRadius}
               fill="none"
               stroke={urgent ? '#F43F5E' : '#F5C542'}
-              strokeWidth="6"
+              strokeWidth="5"
               strokeLinecap="round"
               strokeDasharray={ringCircumference}
               strokeDashoffset={dashOffset}
@@ -255,40 +278,59 @@ export function GameScreen({
             />
           </svg>
 
-          {/* Spinning 24K Gold Vinyl Disc inside ring */}
+          {/* Spinning 24K Gold Vinyl Disc inside ring (conic sheen makes rotation unmistakably visible!) */}
           <div
-            className={`absolute flex h-24 w-24 sm:h-30 sm:w-30 items-center justify-center rounded-full border-2 ${
+            style={{
+              backgroundImage: urgent
+                ? 'conic-gradient(from 0deg, #1b0b18 0deg, #4b152a 48deg, #160916 95deg, #2e111f 180deg, #5c1934 228deg, #120714 275deg, #1b0b18 360deg)'
+                : 'conic-gradient(from 0deg, #120a1f 0deg, #45310f 45deg, #1a1026 92deg, #0d0718 175deg, #523b12 225deg, #150c22 272deg, #120a1f 360deg)',
+            }}
+            className={`absolute inset-[10.5%] flex items-center justify-center rounded-full border-2 ${
               urgent
-                ? 'border-rose-400/70 shadow-[0_0_32px_rgba(244,63,94,0.45)]'
-                : 'border-[#F5C542]/65 shadow-[0_0_32px_rgba(245,197,66,0.3)]'
-            } bg-[radial-gradient(circle_at_center,#2b1c08_0%,#130b1f_42%,#090512_70%,#2a1e0a_100%)] animate-vinyl`}
+                ? 'border-rose-400/80 shadow-[0_0_44px_rgba(244,63,94,0.48)]'
+                : 'border-[#F5C542]/75 shadow-[0_0_46px_rgba(245,197,66,0.34)]'
+            } animate-vinyl`}
           >
             {/* Vinyl grooves */}
-            <div className="absolute inset-2 rounded-full border border-[#F5C542]/18" />
-            <div className="absolute inset-4 rounded-full border border-[#F5C542]/14" />
-            <div className="absolute inset-6 rounded-full border border-[#F5C542]/12" />
-            {/* Center 24K Gold Label */}
-            <div className="flex h-11 w-11 sm:h-13 sm:w-13 flex-col items-center justify-center rounded-full bg-gradient-to-br from-[#FCE38A] via-[#F5C542] to-[#B47812] text-[#140B02] shadow-inner">
-              <span className="text-lg sm:text-xl font-black leading-none tabular-nums">
-                {remainingPlayingSec}
-              </span>
-              <span className="text-[8px] font-extrabold uppercase tracking-wider">sec</span>
-            </div>
+            <div className="absolute inset-[8%] rounded-full border border-[#F5C542]/24" />
+            <div className="absolute inset-[16%] rounded-full border border-[#F5C542]/18" />
+            <div className="absolute inset-[24%] rounded-full border border-[#F5C542]/15" />
+            <div className="absolute inset-[31%] rounded-full border border-[#F5C542]/12" />
+            {/* Rotating subtle 24K gold marker dot on vinyl rim */}
+            <span className="absolute top-[11%] left-1/2 h-2 w-2 -translate-x-1/2 rounded-full bg-[#FCE38A] shadow-[0_0_10px_#F5C542]" />
+            <span className="absolute bottom-[11%] left-1/2 h-1.5 w-1.5 -translate-x-1/2 rounded-full bg-[#F5C542]/65" />
+          </div>
+
+          {/* Stationary Center 24K Gold Timer Label (crisp & readable while vinyl spins) */}
+          <div className="pointer-events-none absolute flex h-[36%] w-[36%] flex-col items-center justify-center rounded-full border border-[#FFF4C2]/65 bg-gradient-to-br from-[#FCE38A] via-[#F5C542] to-[#B47812] text-[#140B02] shadow-[0_0_24px_rgba(245,197,66,0.45),inset_0_1px_2px_rgba(255,255,255,0.65)]">
+            <span className="text-3xl sm:text-4xl font-black leading-none tabular-nums">
+              {remainingPlayingSec}
+            </span>
+            <span className="mt-0.5 text-[9px] sm:text-[10px] font-extrabold uppercase tracking-widest opacity-80">
+              sec
+            </span>
           </div>
         </div>
 
         {/* Equalizer Pulse Bars */}
-        <div className="mt-2 flex h-4 items-end gap-1">
-          {[0, 0.15, 0.3, 0.1, 0.4, 0.2, 0.35].map((delay, i) => (
+        <div className="mt-3 flex h-5 items-end gap-1.5">
+          {[0, 0.14, 0.28, 0.08, 0.36, 0.18, 0.32, 0.12, 0.24].map((delay, i) => (
             <span
               key={i}
               style={{ animationDelay: `${delay}s` }}
-              className={`eq-bar h-full w-1 rounded-full ${
+              className={`eq-bar h-full w-1.5 rounded-full ${
                 urgent ? 'bg-rose-400' : 'bg-gradient-to-t from-[#C98A12] to-[#FCE38A]'
               }`}
             />
           ))}
         </div>
+
+        {/* Live Round Progress Counter */}
+        {connectedPlayersCount > 1 && (
+          <div className="mt-2 text-[11px] font-bold tracking-wide text-[#E6D5A9]/70">
+            {guessedCount}/{connectedPlayersCount} au ghicit
+          </div>
+        )}
 
         {/* Private Clues Revealed via Power-Ups */}
         {(room.privateState.revealedArtist || room.privateState.revealedHint) && (
@@ -372,13 +414,21 @@ export function GameScreen({
             </p>
           </motion.div>
         ) : self.lockedOutCurrent ? (
-          <div className="card-royal rounded-3xl border-rose-500/40 p-4 text-center">
-            <div className="flex items-center justify-center gap-2 text-rose-300">
-              <Lock className="h-5 w-5" />
-              <span className="text-sm font-extrabold">Variantă greșită — blocat runda asta</span>
+          <div className="card-royal rounded-3xl border-white/15 p-4 text-center">
+            <div
+              className={`flex items-center justify-center gap-2 ${
+                self.gaveUpCurrent ? 'text-[#E6D5A9]' : 'text-rose-300'
+              }`}
+            >
+              {self.gaveUpCurrent ? <Flag className="h-4.5 w-4.5" /> : <Lock className="h-5 w-5" />}
+              <span className="text-sm font-extrabold">
+                {self.gaveUpCurrent
+                  ? 'Ai pasat runda asta'
+                  : 'Variantă greșită — blocat runda asta'}
+              </span>
             </div>
             <p className="mt-1 text-xs text-[#C8B998]/75">
-              Pregătește-te pentru runda următoare!
+              Așteptăm să termine și ceilalți...
             </p>
           </div>
         ) : options ? (
@@ -476,6 +526,19 @@ export function GameScreen({
                 <Send className="h-5 w-5" />
               </button>
             </form>
+
+            {/* Discreet Give-Up / Fast-Forward Trigger */}
+            <div className="flex justify-center pt-0.5">
+              <button
+                type="button"
+                disabled={isFrozen}
+                onClick={onGiveUp}
+                className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-semibold text-[#C8B998]/60 transition-colors hover:bg-white/5 hover:text-[#FCE38A] disabled:opacity-40"
+              >
+                <Flag className="h-3 w-3" />
+                Nu știu (pas)
+              </button>
+            </div>
           </div>
         )}
       </div>
@@ -534,7 +597,14 @@ export function GameScreen({
                         <div className="flex items-center gap-2.5">
                           <span className="text-xl">{rival.avatar}</span>
                           <div>
-                            <div className="text-sm font-bold text-[#FBF7EE]">{rival.name}</div>
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-sm font-bold text-[#FBF7EE]">{rival.name}</span>
+                              {leaderScore > 0 && rival.score === leaderScore && (
+                                <span className="inline-flex items-center gap-0.5 rounded-full bg-[#F5C542]/25 px-1.5 py-0.5 text-[10px] font-extrabold text-[#FCE38A]">
+                                  <Crown className="h-2.5 w-2.5 text-[#F5C542]" /> #1
+                                </span>
+                              )}
+                            </div>
                             <div className="text-[11px] text-cyan-200/75">
                               {rival.score.toLocaleString('ro-RO')} pct
                             </div>

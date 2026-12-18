@@ -12,6 +12,7 @@ dotenv.config();
 import {
   CreateRoomPayloadSchema,
   JoinRoomPayloadSchema,
+  KickPlayerPayloadSchema,
   ReconnectPayloadSchema,
   SubmitGuessPayloadSchema,
   SubmitOptionPayloadSchema,
@@ -246,6 +247,28 @@ async function main() {
       const room = roomManager.getRoomForSocket(socket.id);
       if (room) socket.leave(`room:${room.code}`);
       roomManager.handleLeave(socket.id);
+    });
+
+    socket.on('room:kick', (rawPayload: unknown, ack?: (res: RoomActionAck) => void) => {
+      const parsed = KickPlayerPayloadSchema.safeParse(rawPayload);
+      if (!parsed.success) return ack?.({ ok: false, error: 'Jucător invalid.' });
+      const room = roomManager.getRoomForSocket(socket.id);
+      if (!room) return ack?.({ ok: false, error: 'Nu ești într-o cameră.' });
+      const res = room.kickPlayer(socket.id, parsed.data.targetPlayerId);
+      if (res.ok && res.kickedSocketId) {
+        roomManager.unbindSocket(res.kickedSocketId);
+        io.to(res.kickedSocketId).emit('room:kicked', { reason: 'Ai fost scos din cameră de gazdă.' });
+        const kickedSocket = io.sockets.sockets.get(res.kickedSocketId);
+        kickedSocket?.leave(`room:${room.code}`);
+      }
+      ack?.({ ok: res.ok, error: res.error });
+    });
+
+    socket.on('game:give-up', (ack?: (res: RoomActionAck) => void) => {
+      const room = roomManager.getRoomForSocket(socket.id);
+      if (!room) return ack?.({ ok: false, error: 'Nu ești într-o cameră.' });
+      const res = room.giveUp(socket.id);
+      ack?.(res);
     });
 
     socket.on('game:guess', (rawPayload: unknown, ack?: (res: RoomActionAck) => void) => {

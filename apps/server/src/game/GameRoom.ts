@@ -39,6 +39,7 @@ export interface InternalPlayer {
   // Per-round mutable state
   hasGuessedCurrent: boolean;
   lockedOutCurrent: boolean;
+  gaveUpCurrent: boolean;
   lastRoundPoints: number;
   lastRoundTimeMs: number | null;
   lastRoundIsFirst: boolean;
@@ -110,6 +111,7 @@ export class GameRoom {
   private recentGuessers: RecentGuesser[] = [];
   private currentReveal: RoundRevealState | null = null;
   private currentPodium: PodiumState | null = null;
+  private previousRanks = new Map<string, number>();
   private availableSongsCache = 0;
 
   private phaseTimer: ReturnType<typeof setTimeout> | null = null;
@@ -203,6 +205,7 @@ export class GameRoom {
       totalGuessMs: 0,
       hasGuessedCurrent: false,
       lockedOutCurrent: false,
+      gaveUpCurrent: false,
       lastRoundPoints: 0,
       lastRoundTimeMs: null,
       lastRoundIsFirst: false,
@@ -286,6 +289,32 @@ export class GameRoom {
     }
   }
 
+  public kickPlayer(
+    hostSocketId: string,
+    targetPlayerId: string
+  ): { ok: boolean; error?: string; kickedSocketId?: string | null; kickedName?: string } {
+    this.touch();
+    const host = this.getPlayerBySocket(hostSocketId);
+    if (!host?.isHost) return { ok: false, error: 'Doar gazda poate scoate jucători.' };
+    if (this.phase !== 'lobby') return { ok: false, error: 'Poți scoate jucători doar din lobby.' };
+    if (host.id === targetPlayerId) return { ok: false, error: 'Nu te poți scoate pe tine.' };
+
+    const target = this.players.get(targetPlayerId);
+    if (!target) return { ok: false, error: 'Jucătorul nu există.' };
+
+    const kickedSocketId = target.socketId;
+    const kickedName = target.name;
+    if (target.socketId) {
+      this.socketToPlayer.delete(target.socketId);
+    }
+    this.tokenToPlayer.delete(target.sessionToken);
+    this.players.delete(targetPlayerId);
+    this.clearFreezeTimer(targetPlayerId);
+
+    this.callbacks.onBroadcastState(this);
+    return { ok: true, kickedSocketId, kickedName };
+  }
+
   public updateSettings(socketId: string, patch: Partial<RoomSettings>): { ok: boolean; error?: string } {
     this.touch();
     const player = this.getPlayerBySocket(socketId);
@@ -336,6 +365,7 @@ export class GameRoom {
     this.currentRoundNumber = 0;
     this.currentReveal = null;
     this.currentPodium = null;
+    this.previousRanks.clear();
 
     const startTokens = computeStartingTokens(this.settings.roundsCount, this.settings.powerUpsEnabled);
     for (const p of this.players.values()) {
@@ -374,6 +404,7 @@ export class GameRoom {
     this.nextPreparedPromise = null;
     this.currentReveal = null;
     this.currentPodium = null;
+    this.previousRanks.clear();
     this.recentGuessers = [];
 
     const startTokens = computeStartingTokens(this.settings.roundsCount, this.settings.powerUpsEnabled);
@@ -487,6 +518,26 @@ export class GameRoom {
       this.checkIfAllFinished();
     }
 
+    return { ok: true };
+  }
+
+  public giveUp(socketId: string): { ok: boolean; error?: string } {
+    this.touch();
+    if (this.phase !== 'playing' || !this.currentPrepared) {
+      return { ok: false, error: 'Runda nu este activă.' };
+    }
+    const player = this.getPlayerBySocket(socketId);
+    if (!player) return { ok: false, error: 'Jucător necunoscut.' };
+    if (player.hasGuessedCurrent || player.lockedOutCurrent || player.gaveUpCurrent) {
+      return { ok: false, error: 'Ai terminat deja runda curentă.' };
+    }
+
+    player.gaveUpCurrent = true;
+    player.lockedOutCurrent = true;
+    player.streak = 0;
+
+    this.callbacks.onBroadcastState(this);
+    this.checkIfAllFinished();
     return { ok: true };
   }
 
@@ -610,6 +661,7 @@ export class GameRoom {
         tokensLeft: p.tokensLeft,
         hasGuessedCurrent: p.hasGuessedCurrent,
         lockedOutCurrent: p.lockedOutCurrent,
+        gaveUpCurrent: p.gaveUpCurrent,
         lastRoundPoints: p.lastRoundPoints,
         lastRoundTimeMs: p.lastRoundTimeMs,
         frozenUntil: p.frozenUntil && p.frozenUntil > Date.now() ? p.frozenUntil : null,
@@ -721,6 +773,12 @@ export class GameRoom {
   private startCountdownForCurrent() {
     this.clearPhaseTimer();
     this.clearAllFreezeTimers();
+    // Snapshot rankings before this round so Reveal can show rank climb/drop arrows
+    if (this.currentRoundNumber >= 1) {
+      this.previousRanks = this.computeLeaderboardRanks();
+    } else {
+      this.previousRanks.clear();
+    }
     this.currentRoundNumber += 1;
     this.recentGuessers = [];
     this.currentReveal = null;
@@ -775,23 +833,32 @@ export class GameRoom {
 
     this.catalog.recordSongOutcome(song.id, this.recentGuessers.length > 0);
 
+    const newRanks = this.computeLeaderboardRanks();
+
     const roundResults: RoundPlayerResult[] = Array.from(this.players.values())
       .sort((a, b) => {
         if (a.hasGuessedCurrent !== b.hasGuessedCurrent) return a.hasGuessedCurrent ? -1 : 1;
         if (a.lastRoundPoints !== b.lastRoundPoints) return b.lastRoundPoints - a.lastRoundPoints;
         return b.score - a.score;
       })
-      .map((p) => ({
-        playerId: p.id,
-        playerName: p.name,
-        avatar: p.avatar,
-        guessed: p.hasGuessedCurrent,
-        timeMs: p.lastRoundTimeMs,
-        pointsEarned: p.lastRoundPoints,
-        isFirst: p.lastRoundIsFirst,
-        streakBonus: p.lastRoundStreakBonus,
-        totalScore: p.score,
-      }));
+      .map((p) => {
+        const rank = newRanks.get(p.id) ?? 1;
+        const prev = this.previousRanks.get(p.id);
+        const rankDelta = this.currentRoundNumber > 1 && prev !== undefined ? prev - rank : 0;
+        return {
+          playerId: p.id,
+          playerName: p.name,
+          avatar: p.avatar,
+          guessed: p.hasGuessedCurrent,
+          timeMs: p.lastRoundTimeMs,
+          pointsEarned: p.lastRoundPoints,
+          isFirst: p.lastRoundIsFirst,
+          streakBonus: p.lastRoundStreakBonus,
+          totalScore: p.score,
+          rank,
+          rankDelta,
+        };
+      });
 
     const isFinalRound = this.currentRoundNumber >= totalRounds;
     this.revealEndsAt = Date.now() + REVEAL_MS;
@@ -806,6 +873,7 @@ export class GameRoom {
       audioProvider: audio.provider,
       externalUrl: audio.externalUrl,
       roundResults,
+      revealDurationMs: REVEAL_MS,
       nextRoundAt: this.revealEndsAt,
       isFinalRound,
     };
@@ -913,6 +981,7 @@ export class GameRoom {
         tokensLeft: p.tokensLeft,
         hasGuessedCurrent: p.hasGuessedCurrent,
         lockedOutCurrent: p.lockedOutCurrent,
+        gaveUpCurrent: p.gaveUpCurrent,
         lastRoundPoints: p.lastRoundPoints,
         lastRoundTimeMs: p.lastRoundTimeMs,
         frozenUntil: null,
@@ -953,9 +1022,19 @@ export class GameRoom {
     return null;
   }
 
+  private computeLeaderboardRanks(): Map<string, number> {
+    const sorted = Array.from(this.players.values()).sort(
+      (a, b) => b.score - a.score || b.correctCount - a.correctCount || a.name.localeCompare(b.name)
+    );
+    const ranks = new Map<string, number>();
+    sorted.forEach((p, idx) => ranks.set(p.id, idx + 1));
+    return ranks;
+  }
+
   private resetPlayerForRound(p: InternalPlayer) {
     p.hasGuessedCurrent = false;
     p.lockedOutCurrent = false;
+    p.gaveUpCurrent = false;
     p.lastRoundPoints = 0;
     p.lastRoundTimeMs = null;
     p.lastRoundIsFirst = false;

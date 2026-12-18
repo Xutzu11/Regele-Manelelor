@@ -95,6 +95,7 @@ export interface PublicPlayer {
   tokensLeft: number;
   hasGuessedCurrent: boolean;
   lockedOutCurrent: boolean;
+  gaveUpCurrent: boolean;
   lastRoundPoints: number;
   lastRoundTimeMs: number | null;
   frozenUntil: number | null;
@@ -134,6 +135,8 @@ export interface RoundPlayerResult {
   isFirst: boolean;
   streakBonus: number;
   totalScore: number;
+  rank: number;
+  rankDelta: number; // positive = climbed ranks, negative = dropped
 }
 
 export interface RoundRevealState {
@@ -147,6 +150,7 @@ export interface RoundRevealState {
   audioProvider: 'deezer' | 'itunes';
   externalUrl: string;
   roundResults: RoundPlayerResult[];
+  revealDurationMs: number;
   nextRoundAt: number;
   isFinalRound: boolean;
 }
@@ -227,6 +231,10 @@ export const UsePowerUpPayloadSchema = z.object({
 
 export const SubmitOptionPayloadSchema = z.object({
   option: z.string().min(1).max(160),
+});
+
+export const KickPlayerPayloadSchema = z.object({
+  targetPlayerId: z.string().min(1),
 });
 
 export interface RoomActionAck<T = undefined> {

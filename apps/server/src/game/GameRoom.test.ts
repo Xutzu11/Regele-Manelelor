@@ -215,4 +215,37 @@ describe('GameRoom Engine', () => {
     const retry = room.submitOption('s2', realTitle);
     assert.equal(retry.ok, false);
   });
+
+  it('supports giveUp fast-forward and lobby kickPlayer', async () => {
+    const { appDb, dbPath } = createTempDbWithSongs();
+    const catalog = new CatalogRepository(appDb);
+    const room = new GameRoom('KICK', catalog, mockResolver, {
+      onBroadcastState: () => {},
+      onToast: () => {},
+      onPlayerFeedback: () => {},
+    });
+    cleanups.push(() => {
+      room.destroy();
+      appDb.sqlite.close();
+      try { fs.unlinkSync(dbPath); } catch {}
+    });
+
+    const p1 = room.addPlayer('s1', 'Gazda', '👑', true);
+    assert.ok('player' in p1);
+    const p2 = room.addPlayer('s2', 'Fantoma', '🦁', false);
+    assert.ok('player' in p2);
+
+    // Host kicks ghost in lobby
+    const kickRes = room.kickPlayer('s1', p2.player.id);
+    assert.equal(kickRes.ok, true);
+    assert.equal(room.getPlayerCount(), 1);
+
+    // Start solo game & give up -> locks player and queues reveal
+    await room.startGame('s1');
+    (room as unknown as { enterPlayingPhase: () => void }).enterPlayingPhase();
+    const gu = room.giveUp('s1');
+    assert.equal(gu.ok, true);
+    assert.equal(p1.player.gaveUpCurrent, true);
+    assert.equal(p1.player.lockedOutCurrent, true);
+  });
 });
