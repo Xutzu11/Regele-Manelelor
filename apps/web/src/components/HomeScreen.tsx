@@ -1,10 +1,13 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
-import { Crown, DoorOpen, Sparkles, Users } from 'lucide-react';
-import { ROYAL_AVATARS } from '@regele/shared';
+import { Crown, Dices, DoorOpen, SlidersHorizontal, Sparkles, Users } from 'lucide-react';
+import { encodeAvatar, parseAvatar, randomAvatar, type AvatarConfig } from '@regele/shared';
 import { GoldCrownLogo } from './GoldCrownLogo.js';
+import { PlayerAvatar } from './PlayerAvatar.js';
+import { AvatarEditorModal } from './AvatarEditorModal.js';
 import { unlockMobileAudio } from '../lib/audioUnlock.js';
 import { sfx } from '../lib/sfx.js';
+import { podiumAudio } from '../lib/podiumAudio.js';
 
 interface HomeScreenProps {
   initialName: string;
@@ -27,40 +30,45 @@ export function HomeScreen({
 }: HomeScreenProps) {
   const [mode, setMode] = useState<'create' | 'join'>(initialRoomCode ? 'join' : 'create');
   const [name, setName] = useState(initialName);
-  const [avatar, setAvatar] = useState(initialAvatar || '👑');
+  const [avatarConfig, setAvatarConfig] = useState<AvatarConfig>(() =>
+    parseAvatar(initialAvatar)
+  );
+  const [editorOpen, setEditorOpen] = useState(false);
   const [roomCode, setRoomCode] = useState(initialRoomCode.toUpperCase());
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     unlockMobileAudio();
     sfx.unlock();
+    podiumAudio.unlock();
     const trimmedName = name.trim();
     if (!trimmedName) return;
 
+    const encoded = encodeAvatar(avatarConfig);
     if (mode === 'create') {
-      onCreateRoom(trimmedName, avatar);
+      onCreateRoom(trimmedName, encoded);
     } else {
       const code = roomCode.trim().toUpperCase();
       if (!code) return;
-      onJoinRoom(code, trimmedName, avatar);
+      onJoinRoom(code, trimmedName, encoded);
     }
   };
 
   return (
-    <div className="relative flex min-h-[100dvh] flex-col items-center justify-center px-4 py-8">
+    <div className="relative flex min-h-[100dvh] flex-col items-center justify-center px-4 py-6">
       <motion.div
         initial={{ opacity: 0, y: 14 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.4 }}
         className="w-full max-w-md"
       >
-        <div className="mb-6">
+        <div className="mb-5">
           <GoldCrownLogo />
         </div>
 
         <div className="card-royal-glow rounded-3xl p-5">
           {/* Minimalist Mode Tabs */}
-          <div className="mb-5 grid grid-cols-2 gap-1 rounded-2xl bg-black/45 p-1 border border-[#F5C542]/15">
+          <div className="mb-4 grid grid-cols-2 gap-1 rounded-2xl bg-black/45 p-1 border border-[#F5C542]/15">
             <button
               type="button"
               onClick={() => setMode('create')}
@@ -88,15 +96,51 @@ export function HomeScreen({
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-4">
-            <input
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              maxLength={20}
-              placeholder="Numele tău..."
-              autoComplete="off"
-              className="w-full rounded-2xl border border-[#F5C542]/25 bg-black/45 px-4 py-3.5 text-base font-semibold text-[#FBF7EE] placeholder:text-[#A99B7D]/45 focus:border-[#F5C542] focus:outline-none focus:ring-2 focus:ring-[#F5C542]/20"
-            />
+            {/* Compact Avatar Preview + Quick Actions */}
+            <div className="flex items-center gap-3.5 rounded-2xl border border-[#F5C542]/18 bg-black/30 p-3">
+              <button
+                type="button"
+                onClick={() => setEditorOpen(true)}
+                className="shrink-0 transition-transform active:scale-95"
+                title="Personalizează avatarul"
+              >
+                <PlayerAvatar
+                  avatar={avatarConfig}
+                  size={68}
+                  ringClassName="border-2 border-[#F5C542]/75"
+                />
+              </button>
+
+              <div className="min-w-0 flex-1 space-y-2">
+                <input
+                  type="text"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  maxLength={20}
+                  placeholder="Numele tău..."
+                  autoComplete="off"
+                  className="w-full rounded-xl border border-[#F5C542]/25 bg-black/45 px-3.5 py-2.5 text-base font-semibold text-[#FBF7EE] placeholder:text-[#A99B7D]/45 focus:border-[#F5C542] focus:outline-none focus:ring-2 focus:ring-[#F5C542]/20"
+                />
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setEditorOpen(true)}
+                    className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#F5C542]/35 bg-[#F5C542]/12 px-2.5 py-1.5 text-xs font-bold text-[#FCE38A] transition-colors hover:bg-[#F5C542]/20 active:scale-95"
+                  >
+                    <SlidersHorizontal className="h-3.5 w-3.5" />
+                    Avatar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAvatarConfig(randomAvatar())}
+                    title="Avatar aleatoriu"
+                    className="flex items-center justify-center rounded-xl border border-white/12 bg-black/40 px-3 py-1.5 text-[#E6D5A9] transition-colors hover:border-[#F5C542]/40 hover:text-[#FCE38A] active:scale-95"
+                  >
+                    <Dices className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+            </div>
 
             {mode === 'join' && (
               <motion.div
@@ -117,27 +161,6 @@ export function HomeScreen({
                 />
               </motion.div>
             )}
-
-            {/* Clean Avatar Row */}
-            <div className="grid grid-cols-6 gap-1.5">
-              {ROYAL_AVATARS.map((em) => {
-                const active = avatar === em;
-                return (
-                  <button
-                    key={em}
-                    type="button"
-                    onClick={() => setAvatar(em)}
-                    className={`flex h-11 items-center justify-center rounded-xl text-xl transition-all active:scale-90 ${
-                      active
-                        ? 'border border-[#F5C542] bg-[#F5C542]/20 shadow-sm shadow-[#F5C542]/25'
-                        : 'border border-white/8 bg-black/30 opacity-75 hover:opacity-100'
-                    }`}
-                  >
-                    {em}
-                  </button>
-                );
-              })}
-            </div>
 
             {error && (
               <div className="rounded-xl border border-rose-500/40 bg-rose-950/50 px-3 py-2 text-center text-xs font-semibold text-rose-200">
@@ -167,6 +190,13 @@ export function HomeScreen({
           </form>
         </div>
       </motion.div>
+
+      <AvatarEditorModal
+        open={editorOpen}
+        config={avatarConfig}
+        onChange={setAvatarConfig}
+        onClose={() => setEditorOpen(false)}
+      />
     </div>
   );
 }

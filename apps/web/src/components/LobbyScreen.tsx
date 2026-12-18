@@ -21,8 +21,10 @@ import {
   type RoundsCount,
 } from '@regele/shared';
 import { GoldCrownLogo } from './GoldCrownLogo.js';
+import { PlayerAvatar } from './PlayerAvatar.js';
 import { unlockMobileAudio } from '../lib/audioUnlock.js';
 import { sfx } from '../lib/sfx.js';
+import { podiumAudio } from '../lib/podiumAudio.js';
 
 interface LobbyScreenProps {
   room: PublicRoomSnapshot;
@@ -184,7 +186,7 @@ export function LobbyScreen({
             {room.players.map((p) => (
               <span
                 key={p.id}
-                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-bold ${
+                className={`inline-flex items-center gap-1.5 rounded-full border py-1 pl-1.5 pr-2.5 text-xs font-bold ${
                   p.id === room.selfPlayerId
                     ? 'border-[#F5C542]/55 bg-[#F5C542]/15 text-[#FCE38A]'
                     : !p.isConnected
@@ -192,7 +194,7 @@ export function LobbyScreen({
                       : 'border-white/10 bg-black/35 text-[#FBF7EE]'
                 }`}
               >
-                <span>{p.avatar}</span>
+                <PlayerAvatar avatar={p.avatar} size={24} />
                 <span>{p.name}</span>
                 {p.isHost && <Crown className="h-3 w-3 text-[#F5C542]" />}
                 {isHost && !p.isHost && (
@@ -394,6 +396,7 @@ export function LobbyScreen({
               onClick={() => {
                 unlockMobileAudio();
                 sfx.unlock();
+                podiumAudio.unlock();
                 onStartGame();
               }}
               className="btn-gold-24k flex w-full items-center justify-center gap-2 rounded-2xl py-4 text-sm font-extrabold uppercase tracking-widest"
@@ -410,6 +413,7 @@ export function LobbyScreen({
               onClick={() => {
                 unlockMobileAudio();
                 sfx.unlock();
+                podiumAudio.unlock();
               }}
               className="flex w-full items-center justify-center gap-2 rounded-2xl border border-[#F5C542]/25 bg-[#150C26]/80 py-3.5 text-xs font-bold uppercase tracking-wider text-[#FCE38A]"
             >

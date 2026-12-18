@@ -228,21 +228,26 @@ export class GameRoom {
     return { player };
   }
 
-  public reconnectPlayer(socketId: string, sessionToken: string): InternalPlayer | null {
+  public reconnectPlayer(
+    socketId: string,
+    sessionToken: string
+  ): { player: InternalPlayer; replacedSocketId: string | null } | null {
     this.touch();
     const pid = this.tokenToPlayer.get(sessionToken);
     if (!pid) return null;
     const player = this.players.get(pid);
     if (!player) return null;
 
+    let replacedSocketId: string | null = null;
     if (player.socketId && player.socketId !== socketId) {
+      replacedSocketId = player.socketId;
       this.socketToPlayer.delete(player.socketId);
     }
     player.socketId = socketId;
     player.isConnected = true;
     this.socketToPlayer.set(socketId, pid);
     this.callbacks.onBroadcastState(this);
-    return player;
+    return { player, replacedSocketId };
   }
 
   public disconnectSocket(socketId: string) {
@@ -930,15 +935,6 @@ export class GameRoom {
     });
 
     const awards: PodiumAward[] = [];
-    if (sorted[0] && sorted[0].score > 0) {
-      awards.push({
-        icon: '👑',
-        title: 'Regele Manelelor',
-        playerName: sorted[0].name,
-        avatar: sorted[0].avatar,
-        detail: `${sorted[0].score.toLocaleString('ro-RO')} puncte · ${sorted[0].correctCount}/${this.currentRoundNumber} ghicite`,
-      });
-    }
 
     const fastest = sorted
       .filter((p) => p.fastestGuessMs !== null)
@@ -946,10 +942,10 @@ export class GameRoom {
     if (fastest && fastest.fastestGuessMs !== null) {
       awards.push({
         icon: '⚡',
-        title: 'Cel mai rapid deget',
+        title: 'Deget de Aur',
         playerName: fastest.name,
         avatar: fastest.avatar,
-        detail: `Ghicit fulger în ${(fastest.fastestGuessMs / 1000).toFixed(2)}s`,
+        detail: `${(fastest.fastestGuessMs / 1000).toFixed(1)}s`,
       });
     }
 
@@ -957,21 +953,23 @@ export class GameRoom {
     if (streaker && streaker.bestStreak >= 2) {
       awards.push({
         icon: '🔥',
-        title: 'Serie de foc',
+        title: 'De Neoprit',
         playerName: streaker.name,
         avatar: streaker.avatar,
-        detail: `${streaker.bestStreak} piese ghicite la rând`,
+        detail: `${streaker.bestStreak} la rând`,
       });
     }
 
-    const tactician = [...sorted].sort((a, b) => b.powerUpsUsedTotal - a.powerUpsUsedTotal)[0];
-    if (tactician && tactician.powerUpsUsedTotal > 0) {
+    const mostCorrect = [...sorted].sort(
+      (a, b) => b.correctCount - a.correctCount || b.score - a.score
+    )[0];
+    if (mostCorrect && mostCorrect.correctCount > 0) {
       awards.push({
-        icon: '🧠',
-        title: 'Maestrul Strategiei',
-        playerName: tactician.name,
-        avatar: tactician.avatar,
-        detail: `${tactician.powerUpsUsedTotal} power-up-uri folosite`,
+        icon: '🎯',
+        title: 'Enciclopedie',
+        playerName: mostCorrect.name,
+        avatar: mostCorrect.avatar,
+        detail: `${mostCorrect.correctCount}/${this.currentRoundNumber} ghicite`,
       });
     }
 

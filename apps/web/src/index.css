@@ -203,3 +203,40 @@
   transform-origin: center;
   animation: crownTwinkle 2.6s ease-in-out infinite;
 }
+
+/* Continuous 60fps Money Rain on Podium */
+@keyframes moneyFall {
+  0% {
+    transform: translate3d(0, -10vh, 0);
+    opacity: 0;
+  }
+  8% {
+    opacity: 0.96;
+  }
+  88% {
+    opacity: 0.92;
+  }
+  100% {
+    transform: translate3d(0, 112vh, 0);
+    opacity: 0;
+  }
+}
+
+@keyframes moneyFlutter {
+  0%, 100% {
+    transform: translateX(-12px) rotateY(0deg) rotateZ(-14deg);
+  }
+  50% {
+    transform: translateX(14px) rotateY(48deg) rotateZ(14deg);
+  }
+}
+
+.money-drop {
+  will-change: transform, opacity;
+  animation: moneyFall 4.2s linear infinite;
+}
+
+.money-flutter {
+  will-change: transform;
+  animation: moneyFlutter 2.2s ease-in-out infinite;
+}

@@ -1,0 +1,785 @@
+import { useId, useMemo } from 'react';
+import { motion } from 'framer-motion';
+import {
+  AVATAR_SKIN_TONES,
+  parseAvatar,
+  type AvatarConfig,
+} from '@regele/shared';
+
+interface PlayerAvatarProps {
+  avatar: string | AvatarConfig;
+  size?: number;
+  crown?: boolean;
+  crownAnimate?: boolean;
+  crownDelay?: number;
+  className?: string;
+  ringClassName?: string;
+}
+
+function renderBackHair(gender: 'm' | 'f', hair: number) {
+  if (gender === 'm') {
+    if (hair === 7) {
+      // Păr lung băiat
+      return (
+        <path
+          d="M34 48 C30 66, 31 82, 37 92 L83 92 C89 82, 90 66, 86 48 C84 28, 36 28, 34 48 Z"
+          fill="#1B1312"
+        />
+      );
+    }
+    return null;
+  }
+
+  // Female back hair styles
+  switch (hair) {
+    case 0: // Lung Negru
+      return (
+        <path
+          d="M31 44 C26 66, 27 88, 33 102 L87 102 C93 88, 94 66, 89 44 C85 22, 35 22, 31 44 Z"
+          fill="#151015"
+        />
+      );
+    case 1: // Bucle Aurii (castaniu-auriu ondulat)
+      return (
+        <path
+          d="M30 46 C22 58, 25 72, 23 84 C22 94, 30 102, 37 102 L83 102 C90 102, 98 94, 97 84 C95 72, 98 58, 90 46 C86 22, 34 22, 30 46 Z"
+          fill="#5C3818"
+        />
+      );
+    case 2: // Blond Platinat
+      return (
+        <path
+          d="M31 44 C25 66, 26 90, 32 103 L88 103 C94 90, 95 66, 89 44 C85 21, 35 21, 31 44 Z"
+          fill="#EBD28C"
+        />
+      );
+    case 3: // Coadă Înaltă
+      return (
+        <g>
+          <path
+            d="M52 24 C48 12, 72 10, 82 22 C96 36, 98 62, 90 80 C84 74, 83 56, 76 40 Z"
+            fill="#1D1318"
+          />
+          <ellipse cx="60" cy="21" rx="9" ry="5" fill="#F5C542" />
+        </g>
+      );
+    case 4: // Bob Glam
+      return (
+        <path
+          d="M32 45 C29 60, 30 74, 38 79 L82 79 C90 74, 91 60, 88 45 C85 24, 35 24, 32 45 Z"
+          fill="#1A121C"
+        />
+      );
+    case 5: // Roșcat Foc
+      return (
+        <path
+          d="M30 45 C23 64, 24 88, 33 102 L87 102 C96 88, 97 64, 90 45 C86 22, 34 22, 30 45 Z"
+          fill="#9E2A1C"
+        />
+      );
+    case 6: // Coc Regal
+      return (
+        <g>
+          <circle cx="60" cy="18" r="14" fill="#1C1418" />
+          <path
+            d="M48 24 Q60 29 72 24"
+            fill="none"
+            stroke="#F5C542"
+            strokeWidth="2.5"
+            strokeLinecap="round"
+          />
+        </g>
+      );
+    case 7: // Roz Ombre
+      return (
+        <g>
+          <path
+            d="M31 44 C25 66, 26 88, 33 102 L87 102 C94 88, 95 66, 89 44 C85 22, 35 22, 31 44 Z"
+            fill="#2E162B"
+          />
+          <path
+            d="M27 72 C27 86, 29 96, 33 102 L87 102 C91 96, 93 86, 93 72 Z"
+            fill="#E85D9E"
+            opacity="0.72"
+          />
+        </g>
+      );
+    default:
+      return null;
+  }
+}
+
+function renderFrontHair(gender: 'm' | 'f', hair: number, skinShade: string) {
+  if (gender === 'm') {
+    switch (hair) {
+      case 0: // Fade Clasic
+        return (
+          <path
+            d="M38 46 C37 32, 46 24, 60 24 C74 24, 83 32, 82 46 C79 38, 72 35, 60 35 C48 35, 41 38, 38 46 Z"
+            fill="#171315"
+          />
+        );
+      case 1: // Gel Slick / Pompadour
+        return (
+          <g>
+            <path
+              d="M37 46 C36 30, 44 18, 63 20 C79 21, 85 31, 83 46 C80 37, 73 33, 59 33 C47 33, 41 38, 37 46 Z"
+              fill="#151215"
+            />
+            <path
+              d="M47 26 Q62 22 74 28"
+              fill="none"
+              stroke="#FFFFFF"
+              strokeOpacity="0.22"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+            />
+          </g>
+        );
+      case 2: // Tuns Zero cu luciu!
+        return (
+          <g>
+            <ellipse cx="52" cy="33" rx="6" ry="2.6" fill="#FFFFFF" opacity="0.28" transform="rotate(-14 52 33)" />
+            <circle cx="47" cy="31" r="1.4" fill="#FFFFFF" opacity="0.4" />
+          </g>
+        );
+      case 3: // Șapcă Lux (stil Gucci dungi roșu-verde-auriu)
+        return (
+          <g>
+            <path d="M36 42 C37 22, 83 22, 84 42 Z" fill="#1F1915" />
+            <path d="M37 37 Q60 32 83 37 L83 41 Q60 36 37 41 Z" fill="#15803D" />
+            <path d="M37 38.6 Q60 33.6 83 38.6 L83 40 Q60 35 37 40 Z" fill="#DC2626" />
+            <path d="M33 42 Q60 36 90 42 Q76 47 33 42 Z" fill="#14100E" stroke="#F5C542" strokeWidth="1" />
+            <circle cx="60" cy="31" r="3.2" fill="#F5C542" />
+          </g>
+        );
+      case 4: // Creț Modern
+        return (
+          <g fill="#191416">
+            <circle cx="43" cy="34" r="6.5" />
+            <circle cx="51" cy="28" r="7.5" />
+            <circle cx="61" cy="26" r="8" />
+            <circle cx="70" cy="29" r="7" />
+            <circle cx="77" cy="35" r="6" />
+            <circle cx="46" cy="38" r="4.5" />
+            <circle cx="74" cy="38" r="4.5" />
+          </g>
+        );
+      case 5: // Blond VIP
+        return (
+          <g>
+            <path
+              d="M38 46 C36 30, 46 21, 61 21 C76 21, 84 31, 82 46 C79 38, 72 34, 60 34 C48 34, 41 38, 38 46 Z"
+              fill="#E7C86E"
+            />
+            <path
+              d="M46 27 Q60 23 73 28"
+              fill="none"
+              stroke="#FFF8D6"
+              strokeOpacity="0.55"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+            />
+          </g>
+        );
+      case 6: // Fade + Barbă de Rege
+        return (
+          <g>
+            <path
+              d="M38 45 C38 31, 46 23, 60 23 C74 23, 82 31, 82 45 C79 37, 72 34, 60 34 C48 34, 41 37, 38 45 Z"
+              fill="#171212"
+            />
+            {/* Contoured royal beard */}
+            <path
+              d="M39 58 C39 73, 48 80, 60 80 C72 80, 81 73, 81 58 C78 65, 72 69, 66 68 C63 67, 57 67, 54 68 C48 69, 42 65, 39 58 Z"
+              fill="#1A1414"
+              opacity="0.92"
+            />
+            <path
+              d="M52 64 Q60 61.5 68 64"
+              fill="none"
+              stroke="#1A1414"
+              strokeWidth="3"
+              strokeLinecap="round"
+            />
+          </g>
+        );
+      case 7: // Păr Lung + Barbă fină
+        return (
+          <g>
+            <path
+              d="M36 47 C36 28, 48 22, 60 22 C72 22, 84 28, 84 47 C78 36, 68 32, 60 32 C52 32, 42 36, 36 47 Z"
+              fill="#1B1312"
+            />
+            <path
+              d="M44 68 C48 76, 72 76, 76 68"
+              fill="none"
+              stroke={skinShade}
+              strokeWidth="2"
+              opacity="0.4"
+            />
+          </g>
+        );
+      default:
+        return null;
+    }
+  }
+
+  // Female front hair bangs / framing
+  const colorMap: Record<number, string> = {
+    0: '#151015',
+    1: '#7A4C22',
+    2: '#F2DE9F',
+    3: '#1D1318',
+    4: '#1A121C',
+    5: '#B83322',
+    6: '#1C1418',
+    7: '#351932',
+  };
+  const col = colorMap[hair] ?? '#151015';
+
+  return (
+    <g>
+      <path
+        d="M37 48 C37 28, 48 23, 60 23 C72 23, 83 28, 83 48 C79 38, 70 33, 58 33 C48 33, 41 38, 37 48 Z"
+        fill={col}
+      />
+      {/* Side glamour swoop */}
+      <path
+        d="M41 32 Q56 26 73 33"
+        fill="none"
+        stroke="#FFFFFF"
+        strokeOpacity={hair === 2 ? '0.45' : '0.16'}
+        strokeWidth="2"
+        strokeLinecap="round"
+      />
+    </g>
+  );
+}
+
+function renderAccessory(acc: number, gender: 'm' | 'f') {
+  const earY = 56;
+  const diamondStuds = (
+    <g>
+      <polygon points={`36,${earY - 3} 39,${earY} 36,${earY + 3} 33,${earY}`} fill="#E0F7FF" stroke="#F5C542" strokeWidth="1" />
+      <polygon points={`84,${earY - 3} 87,${earY} 84,${earY + 3} 81,${earY}`} fill="#E0F7FF" stroke="#F5C542" strokeWidth="1" />
+      <circle cx="36" cy={earY - 1} r="1" fill="#FFFFFF" />
+      <circle cx="84" cy={earY - 1} r="1" fill="#FFFFFF" />
+    </g>
+  );
+
+  const aviators24K = (
+    <g>
+      <line x1="41" y1="50" x2="79" y2="50" stroke="#F5C542" strokeWidth="1.8" />
+      <path d="M40 50 Q49 48 57 52 Q56 61 48 61 Q41 61 40 50 Z" fill="#120E18" stroke="#F5C542" strokeWidth="1.8" />
+      <path d="M80 50 Q71 48 63 52 Q64 61 72 61 Q79 61 80 50 Z" fill="#120E18" stroke="#F5C542" strokeWidth="1.8" />
+      <line x1="43" y1="53" x2="48" y2="58" stroke="#FCE38A" strokeOpacity="0.45" strokeWidth="1.4" strokeLinecap="round" />
+      <line x1="66" y1="53" x2="71" y2="58" stroke="#FCE38A" strokeOpacity="0.45" strokeWidth="1.4" strokeLinecap="round" />
+    </g>
+  );
+
+  switch (acc) {
+    case 0:
+      return null;
+    case 1: // Aviator 24K
+      return aviators24K;
+    case 2: // Ochelari Lux (pătrați negri cu aur)
+      return (
+        <g>
+          <rect x="40" y="48.5" width="17" height="11" rx="2.5" fill="#0B090F" stroke="#F5C542" strokeWidth="1.6" />
+          <rect x="63" y="48.5" width="17" height="11" rx="2.5" fill="#0B090F" stroke="#F5C542" strokeWidth="1.6" />
+          <line x1="57" y1="52" x2="63" y2="52" stroke="#F5C542" strokeWidth="2.2" />
+          <rect x="41.5" y="50" width="3" height="2" fill="#FCE38A" />
+          <rect x="75.5" y="50" width="3" height="2" fill="#FCE38A" />
+        </g>
+      );
+    case 3: // Ochelari VIP shield
+      return (
+        <g>
+          <path
+            d="M39 49 L81 49 L79 59 Q69 61 60 56 Q51 61 41 59 Z"
+            fill="#140C24"
+            stroke="#FCE38A"
+            strokeWidth="1.7"
+          />
+          <line x1="43" y1="51.5" x2="54" y2="51.5" stroke="#FFFFFF" strokeOpacity="0.45" strokeWidth="1.6" strokeLinecap="round" />
+          <circle cx="77" cy="52" r="1.6" fill="#E0F7FF" />
+        </g>
+      );
+    case 4: // Diamante la urechi (+ creole fine la fete)
+      return gender === 'f' ? (
+        <g>
+          <circle cx="36" cy={earY + 3} r="4.5" fill="none" stroke="#F5C542" strokeWidth="1.8" />
+          <circle cx="84" cy={earY + 3} r="4.5" fill="none" stroke="#F5C542" strokeWidth="1.8" />
+          {diamondStuds}
+        </g>
+      ) : (
+        diamondStuds
+      );
+    case 5: // Piercing Aur (nas + sprânceană + ureche)
+      return (
+        <g>
+          <circle cx="63.5" cy="59.5" r="1.8" fill="none" stroke="#FCE38A" strokeWidth="1.3" />
+          <circle cx="73" cy="45.5" r="1.4" fill="#FCE38A" />
+          <circle cx="75.5" cy="48" r="1.2" fill="#FCE38A" />
+          <circle cx="36" cy={earY + 2} r="3.2" fill="none" stroke="#F5C542" strokeWidth="1.6" />
+        </g>
+      );
+    case 6: // Ochelari Club (roz-mov VIP)
+      return (
+        <g>
+          <circle cx="49" cy="54" r="8" fill="#E11D74" fillOpacity="0.58" stroke="#FCE38A" strokeWidth="1.7" />
+          <circle cx="71" cy="54" r="8" fill="#E11D74" fillOpacity="0.58" stroke="#FCE38A" strokeWidth="1.7" />
+          <line x1="57" y1="53" x2="63" y2="53" stroke="#FCE38A" strokeWidth="1.8" />
+          <path d="M45 50 Q48 48 51 50" fill="none" stroke="#FFFFFF" strokeOpacity="0.55" strokeWidth="1.4" strokeLinecap="round" />
+          <path d="M67 50 Q70 48 73 50" fill="none" stroke="#FFFFFF" strokeOpacity="0.55" strokeWidth="1.4" strokeLinecap="round" />
+        </g>
+      );
+    case 7: // Combo Boss (Aviator 24K + Diamante + sclipire)
+      return (
+        <g>
+          {aviators24K}
+          {diamondStuds}
+        </g>
+      );
+    default:
+      return null;
+  }
+}
+
+function renderOutfit(gender: 'm' | 'f', outfit: number, skinBase: string, goldGradId: string) {
+  const bodyPath = 'M 14 122 C 16 90, 34 82, 60 82 C 86 82, 104 90, 106 122 Z';
+
+  if (gender === 'm') {
+    switch (outfit) {
+      case 0: // Cămașă neagră descheiată + Lanț gros 24K
+        return (
+          <g>
+            <path d={bodyPath} fill="#14111A" />
+            <path d="M51 82 L60 102 L69 82 Z" fill={skinBase} />
+            <path d="M48 82 L53 96 L44 92 Z" fill="#231D2D" />
+            <path d="M72 82 L67 96 L76 92 Z" fill="#231D2D" />
+            <path
+              d="M46 84 Q60 105 74 84"
+              fill="none"
+              stroke={`url(#${goldGradId})`}
+              strokeWidth="4.2"
+              strokeLinecap="round"
+            />
+          </g>
+        );
+      case 1: // Sacou negru cu revere aurii + papion
+        return (
+          <g>
+            <path d={bodyPath} fill="#120E19" />
+            <path d="M50 82 L60 106 L70 82 Z" fill="#F8F5EE" />
+            <path d="M44 83 L58 106 L49 103 L40 89 Z" fill={`url(#${goldGradId})`} />
+            <path d="M76 83 L62 106 L71 103 L80 89 Z" fill={`url(#${goldGradId})`} />
+            <polygon points="53,86 60,90 53,94" fill="#181220" stroke="#F5C542" strokeWidth="0.9" />
+            <polygon points="67,86 60,90 67,94" fill="#181220" stroke="#F5C542" strokeWidth="0.9" />
+            <circle cx="60" cy="90" r="2.2" fill="#F5C542" />
+          </g>
+        );
+      case 2: // Cămașă Baroc Versace (negru + auriu)
+        return (
+          <g>
+            <path d={bodyPath} fill="#120E12" />
+            <path d="M24 98 Q36 90 46 102 T68 102 T96 98" fill="none" stroke={`url(#${goldGradId})`} strokeWidth="2.8" />
+            <path d="M22 110 Q40 103 60 112 T98 110" fill="none" stroke="#F5C542" strokeWidth="2.2" opacity="0.85" />
+            <circle cx="38" cy="100" r="4" fill="none" stroke="#FCE38A" strokeWidth="1.5" />
+            <circle cx="82" cy="100" r="4" fill="none" stroke="#FCE38A" strokeWidth="1.5" />
+            <path d="M52 82 L60 95 L68 82 Z" fill={skinBase} />
+            <path d="M49 84 Q60 98 71 84" fill="none" stroke="#FCE38A" strokeWidth="2.5" />
+          </g>
+        );
+      case 3: // Blană de Boss + Lanț cu Dolar $
+        return (
+          <g>
+            <path d={bodyPath} fill="#2C1B10" />
+            {/* Fluffy fur collar */}
+            <path
+              d="M28 96 C26 84, 38 78, 49 84 C55 88, 65 88, 71 84 C82 78, 94 84, 92 96 C88 102, 78 100, 72 95 L60 100 L48 95 C42 100, 32 102, 28 96 Z"
+              fill="#7A502E"
+              stroke="#B58555"
+              strokeWidth="1.4"
+            />
+            <path d="M47 86 Q60 103 73 86" fill="none" stroke={`url(#${goldGradId})`} strokeWidth="2.8" />
+            <circle cx="60" cy="106" r="7.5" fill={`url(#${goldGradId})`} stroke="#FFF4C2" strokeWidth="1" />
+            <text x="60" y="110" textAnchor="middle" fontSize="11" fontWeight="900" fill="#1A0E02">
+              $
+            </text>
+          </g>
+        );
+      case 4: // Cămașă Albă + 3 Lanțuri 24K
+        return (
+          <g>
+            <path d={bodyPath} fill="#F5F0E6" />
+            <path d="M51 82 L60 101 L69 82 Z" fill={skinBase} />
+            <path d="M48 84 Q60 96 72 84" fill="none" stroke="#FCE38A" strokeWidth="2" />
+            <path d="M45 85 Q60 104 75 85" fill="none" stroke={`url(#${goldGradId})`} strokeWidth="3.2" />
+            <path d="M42 87 Q60 113 78 87" fill="none" stroke="#D49B1A" strokeWidth="3.8" />
+          </g>
+        );
+      case 5: // Trening de firmă negru cu dungi aurii
+        return (
+          <g>
+            <path d={bodyPath} fill="#14141C" />
+            <path d="M23 92 L45 84 M20 99 L43 90" stroke="#F5C542" strokeWidth="2.8" strokeLinecap="round" />
+            <path d="M97 92 L75 84 M100 99 L77 90" stroke="#F5C542" strokeWidth="2.8" strokeLinecap="round" />
+            <line x1="60" y1="84" x2="60" y2="122" stroke="#FCE38A" strokeWidth="2.2" />
+            <rect x="46" y="81" width="28" height="7" rx="3" fill="#1E1E2B" stroke="#F5C542" strokeWidth="1" />
+          </g>
+        );
+      case 6: // Geacă de piele + Cruce cu diamante
+        return (
+          <g>
+            <path d={bodyPath} fill="#1A161E" />
+            <path d="M48 82 L60 104 L72 82 Z" fill="#0B090F" />
+            <path d="M43 84 L55 104 L46 105 L38 92 Z" fill="#2A2431" stroke="#524861" strokeWidth="1" />
+            <path d="M77 84 L65 104 L74 105 L82 92 Z" fill="#2A2431" stroke="#524861" strokeWidth="1" />
+            <path d="M49 84 Q60 98 71 84" fill="none" stroke="#F5C542" strokeWidth="1.8" />
+            {/* Gold cross with diamond center */}
+            <rect x="58.4" y="96" width="3.2" height="14" rx="1" fill={`url(#${goldGradId})`} />
+            <rect x="54.5" y="100" width="11" height="3.2" rx="1" fill={`url(#${goldGradId})`} />
+            <circle cx="60" cy="101.6" r="1.4" fill="#E0F7FF" />
+          </g>
+        );
+      case 7: // Sacou Catifea Vișinie + Medalion
+        return (
+          <g>
+            <path d={bodyPath} fill="#6B102E" />
+            <path d="M51 82 L60 104 L69 82 Z" fill="#140B1A" />
+            <path d="M46 83 L58 104 L50 104 L42 89 Z" fill="#4A0A20" stroke="#F5C542" strokeWidth="1.1" />
+            <path d="M74 83 L62 104 L70 104 L78 89 Z" fill="#4A0A20" stroke="#F5C542" strokeWidth="1.1" />
+            <circle cx="60" cy="102" r="5.5" fill={`url(#${goldGradId})`} stroke="#FFF4C2" strokeWidth="1" />
+          </g>
+        );
+      case 8: // Tricou Negru 500€
+        return (
+          <g>
+            <path d={bodyPath} fill="#14111B" />
+            <path d="M49 84 Q60 94 71 84" fill="none" stroke="#F5C542" strokeWidth="2.4" />
+            <rect x="42" y="96" width="36" height="18" rx="3" fill="#6D28D9" stroke="#F5C542" strokeWidth="1.5" />
+            <text x="60" y="109" textAnchor="middle" fontSize="10" fontWeight="900" fill="#FCE38A">
+              500€
+            </text>
+          </g>
+        );
+      case 9: // Cămașă Leopard + Lănțișor
+        return (
+          <g>
+            <path d={bodyPath} fill="#D99B38" />
+            <g fill="#261608" opacity="0.82">
+              <ellipse cx="34" cy="98" rx="5" ry="3.5" />
+              <ellipse cx="46" cy="108" rx="4.5" ry="3" />
+              <ellipse cx="75" cy="107" rx="5" ry="3.5" />
+              <ellipse cx="86" cy="98" rx="4.5" ry="3" />
+              <ellipse cx="32" cy="113" rx="4" ry="3" />
+              <ellipse cx="88" cy="113" rx="4.5" ry="3" />
+              <ellipse cx="60" cy="113" rx="5" ry="3" />
+            </g>
+            <path d="M51 82 L60 98 L69 82 Z" fill={skinBase} />
+            <path d="M48 84 Q60 100 72 84" fill="none" stroke="#FFF4C2" strokeWidth="2.4" />
+          </g>
+        );
+      default:
+        return <path d={bodyPath} fill="#181224" />;
+    }
+  }
+
+  // Female manelized luxury outfits (10 styles)
+  switch (outfit) {
+    case 0: // Rochie Neagră + Colier cu Diamante
+      return (
+        <g>
+          <path d={bodyPath} fill={skinBase} />
+          <path d="M18 122 C22 98, 38 94, 60 98 C82 94, 98 98, 102 122 Z" fill="#120E1A" stroke="#F5C542" strokeWidth="1" />
+          <path d="M46 85 Q60 95 74 85" fill="none" stroke="#E0F7FF" strokeWidth="2" strokeDasharray="2 2.2" strokeLinecap="round" />
+          <polygon points="60,90 63.5,94.5 60,99 56.5,94.5" fill="#E0F7FF" stroke="#F5C542" strokeWidth="0.9" />
+        </g>
+      );
+    case 1: // Blană albă/roz de divă + colier auriu
+      return (
+        <g>
+          <path d={bodyPath} fill="#1C1026" />
+          <path
+            d="M16 112 C14 90, 32 82, 46 89 C52 93, 68 93, 74 89 C88 82, 106 90, 104 112 C96 116, 86 112, 78 106 L60 112 L42 106 C34 112, 24 116, 16 112 Z"
+            fill="#F9EDF2"
+            stroke="#E7C8D8"
+            strokeWidth="1.5"
+          />
+          <path d="M47 85 Q60 96 73 85" fill="none" stroke={`url(#${goldGradId})`} strokeWidth="2.6" />
+          <circle cx="60" cy="95" r="3" fill="#F5C542" />
+        </g>
+      );
+    case 2: // Top Paiete 24K
+      return (
+        <g>
+          <path d={bodyPath} fill={skinBase} />
+          <path d="M18 122 C22 96, 38 92, 60 95 C82 92, 98 96, 102 122 Z" fill={`url(#${goldGradId})`} />
+          <g fill="#FFFDF0" opacity="0.8">
+            <circle cx="38" cy="105" r="1.8" />
+            <circle cx="52" cy="110" r="2" />
+            <circle cx="66" cy="104" r="1.8" />
+            <circle cx="80" cy="111" r="2" />
+            <circle cx="45" cy="116" r="1.5" />
+            <circle cx="72" cy="116" r="1.6" />
+          </g>
+          <path d="M48 85 Q60 93 72 85" fill="none" stroke="#FCE38A" strokeWidth="2.2" />
+        </g>
+      );
+    case 3: // Rochie Roșie de Gală + Inimă de Aur
+      return (
+        <g>
+          <path d={bodyPath} fill={skinBase} />
+          <path d="M17 122 C20 94, 38 90, 49 92 L60 108 L71 92 C82 90, 100 94, 103 122 Z" fill="#C81038" />
+          <path d="M48 85 Q60 98 72 85" fill="none" stroke="#FCE38A" strokeWidth="1.8" />
+          <path
+            d="M60 100 C57 96, 54 98, 56 101 L60 105 L64 101 C66 98, 63 96, 60 100 Z"
+            fill={`url(#${goldGradId})`}
+          />
+        </g>
+      );
+    case 4: // Bluză Baroc Versace
+      return (
+        <g>
+          <path d={bodyPath} fill="#140F16" />
+          <path d="M24 98 Q40 90 60 100 T96 98" fill="none" stroke={`url(#${goldGradId})`} strokeWidth="2.6" />
+          <circle cx="40" cy="108" r="4" fill="none" stroke="#FCE38A" strokeWidth="1.5" />
+          <circle cx="80" cy="108" r="4" fill="none" stroke="#FCE38A" strokeWidth="1.5" />
+          <circle cx="60" cy="108" r="4.5" fill="none" stroke="#F5C542" strokeWidth="1.6" />
+          <path d="M47 85 Q60 94 73 85" fill="none" stroke="#FCE38A" strokeWidth="2.4" />
+        </g>
+      );
+    case 5: // Top Leopard Glam + Choker Auriu
+      return (
+        <g>
+          <path d={bodyPath} fill={skinBase} />
+          <path d="M18 122 C22 96, 38 93, 60 96 C82 93, 98 96, 102 122 Z" fill="#D99B38" />
+          <g fill="#261608" opacity="0.82">
+            <ellipse cx="36" cy="106" rx="4.5" ry="3" />
+            <ellipse cx="52" cy="112" rx="5" ry="3" />
+            <ellipse cx="70" cy="106" rx="4.5" ry="3" />
+            <ellipse cx="84" cy="113" rx="4.5" ry="3" />
+          </g>
+          <rect x="49" y="81.5" width="22" height="4.2" rx="2" fill={`url(#${goldGradId})`} />
+        </g>
+      );
+    case 6: // Sacou Fucsia VIP + Perle
+      return (
+        <g>
+          <path d={bodyPath} fill="#DB2777" />
+          <path d="M50 82 L60 105 L70 82 Z" fill="#1B0F24" />
+          <path d="M45 83 L58 105 L49 104 L41 90 Z" fill="#F472B6" />
+          <path d="M75 83 L62 105 L71 104 L79 90 Z" fill="#F472B6" />
+          <path d="M48 85 Q60 96 72 85" fill="none" stroke="#FFF8EB" strokeWidth="3.2" strokeDasharray="0.1 4.4" strokeLinecap="round" />
+        </g>
+      );
+    case 7: // Rochie Smarald + Pandantiv Diamant
+      return (
+        <g>
+          <path d={bodyPath} fill={skinBase} />
+          <path d="M18 122 C21 95, 38 91, 60 96 C82 91, 99 95, 102 122 Z" fill="#047857" stroke="#34D399" strokeWidth="1" />
+          <path d="M48 85 Q60 97 72 85" fill="none" stroke="#FCE38A" strokeWidth="1.6" />
+          <polygon points="60,93 64,99 60,104 56,99" fill="#E0F7FF" stroke="#F5C542" strokeWidth="1" />
+        </g>
+      );
+    case 8: // Trening Catifea Mov + Aur
+      return (
+        <g>
+          <path d={bodyPath} fill="#581C87" />
+          <path d="M23 92 L45 84 M20 99 L43 90" stroke="#FCE38A" strokeWidth="2.6" strokeLinecap="round" />
+          <path d="M97 92 L75 84 M100 99 L77 90" stroke="#FCE38A" strokeWidth="2.6" strokeLinecap="round" />
+          <line x1="60" y1="84" x2="60" y2="122" stroke="#F5C542" strokeWidth="2" />
+          <circle cx="60" cy="95" r="2.6" fill="none" stroke="#FCE38A" strokeWidth="1.5" />
+        </g>
+      );
+    case 9: // Lux 500€ Alb + Aur
+      return (
+        <g>
+          <path d={bodyPath} fill="#F7F3EC" />
+          <path d="M48 84 Q60 94 72 84" fill="none" stroke={`url(#${goldGradId})`} strokeWidth="2.4" />
+          <rect x="42" y="96" width="36" height="18" rx="3" fill="#7C3AED" stroke="#F5C542" strokeWidth="1.5" />
+          <text x="60" y="109" textAnchor="middle" fontSize="10" fontWeight="900" fill="#FCE38A">
+            500€
+          </text>
+        </g>
+      );
+    default:
+      return <path d={bodyPath} fill="#181224" />;
+  }
+}
+
+export function PlayerAvatar({
+  avatar,
+  size = 44,
+  crown = false,
+  crownAnimate = false,
+  crownDelay = 0,
+  className = '',
+  ringClassName = 'border-[#F5C542]/55',
+}: PlayerAvatarProps) {
+  const uid = useId().replace(/:/g, '');
+  const clipId = `av-clip-${uid}`;
+  const bgId = `av-bg-${uid}`;
+  const goldId = `av-gold-${uid}`;
+
+  const cfg = useMemo(
+    () => (typeof avatar === 'string' ? parseAvatar(avatar) : avatar),
+    [avatar]
+  );
+  const skin = AVATAR_SKIN_TONES[cfg.skin] ?? AVATAR_SKIN_TONES[1];
+  const crownWidth = Math.round(size * 0.72);
+  const crownOffsetTop = -Math.round(size * 0.34);
+
+  return (
+    <div
+      style={{ width: size, height: size }}
+      className={`relative inline-flex shrink-0 items-center justify-center select-none ${className}`}
+    >
+      {/* Optional 24K Royal Crown seated directly on top of the avatar's head */}
+      {crown && (
+        <motion.div
+          initial={crownAnimate ? { y: -38, scale: 0.4, opacity: 0, rotate: -14 } : false}
+          animate={{ y: 0, scale: 1, opacity: 1, rotate: -4 }}
+          transition={
+            crownAnimate
+              ? { delay: crownDelay, type: 'spring', stiffness: 220, damping: 14 }
+              : { duration: 0.2 }
+          }
+          style={{ width: crownWidth, top: crownOffsetTop }}
+          className="pointer-events-none absolute left-1/2 z-20 -translate-x-1/2 drop-shadow-[0_4px_12px_rgba(245,197,66,0.65)]"
+        >
+          <svg viewBox="0 0 120 56" className="w-full h-auto" aria-hidden="true">
+            <defs>
+              <linearGradient id={`cr-${uid}`} x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor="#FFF9D6" />
+                <stop offset="40%" stopColor="#FCE38A" />
+                <stop offset="72%" stopColor="#F5C542" />
+                <stop offset="100%" stopColor="#A86E0B" />
+              </linearGradient>
+            </defs>
+            <path
+              d="M16 40 L10 16 Q24 28 32 26 Q38 18 42 12 Q50 26 54 24 Q58 14 60 8 Q62 14 66 24 Q70 26 78 12 Q82 18 88 26 Q96 28 110 16 L104 40 Q60 47 16 40 Z"
+              fill={`url(#cr-${uid})`}
+              stroke="#FFF4C2"
+              strokeWidth="1.5"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M17 42 Q60 49 103 42 L100 50 Q60 56 20 50 Z"
+              fill={`url(#cr-${uid})`}
+              stroke="#8E5B08"
+              strokeWidth="1"
+            />
+            <polygon points="60,44 63.5,48 60,52 56.5,48" fill="#E11D74" stroke="#FFF4C2" strokeWidth="0.9" />
+            <circle cx="10" cy="14" r="3.2" fill="#FFF8D6" />
+            <circle cx="42" cy="10" r="3.6" fill="#FFF8D6" />
+            <circle cx="60" cy="6.5" r="4.5" fill="#FFFFFF" />
+            <circle cx="78" cy="10" r="3.6" fill="#FFF8D6" />
+            <circle cx="110" cy="14" r="3.2" fill="#FFF8D6" />
+          </svg>
+        </motion.div>
+      )}
+
+      {/* Circular Portrait Frame */}
+      <div
+        className={`h-full w-full overflow-hidden rounded-full border bg-[#120920] shadow-md ${ringClassName}`}
+      >
+        <svg viewBox="0 0 120 120" className="h-full w-full" aria-hidden="true">
+          <defs>
+            <clipPath id={clipId}>
+              <circle cx="60" cy="60" r="60" />
+            </clipPath>
+            <radialGradient id={bgId} cx="50%" cy="32%" r="72%">
+              <stop offset="0%" stopColor="#351C5B" />
+              <stop offset="65%" stopColor="#170C2B" />
+              <stop offset="100%" stopColor="#0A0514" />
+            </radialGradient>
+            <linearGradient id={goldId} x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor="#FFF7CC" />
+              <stop offset="35%" stopColor="#FCE38A" />
+              <stop offset="70%" stopColor="#F5C542" />
+              <stop offset="100%" stopColor="#AD730E" />
+            </linearGradient>
+          </defs>
+
+          <g clipPath={`url(#${clipId})`}>
+            {/* Royal Velvet Background */}
+            <rect x="0" y="0" width="120" height="120" fill={`url(#${bgId})`} />
+
+            {/* Back Hair Layer */}
+            {renderBackHair(cfg.gender, cfg.hair)}
+
+            {/* Outfit / Shoulders Layer */}
+            {renderOutfit(cfg.gender, cfg.outfit, skin.base, goldId)}
+
+            {/* Neck */}
+            <rect x="51" y="70" width="18" height="17" rx="6" fill={skin.shade} />
+
+            {/* Ears */}
+            <ellipse cx="38" cy="55" rx="4.5" ry="6.2" fill={skin.shade} />
+            <ellipse cx="82" cy="55" rx="4.5" ry="6.2" fill={skin.shade} />
+
+            {/* Head */}
+            {cfg.gender === 'm' ? (
+              <path
+                d="M39 48 C39 30, 48 26, 60 26 C72 26, 81 30, 81 48 C81 66, 72 77, 60 77 C48 77, 39 66, 39 48 Z"
+                fill={skin.base}
+              />
+            ) : (
+              <path
+                d="M40 48 C40 31, 49 27, 60 27 C71 27, 80 31, 80 48 C80 65, 70 76, 60 76 C50 76, 40 65, 40 48 Z"
+                fill={skin.base}
+              />
+            )}
+
+            {/* Fixed Expressive Face (Male vs Female) */}
+            {cfg.gender === 'm' ? (
+              <g>
+                {/* Confident brows */}
+                <path d="M46 47 Q51 45 55 47" fill="none" stroke="#1E1514" strokeWidth="2.4" strokeLinecap="round" />
+                <path d="M65 47 Q69 45 74 47" fill="none" stroke="#1E1514" strokeWidth="2.4" strokeLinecap="round" />
+                {/* Eyes */}
+                <circle cx="51" cy="53" r="2.7" fill="#181214" />
+                <circle cx="69" cy="53" r="2.7" fill="#181214" />
+                <circle cx="52" cy="52" r="0.9" fill="#FFFFFF" />
+                <circle cx="70" cy="52" r="0.9" fill="#FFFFFF" />
+                {/* Subtle nose */}
+                <path d="M60 54 L59 60 L62 60" fill="none" stroke={skin.shade} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+                {/* Confident smirk */}
+                <path d="M53 66 Q60 70 67.5 65.5" fill="none" stroke="#5E2F26" strokeWidth="2.2" strokeLinecap="round" />
+              </g>
+            ) : (
+              <g>
+                {/* Soft blush */}
+                <ellipse cx="47" cy="60" rx="4.5" ry="2.4" fill={skin.blush} opacity="0.34" />
+                <ellipse cx="73" cy="60" rx="4.5" ry="2.4" fill={skin.blush} opacity="0.34" />
+                {/* Glam arched brows */}
+                <path d="M46 47.5 Q51 44.5 56 47" fill="none" stroke="#24161A" strokeWidth="1.8" strokeLinecap="round" />
+                <path d="M64 47 Q69 44.5 74 47.5" fill="none" stroke="#24161A" strokeWidth="1.8" strokeLinecap="round" />
+                {/* Eyes + lashes */}
+                <circle cx="51" cy="53" r="2.7" fill="#181118" />
+                <circle cx="69" cy="53" r="2.7" fill="#181118" />
+                <circle cx="52" cy="52" r="1" fill="#FFFFFF" />
+                <circle cx="70" cy="52" r="1" fill="#FFFFFF" />
+                <path d="M47 51.5 L45 49.5 M73 51.5 L75 49.5" stroke="#181118" strokeWidth="1.5" strokeLinecap="round" />
+                {/* Delicate nose */}
+                <path d="M60 55 L59.5 59.5 L61.5 59.5" fill="none" stroke={skin.shade} strokeWidth="1.4" strokeLinecap="round" />
+                {/* Glossy glam lips */}
+                <path d="M54 65.5 Q57 63.5 60 65 Q63 63.5 66 65.5 Q60 70.5 54 65.5 Z" fill="#D93B6A" />
+                <path d="M57 66.8 Q60 68 63 66.8" fill="none" stroke="#FBCFE8" strokeWidth="1" strokeLinecap="round" opacity="0.7" />
+              </g>
+            )}
+
+            {/* Front Hair / Cap / Beard */}
+            {renderFrontHair(cfg.gender, cfg.hair, skin.shade)}
+
+            {/* Manelized Face Accessories */}
+            {renderAccessory(cfg.accessory, cfg.gender)}
+          </g>
+        </svg>
+      </div>
+    </div>
+  );
+}

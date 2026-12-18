@@ -56,9 +56,9 @@ export function clearSession() {
 export function loadSavedProfile(): { playerName: string; avatar: string } {
   try {
     const raw = localStorage.getItem(PROFILE_KEY);
-    if (!raw) return { playerName: '', avatar: '👑' };
+    if (!raw) return { playerName: '', avatar: 'av1:m:1:0:1:0' };
     return JSON.parse(raw) as { playerName: string; avatar: string };
   } catch {
-    return { playerName: '', avatar: '👑' };
+    return { playerName: '', avatar: 'av1:m:1:0:1:0' };
   }
 }

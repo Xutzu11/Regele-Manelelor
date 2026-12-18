@@ -203,13 +203,13 @@ export interface PublicRoomSnapshot {
 // Client -> Server payload schemas
 export const CreateRoomPayloadSchema = z.object({
   playerName: z.string().trim().min(1).max(20),
-  avatar: z.string().min(1).max(8).default('👑'),
+  avatar: z.string().min(1).max(32).default('av1:m:1:0:1:0'),
 });
 
 export const JoinRoomPayloadSchema = z.object({
   roomCode: z.string().trim().min(3).max(8),
   playerName: z.string().trim().min(1).max(20),
-  avatar: z.string().min(1).max(8).default('🦁'),
+  avatar: z.string().min(1).max(32).default('av1:m:2:6:1:2'),
   sessionToken: z.string().optional(),
 });
 

@@ -21,6 +21,7 @@ import type {
   PublicRoomSnapshot,
 } from '@regele/shared';
 import { sfx } from '../lib/sfx.js';
+import { PlayerAvatar } from './PlayerAvatar.js';
 
 interface GameScreenProps {
   room: PublicRoomSnapshot;
@@ -417,9 +418,10 @@ export function GameScreen({
                 key={g.playerId}
                 initial={{ scale: 0.7, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}
-                className="inline-flex items-center gap-1 rounded-full border border-emerald-400/35 bg-emerald-950/60 px-2.5 py-0.5 text-[11px] font-bold text-emerald-200"
+                className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/35 bg-emerald-950/60 py-0.5 pl-1 pr-2.5 text-[11px] font-bold text-emerald-200"
               >
-                {g.isFirst ? '⚡' : g.avatar} {g.playerName} · {(g.timeMs / 1000).toFixed(1)}s
+                <PlayerAvatar avatar={g.avatar} size={20} ringClassName="border-emerald-400/50" />
+                {g.isFirst ? '⚡ ' : ''}{g.playerName} · {(g.timeMs / 1000).toFixed(1)}s
               </motion.span>
             ))}
           </div>
@@ -655,7 +657,11 @@ export function GameScreen({
                         className="flex w-full items-center justify-between rounded-2xl border border-cyan-400/35 bg-cyan-950/40 px-4 py-3 text-left transition-all hover:border-cyan-300 active:scale-98"
                       >
                         <div className="flex items-center gap-2.5">
-                          <span className="text-xl">{rival.avatar}</span>
+                          <PlayerAvatar
+                            avatar={rival.avatar}
+                            size={36}
+                            crown={leaderScore > 0 && rival.score === leaderScore}
+                          />
                           <div>
                             <div className="flex items-center gap-1.5">
                               <span className="text-sm font-bold text-[#FBF7EE]">{rival.name}</span>

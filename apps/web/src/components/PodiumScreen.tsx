@@ -1,9 +1,11 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import confetti from 'canvas-confetti';
-import { Crown, ListMusic, RotateCcw } from 'lucide-react';
-import type { PublicRoomSnapshot } from '@regele/shared';
-import { sfx } from '../lib/sfx.js';
+import { ListMusic, RotateCcw, Volume2, VolumeX } from 'lucide-react';
+import { parseAvatar, type PublicRoomSnapshot } from '@regele/shared';
+import { podiumAudio } from '../lib/podiumAudio.js';
+import { PlayerAvatar } from './PlayerAvatar.js';
+import { MoneyRain } from './MoneyRain.js';
 
 interface PodiumScreenProps {
   room: PublicRoomSnapshot;
@@ -15,48 +17,136 @@ export function PodiumScreen({ room, onPlayAgain, onReturnLobby }: PodiumScreenP
   const podium = room.podium;
   const self = room.players.find((p) => p.id === room.selfPlayerId);
   const isHost = Boolean(self?.isHost);
+  const shouldPlayAudio = room.settings.audioMode === 'remote' ? true : isHost;
+
+  const first = podium?.standings[0];
+  const second = podium?.standings[1];
+  const third = podium?.standings[2];
+  const rest = podium ? podium.standings.slice(3) : [];
+
+  const firstTitle = first && parseAvatar(first.avatar).gender === 'f' ? 'Regina' : 'Regele';
+  const secondTitle = second && parseAvatar(second.avatar).gender === 'f' ? 'Prințesa' : 'Prințul';
+  const thirdTitle = third && parseAvatar(third.avatar).gender === 'f' ? 'Domnița' : 'Boierul';
+
+  const [showThird, setShowThird] = useState(false);
+  const [showSecond, setShowSecond] = useState(false);
+  const [showFirst, setShowFirst] = useState(false);
+  const [showDetails, setShowDetails] = useState(false);
+  const [muted, setMuted] = useState(() => podiumAudio.isMuted());
 
   useEffect(() => {
-    sfx.playFanfare();
-    const goldPalette = ['#FCE38A', '#F5C542', '#D49B1A', '#FFF4C2', '#E11D74'];
-    const burst = (originX: number) =>
-      confetti({
-        particleCount: 50,
-        spread: 68,
-        origin: { x: originX, y: 0.65 },
-        colors: goldPalette,
-      });
+    if (!podium) return;
+    setShowThird(false);
+    setShowSecond(false);
+    setShowFirst(false);
+    setShowDetails(false);
 
-    const t1 = setTimeout(() => {
-      burst(0.2);
-      burst(0.8);
-    }, 500);
-    const t2 = setTimeout(() => {
+    const timers: Array<ReturnType<typeof setTimeout>> = [];
+    const goldPalette = ['#FCE38A', '#F5C542', '#D49B1A', '#FFF4C2', '#E11D74'];
+
+    const fireGoldConfetti = () => {
       confetti({
-        particleCount: 85,
-        spread: 95,
-        origin: { x: 0.5, y: 0.45 },
+        particleCount: 55,
+        spread: 72,
+        origin: { x: 0.2, y: 0.62 },
         colors: goldPalette,
       });
-    }, 1050);
+      confetti({
+        particleCount: 55,
+        spread: 72,
+        origin: { x: 0.8, y: 0.62 },
+        colors: goldPalette,
+      });
+      timers.push(
+        setTimeout(() => {
+          confetti({
+            particleCount: 90,
+            spread: 100,
+            origin: { x: 0.5, y: 0.42 },
+            colors: goldPalette,
+          });
+        }, 420)
+      );
+    };
+
+    const hasThird = Boolean(third);
+    const hasSecond = Boolean(second);
+
+    const tThird = hasThird ? 550 : 0;
+    const tSecond = hasThird ? 2350 : hasSecond ? 550 : 0;
+    const tFirst = hasThird ? 4350 : hasSecond ? 2450 : 600;
+
+    if (hasThird) {
+      timers.push(
+        setTimeout(() => {
+          setShowThird(true);
+          if (shouldPlayAudio) podiumAudio.playApplause('medium');
+        }, tThird)
+      );
+    }
+
+    if (hasSecond) {
+      timers.push(
+        setTimeout(() => {
+          setShowSecond(true);
+          if (shouldPlayAudio) podiumAudio.playApplauseWithCheers();
+        }, tSecond)
+      );
+    }
+
+    timers.push(
+      setTimeout(() => {
+        setShowFirst(true);
+        fireGoldConfetti();
+        if (shouldPlayAudio) podiumAudio.startVictoryBeat();
+      }, tFirst)
+    );
+
+    timers.push(
+      setTimeout(() => {
+        setShowDetails(true);
+      }, tFirst + 750)
+    );
 
     return () => {
-      clearTimeout(t1);
-      clearTimeout(t2);
+      for (const t of timers) clearTimeout(t);
+      podiumAudio.stopAll();
     };
-  }, []);
+  }, [podium, shouldPlayAudio, Boolean(second), Boolean(third)]);
+
+  const toggleMute = () => {
+    const next = !muted;
+    setMuted(next);
+    podiumAudio.setMuted(next);
+  };
 
   if (!podium) return null;
 
-  const first = podium.standings[0];
-  const second = podium.standings[1];
-  const third = podium.standings[2];
-  const rest = podium.standings.slice(3);
-
   return (
-    <div className="mx-auto flex min-h-[100dvh] max-w-xl flex-col justify-between px-4 pb-6 pt-6">
-      <div>
-        {/* Minimal Royal Header */}
+    <div className="relative mx-auto flex min-h-[100dvh] max-w-xl flex-col justify-between px-4 pb-6 pt-5">
+      {/* Continuous Money Rain once #1 (Regele) is crowned */}
+      <MoneyRain active={showFirst} />
+
+      {/* Mute / Unmute toggle for the looping Victory Instrumental */}
+      {shouldPlayAudio && (
+        <div className="fixed top-3 right-3.5 z-50">
+          <button
+            type="button"
+            onClick={toggleMute}
+            aria-label={muted ? 'Pornește sunetul' : 'Oprește sunetul'}
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-[#F5C542]/40 bg-[#160D28]/90 text-[#FCE38A] shadow-lg backdrop-blur-md active:scale-95"
+          >
+            {muted ? (
+              <VolumeX className="h-4 w-4 text-rose-400" />
+            ) : (
+              <Volume2 className="h-4 w-4 text-[#F5C542]" />
+            )}
+          </button>
+        </div>
+      )}
+
+      <div className="relative z-10">
+        {/* Royal Header */}
         <motion.div
           initial={{ opacity: 0, y: -10 }}
           animate={{ opacity: 1, y: 0 }}
@@ -70,98 +160,126 @@ export function PodiumScreen({ room, onPlayAgain, onReturnLobby }: PodiumScreenP
           </h1>
         </motion.div>
 
-        {/* Clean Staggered 3 -> 2 -> 1 Podium */}
-        <div className="mb-5 grid grid-cols-3 items-end gap-2 sm:gap-3.5 pt-4">
-          {/* 2nd Place */}
+        {/* Staged 3 -> 2 -> 1 Royal Podium */}
+        <div className="mb-5 grid grid-cols-3 items-end gap-2.5 sm:gap-4 pt-9">
+          {/* 2nd Place — Prințul */}
           <div className="flex flex-col items-center">
-            {second && (
+            {second && showSecond && (
               <motion.div
-                initial={{ opacity: 0, y: 36 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.4, type: 'spring', stiffness: 120 }}
-                className="flex w-full flex-col items-center"
+                initial={{ opacity: 0, y: 28, scale: 0.92 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                transition={{ type: 'spring', stiffness: 150, damping: 16 }}
+                className="mb-2 flex w-full flex-col items-center"
               >
-                <span className="mb-1 text-3xl">{second.avatar}</span>
-                <span className="max-w-full truncate text-xs sm:text-sm font-extrabold text-[#FBF7EE]">
+                <PlayerAvatar
+                  avatar={second.avatar}
+                  size={64}
+                  ringClassName="border-2 border-slate-300/75 shadow-[0_0_18px_rgba(203,213,225,0.28)]"
+                />
+                <span className="mt-2 max-w-full truncate text-xs sm:text-sm font-extrabold text-[#FBF7EE]">
                   {second.name}
                 </span>
-                <span className="mb-2 text-[11px] font-bold text-slate-300/90">
+                <span className="text-[11px] font-bold text-slate-300/90 tabular-nums">
                   {second.score.toLocaleString('ro-RO')}
                 </span>
-                <div className="flex h-26 sm:h-32 w-full flex-col items-center justify-start rounded-t-2xl border border-slate-300/30 bg-gradient-to-b from-slate-300/20 to-black/45 pt-3">
-                  <span className="font-royal text-2xl font-black text-slate-200">2</span>
-                  <span className="mt-0.5 text-[9px] font-black uppercase tracking-widest text-slate-200/80">
-                    Prințul
-                  </span>
-                </div>
               </motion.div>
             )}
+            <div className="flex h-26 sm:h-32 w-full flex-col items-center justify-start rounded-t-2xl border border-slate-300/30 bg-gradient-to-b from-slate-300/20 to-black/45 pt-3">
+              <span className="font-royal text-2xl font-black text-slate-200">2</span>
+              {second && (
+                <span className="mt-0.5 text-[9px] font-black uppercase tracking-widest text-slate-200/80">
+                  {secondTitle}
+                </span>
+              )}
+            </div>
           </div>
 
-          {/* 1st Place */}
+          {/* 1st Place — Regele (Grand Reveal + Descending 24K Crown + Money Rain + Victory Beat) */}
           <div className="flex flex-col items-center">
-            {first && (
+            {first && showFirst && (
               <motion.div
-                initial={{ opacity: 0, y: 48, scale: 0.92 }}
+                initial={{ opacity: 0, y: 36, scale: 0.85 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
-                transition={{ delay: 0.75, type: 'spring', stiffness: 110 }}
-                className="flex w-full flex-col items-center"
+                transition={{ type: 'spring', stiffness: 130, damping: 14 }}
+                className="relative mb-2.5 flex w-full flex-col items-center"
               >
-                <motion.div
-                  animate={{ y: [0, -5, 0] }}
-                  transition={{ repeat: Infinity, duration: 2.2, ease: 'easeInOut' }}
-                  className="mb-1 flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-[#FCE38A] via-[#F5C542] to-[#B87D14] shadow-lg shadow-[#F5C542]/45"
-                >
-                  <Crown className="h-5 w-5 text-[#160C02]" strokeWidth={2.5} />
-                </motion.div>
-                <span className="mb-1 text-4xl">{first.avatar}</span>
-                <span className="max-w-full truncate text-sm sm:text-base font-black text-[#FCE38A]">
+                {/* Golden Winner Halo */}
+                <div className="pointer-events-none absolute -top-4 h-24 w-24 rounded-full bg-[#F5C542]/30 blur-2xl" />
+                <PlayerAvatar
+                  avatar={first.avatar}
+                  size={86}
+                  crown
+                  crownAnimate
+                  crownDelay={0.32}
+                  ringClassName="border-[3px] border-[#FCE38A] shadow-[0_0_32px_rgba(245,197,66,0.55)]"
+                />
+                <span className="mt-2 max-w-full truncate text-sm sm:text-base font-black text-[#FCE38A]">
                   {first.name}
                 </span>
-                <span className="mb-2 text-xs font-extrabold text-[#F5C542]">
+                <span className="text-xs font-extrabold text-[#F5C542] tabular-nums">
                   {first.score.toLocaleString('ro-RO')}
                 </span>
-                <div className="flex h-36 sm:h-42 w-full flex-col items-center justify-start rounded-t-2xl border-2 border-[#F5C542]/75 bg-gradient-to-b from-[#F5C542]/30 via-[#C98A12]/15 to-black/55 pt-3 shadow-[0_0_36px_rgba(245,197,66,0.28)]">
-                  <span className="font-royal text-3xl font-black text-gold-24k">1</span>
-                  <span className="mt-0.5 text-[9px] font-black uppercase tracking-widest text-[#FCE38A]">
-                    Regele
-                  </span>
-                </div>
               </motion.div>
             )}
+            <div
+              className={`flex h-36 sm:h-42 w-full flex-col items-center justify-start rounded-t-2xl border-2 pt-3 transition-shadow duration-500 ${
+                showFirst
+                  ? 'border-[#F5C542]/85 bg-gradient-to-b from-[#F5C542]/35 via-[#C98A12]/18 to-black/55 shadow-[0_0_44px_rgba(245,197,66,0.38)]'
+                  : 'border-[#F5C542]/35 bg-gradient-to-b from-[#F5C542]/12 to-black/55'
+              }`}
+            >
+              <span className="font-royal text-3xl font-black text-gold-24k">1</span>
+              <span className="mt-0.5 text-[9px] font-black uppercase tracking-widest text-[#FCE38A]">
+                {firstTitle}
+              </span>
+            </div>
           </div>
 
-          {/* 3rd Place */}
+          {/* 3rd Place — Boierul */}
           <div className="flex flex-col items-center">
-            {third && (
+            {third && showThird && (
               <motion.div
-                initial={{ opacity: 0, y: 26 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.15, type: 'spring', stiffness: 120 }}
-                className="flex w-full flex-col items-center"
+                initial={{ opacity: 0, y: 24, scale: 0.92 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                transition={{ type: 'spring', stiffness: 150, damping: 16 }}
+                className="mb-2 flex w-full flex-col items-center"
               >
-                <span className="mb-1 text-3xl">{third.avatar}</span>
-                <span className="max-w-full truncate text-xs sm:text-sm font-extrabold text-[#FBF7EE]">
+                <PlayerAvatar
+                  avatar={third.avatar}
+                  size={58}
+                  ringClassName="border-2 border-amber-500/70 shadow-[0_0_14px_rgba(217,119,6,0.28)]"
+                />
+                <span className="mt-2 max-w-full truncate text-xs sm:text-sm font-extrabold text-[#FBF7EE]">
                   {third.name}
                 </span>
-                <span className="mb-2 text-[11px] font-bold text-amber-300/80">
+                <span className="text-[11px] font-bold text-amber-300/85 tabular-nums">
                   {third.score.toLocaleString('ro-RO')}
                 </span>
-                <div className="flex h-20 sm:h-24 w-full flex-col items-center justify-start rounded-t-2xl border border-amber-600/40 bg-gradient-to-b from-amber-700/25 to-black/45 pt-2.5">
-                  <span className="font-royal text-2xl font-black text-amber-400">3</span>
-                  <span className="mt-0.5 text-[9px] font-black uppercase tracking-widest text-amber-300/80">
-                    Boierul
-                  </span>
-                </div>
               </motion.div>
             )}
+            <div className="flex h-20 sm:h-24 w-full flex-col items-center justify-start rounded-t-2xl border border-amber-600/40 bg-gradient-to-b from-amber-700/25 to-black/45 pt-2.5">
+              <span className="font-royal text-2xl font-black text-amber-400">3</span>
+              {third && (
+                <span className="mt-0.5 text-[9px] font-black uppercase tracking-widest text-amber-300/80">
+                  {thirdTitle}
+                </span>
+              )}
+            </div>
           </div>
         </div>
 
-        {/* Compact Awards Strip */}
-        {podium.awards.length > 0 && (
-          <div className="card-royal mb-4 rounded-3xl p-3.5">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        {/* Compact Awards Strip (fades in after #1 reveal) */}
+        {showDetails && podium.awards.length > 0 && (
+          <motion.div
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="card-royal mb-4 rounded-3xl p-3.5"
+          >
+            <div
+              className={`grid grid-cols-1 gap-2 ${
+                podium.awards.length >= 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2'
+              }`}
+            >
               {podium.awards.map((award) => (
                 <div
                   key={award.title}
@@ -173,62 +291,75 @@ export function PodiumScreen({ room, onPlayAgain, onReturnLobby }: PodiumScreenP
                       {award.title}
                     </div>
                     <div className="truncate text-xs font-bold text-[#FBF7EE]">
-                      {award.playerName} · <span className="font-normal text-[#C8B998]/80">{award.detail}</span>
+                      {award.playerName} ·{' '}
+                      <span className="font-normal text-[#C8B998]/80">{award.detail}</span>
                     </div>
                   </div>
                 </div>
               ))}
             </div>
-          </div>
+          </motion.div>
         )}
 
         {/* Remaining Standings */}
-        {rest.length > 0 && (
-          <div className="card-royal mb-4 rounded-3xl p-3.5 space-y-1.5">
+        {showDetails && rest.length > 0 && (
+          <motion.div
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="card-royal mb-4 rounded-3xl p-3.5 space-y-1.5"
+          >
             {rest.map((p, idx) => (
               <div
                 key={p.id}
                 className="flex items-center justify-between rounded-xl bg-black/30 px-3 py-2 text-xs"
               >
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2.5">
                   <span className="w-5 font-bold text-[#C8B998]/60">#{idx + 4}</span>
-                  <span>{p.avatar}</span>
+                  <PlayerAvatar avatar={p.avatar} size={28} />
                   <span className="font-bold text-[#FBF7EE]">{p.name}</span>
                 </div>
-                <span className="font-extrabold text-[#FCE38A]">
+                <span className="font-extrabold text-[#FCE38A] tabular-nums">
                   {p.score.toLocaleString('ro-RO')}
                 </span>
               </div>
             ))}
-          </div>
+          </motion.div>
         )}
       </div>
 
       {/* Host Rematch / Change Playlist Actions */}
-      {isHost ? (
-        <div className="grid grid-cols-2 gap-2.5 pt-2">
-          <button
-            type="button"
-            onClick={onPlayAgain}
-            className="btn-gold-24k flex items-center justify-center gap-1.5 rounded-2xl py-3.5 text-xs sm:text-sm font-extrabold uppercase tracking-wider"
-          >
-            <RotateCcw className="h-4 w-4" />
-            Joacă din nou
-          </button>
-          <button
-            type="button"
-            onClick={onReturnLobby}
-            className="flex items-center justify-center gap-1.5 rounded-2xl border border-[#F5C542]/45 bg-black/45 py-3.5 text-xs sm:text-sm font-bold text-[#FCE38A] hover:bg-[#F5C542]/15 active:scale-98"
-          >
-            <ListMusic className="h-4 w-4" />
-            Schimbă Playlist-ul
-          </button>
-        </div>
-      ) : (
-        <div className="rounded-2xl border border-[#F5C542]/20 bg-black/35 py-3 text-center text-xs font-semibold text-[#E6D5A9]/75">
-          Așteptăm gazda pentru următorul meci...
-        </div>
-      )}
+      <div className="relative z-10">
+        {isHost ? (
+          <div className="grid grid-cols-2 gap-2.5 pt-2">
+            <button
+              type="button"
+              onClick={() => {
+                podiumAudio.stopAll();
+                onPlayAgain();
+              }}
+              className="btn-gold-24k flex items-center justify-center gap-1.5 rounded-2xl py-3.5 text-xs sm:text-sm font-extrabold uppercase tracking-wider"
+            >
+              <RotateCcw className="h-4 w-4" />
+              Joacă din nou
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                podiumAudio.stopAll();
+                onReturnLobby();
+              }}
+              className="flex items-center justify-center gap-1.5 rounded-2xl border border-[#F5C542]/45 bg-black/45 py-3.5 text-xs sm:text-sm font-bold text-[#FCE38A] hover:bg-[#F5C542]/15 active:scale-98"
+            >
+              <ListMusic className="h-4 w-4" />
+              Schimbă Playlist-ul
+            </button>
+          </div>
+        ) : (
+          <div className="rounded-2xl border border-[#F5C542]/20 bg-black/35 py-3 text-center text-xs font-semibold text-[#E6D5A9]/75">
+            Așteptăm gazda pentru următorul meci...
+          </div>
+        )}
+      </div>
     </div>
   );
 }

@@ -283,5 +283,12 @@ describe('GameRoom Engine', () => {
     const endRes = room.returnToLobby('h1');
     assert.equal(endRes.ok, true);
     assert.equal(room.getPhase(), 'lobby');
+
+    // Second tab taking over same sessionToken reports replacedSocketId
+    const takeover = room.reconnectPlayer('h2', host.player.sessionToken);
+    assert.ok(takeover);
+    assert.equal(takeover.replacedSocketId, 'h1');
+    assert.equal(room.getPlayerBySocket('h1'), null);
+    assert.equal(room.getPlayerBySocket('h2')?.id, host.player.id);
   });
 });

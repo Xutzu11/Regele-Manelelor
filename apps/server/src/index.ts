@@ -161,14 +161,22 @@ async function main() {
       if (parsed.data.sessionToken) {
         const reconnected = room.reconnectPlayer(socket.id, parsed.data.sessionToken);
         if (reconnected) {
+          if (reconnected.replacedSocketId) {
+            roomManager.unbindSocket(reconnected.replacedSocketId);
+            const oldSock = io.sockets.sockets.get(reconnected.replacedSocketId);
+            oldSock?.leave(`room:${room.code}`);
+            io.to(reconnected.replacedSocketId).emit('room:session-replaced', {
+              roomCode: room.code,
+            });
+          }
           roomManager.bindSocket(socket.id, room.code);
           socket.join(`room:${room.code}`);
           return ack?.({
             ok: true,
             data: {
               roomCode: room.code,
-              playerId: reconnected.id,
-              sessionToken: reconnected.sessionToken,
+              playerId: reconnected.player.id,
+              sessionToken: reconnected.player.sessionToken,
             },
           });
         }
@@ -198,8 +206,17 @@ async function main() {
       const room = roomManager.getRoom(parsed.data.roomCode);
       if (!room) return ack?.({ ok: false, error: 'Camera s-a închis.' });
 
-      const player = room.reconnectPlayer(socket.id, parsed.data.sessionToken);
-      if (!player) return ack?.({ ok: false, error: 'Sesiunea a expirat.' });
+      const reconnected = room.reconnectPlayer(socket.id, parsed.data.sessionToken);
+      if (!reconnected) return ack?.({ ok: false, error: 'Sesiunea a expirat.' });
+
+      if (reconnected.replacedSocketId) {
+        roomManager.unbindSocket(reconnected.replacedSocketId);
+        const oldSock = io.sockets.sockets.get(reconnected.replacedSocketId);
+        oldSock?.leave(`room:${room.code}`);
+        io.to(reconnected.replacedSocketId).emit('room:session-replaced', {
+          roomCode: room.code,
+        });
+      }
 
       roomManager.bindSocket(socket.id, room.code);
       socket.join(`room:${room.code}`);
@@ -207,8 +224,8 @@ async function main() {
         ok: true,
         data: {
           roomCode: room.code,
-          playerId: player.id,
-          sessionToken: player.sessionToken,
+          playerId: reconnected.player.id,
+          sessionToken: reconnected.player.sessionToken,
         },
       });
     });

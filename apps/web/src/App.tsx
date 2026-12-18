@@ -22,6 +22,7 @@ import { LobbyScreen } from './components/LobbyScreen.js';
 import { GameScreen } from './components/GameScreen.js';
 import { RevealScreen } from './components/RevealScreen.js';
 import { PodiumScreen } from './components/PodiumScreen.js';
+import { podiumAudio } from './lib/podiumAudio.js';
 
 interface RoomToast {
   id: number;
@@ -40,6 +41,7 @@ export default function App() {
   const [clockOffsetMs, setClockOffsetMs] = useState(0);
   const [socketConnected, setSocketConnected] = useState(() => getSocket().connected);
   const [showWakeBanner, setShowWakeBanner] = useState(false);
+  const [sessionReplaced, setSessionReplaced] = useState(false);
 
   const savedProfile = loadSavedProfile();
   const urlRoomCode =
@@ -81,6 +83,7 @@ export default function App() {
 
     const onRoomState = (snapshot: PublicRoomSnapshot) => {
       setClockOffsetMs(snapshot.serverNow - Date.now());
+      setSessionReplaced(false);
       setRoom(snapshot);
       setStarting(false);
       setError(null);
@@ -99,10 +102,20 @@ export default function App() {
 
     const onKicked = (payload: { reason?: string }) => {
       clearSession();
+      podiumAudio.stopAll();
+      setSessionReplaced(false);
       setRoom(null);
       setFeedback(null);
       window.history.replaceState({}, '', '/');
       pushToast('error', payload?.reason || 'Ai fost scos din cameră.');
+    };
+
+    const onSessionReplaced = () => {
+      // Another tab took over this player's session — detach cleanly without clearing localStorage
+      podiumAudio.stopAll();
+      setRoom(null);
+      setFeedback(null);
+      setSessionReplaced(true);
     };
 
     const onDisconnect = () => {
@@ -131,6 +144,7 @@ export default function App() {
     socket.on('room:toast', onToast);
     socket.on('guess:feedback', onFeedback);
     socket.on('room:kicked', onKicked);
+    socket.on('room:session-replaced', onSessionReplaced);
     socket.on('disconnect', onDisconnect);
     socket.on('connect', attemptAutoReconnect);
 
@@ -143,6 +157,7 @@ export default function App() {
       socket.off('room:toast', onToast);
       socket.off('guess:feedback', onFeedback);
       socket.off('room:kicked', onKicked);
+      socket.off('room:session-replaced', onSessionReplaced);
       socket.off('disconnect', onDisconnect);
       socket.off('connect', attemptAutoReconnect);
     };
@@ -265,6 +280,62 @@ export default function App() {
       if (!res?.ok && res?.error) pushToast('error', res.error);
     });
   };
+
+  const handleTakeOverHere = () => {
+    const saved = loadSession();
+    if (!saved) {
+      setSessionReplaced(false);
+      return;
+    }
+    setLoading(true);
+    getSocket().emit(
+      'room:reconnect',
+      { roomCode: saved.roomCode, sessionToken: saved.sessionToken },
+      (res: RoomActionAck<JoinSuccessData>) => {
+        setLoading(false);
+        if (!res?.ok) {
+          clearSession();
+          setSessionReplaced(false);
+          pushToast('error', res?.error || 'Camera s-a închis.');
+        }
+      }
+    );
+  };
+
+  if (sessionReplaced) {
+    return (
+      <div className="bg-royal-velvet flex min-h-[100dvh] flex-col items-center justify-center px-4">
+        <div className="card-royal-glow w-full max-w-sm rounded-3xl p-6 text-center">
+          <h2 className="font-royal text-lg font-extrabold tracking-wider text-gold-24k">
+            SESIUNE MUTATĂ
+          </h2>
+          <p className="mt-2 text-sm text-[#E6D5A9]/80">
+            Ești conectat deja în alt tab. Poți juca dintr-un singur tab odată.
+          </p>
+          <div className="mt-5 space-y-2.5">
+            <button
+              type="button"
+              disabled={loading}
+              onClick={handleTakeOverHere}
+              className="btn-gold-24k w-full rounded-2xl py-3.5 text-sm font-extrabold uppercase tracking-widest"
+            >
+              {loading ? 'Se reconectează...' : 'Preia aici'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSessionReplaced(false);
+                window.history.replaceState({}, '', '/');
+              }}
+              className="w-full rounded-2xl border border-white/12 bg-black/35 py-3 text-xs font-bold text-[#C8B998] hover:text-white"
+            >
+              Înapoi acasă
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="bg-royal-velvet relative min-h-[100dvh] w-full overflow-x-hidden">

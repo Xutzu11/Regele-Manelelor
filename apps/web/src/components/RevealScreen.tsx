@@ -11,6 +11,7 @@ import {
   Zap,
 } from 'lucide-react';
 import type { PublicRoomSnapshot } from '@regele/shared';
+import { PlayerAvatar } from './PlayerAvatar.js';
 
 interface RevealScreenProps {
   room: PublicRoomSnapshot;
@@ -158,7 +159,16 @@ export function RevealScreen({
                   <span className="w-5 text-center text-xs font-extrabold text-[#E6D5A9]/70">
                     #{res.rank}
                   </span>
-                  <span className="text-lg">{res.avatar}</span>
+                  <PlayerAvatar
+                    avatar={res.avatar}
+                    size={36}
+                    crown={res.rank === 1 && res.totalScore > 0}
+                    ringClassName={
+                      res.rank === 1 && res.totalScore > 0
+                        ? 'border-2 border-[#F5C542]'
+                        : 'border-[#F5C542]/40'
+                    }
+                  />
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
                       <span className="truncate text-sm font-bold text-[#FBF7EE]">
