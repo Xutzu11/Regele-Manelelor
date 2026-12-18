@@ -1,7 +1,7 @@
 # Fly.io deployment config for Regele Manelelor
 # Docs: https://fly.io/docs/reference/configuration/
 app = "regele-manelelor"
-primary_region = "otp" # Bucharest (or "fra" Frankfurt)
+primary_region = "fra" # Frankfurt, Germany (closest Fly.io EU hub to Romania)
 
 [build]
   dockerfile = "Dockerfile"
@@ -9,11 +9,7 @@ primary_region = "otp" # Bucharest (or "fra" Frankfurt)
 [env]
   PORT = "3000"
   HOST = "0.0.0.0"
-  DB_PATH = "/data/regele.db"
-
-[mounts]
-  source = "regele_data"
-  destination = "/data"
+  DB_PATH = "/app/data/regele.db"
 
 [http_service]
   internal_port = 3000
