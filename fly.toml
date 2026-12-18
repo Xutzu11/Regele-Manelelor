@@ -1,33 +1,36 @@
-# Fly.io deployment config for Regele Manelelor
-# Docs: https://fly.io/docs/reference/configuration/
-app = "regele-manelelor"
-primary_region = "otp" # Bucharest (or "fra" Frankfurt)
+# fly.toml app configuration file generated for regele-manelelor on 2026-12-18T10:12:04Z
+#
+# See https://docs.fly.io/reference/configuration for information about how to use this file.
+#
+
+app = 'regele-manelelor'
+primary_region = 'fra'
 
 [build]
-  dockerfile = "Dockerfile"
+  dockerfile = 'Dockerfile'
 
 [env]
-  PORT = "3000"
-  HOST = "0.0.0.0"
-  DB_PATH = "/data/regele.db"
+  DB_PATH = '/data/regele.db'
+  HOST = '0.0.0.0'
+  PORT = '3000'
 
-[mounts]
-  source = "regele_data"
-  destination = "/data"
+[[mounts]]
+  source = 'regele_data'
+  destination = '/data'
 
 [http_service]
   internal_port = 3000
   force_https = true
-  auto_stop_machines = "stop"
+  auto_stop_machines = 'stop'
   auto_start_machines = true
   min_machines_running = 0
-  processes = ["app"]
+  processes = ['app']
 
   [http_service.concurrency]
-    type = "connections"
+    type = 'connections'
     hard_limit = 500
     soft_limit = 250
 
 [[vm]]
-  size = "shared-cpu-1x"
-  memory = "512mb"
+  size = 'shared-cpu-1x'
+  memory = '512mb'
