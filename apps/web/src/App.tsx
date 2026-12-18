@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import type {
   DailyStatusResponse,
@@ -52,6 +52,7 @@ export default function App() {
   const [socketConnected, setSocketConnected] = useState(() => getSocket().connected);
   const [showWakeBanner, setShowWakeBanner] = useState(false);
   const [sessionReplaced, setSessionReplaced] = useState(false);
+  const sessionReplacedRef = useRef(false);
   const [homeView, setHomeView] = useState<'home' | 'daily'>('home');
   const [dailyAlreadyPlayed, setDailyAlreadyPlayed] = useState(false);
   const [profile, setProfile] = useState(() => loadSavedProfile());
@@ -110,6 +111,7 @@ export default function App() {
 
     const onRoomState = (snapshot: PublicRoomSnapshot) => {
       setClockOffsetMs(snapshot.serverNow - Date.now());
+      sessionReplacedRef.current = false;
       setSessionReplaced(false);
       setRoom(snapshot);
       setStarting(false);
@@ -130,6 +132,7 @@ export default function App() {
     const onKicked = (payload: { reason?: string }) => {
       clearSession();
       podiumAudio.stopAll();
+      sessionReplacedRef.current = false;
       setSessionReplaced(false);
       setRoom(null);
       setFeedback(null);
@@ -140,32 +143,53 @@ export default function App() {
     const onSessionReplaced = () => {
       // Another tab took over this player's session — detach cleanly without clearing localStorage
       podiumAudio.stopAll();
+      sessionReplacedRef.current = true;
       setRoom(null);
       setFeedback(null);
+      setStarting(false);
+      setLoading(false);
       setSessionReplaced(true);
     };
 
     const onDisconnect = () => {
       setSocketConnected(false);
+      setStarting(false);
+      setLoading(false);
     };
 
     const attemptAutoReconnect = () => {
       setSocketConnected(true);
+      // Never auto-steal the session back from another active tab on background Wi-Fi reconnect!
+      if (sessionReplacedRef.current) return;
       const saved = loadSession();
       if (!saved) return;
       // If user clicked a DIFFERENT invite link, don't force them back into an old room
       if (urlRoomCode && urlRoomCode !== saved.roomCode) return;
 
-      socket.emit(
+      socket.timeout(10_000).emit(
         'room:reconnect',
         { roomCode: saved.roomCode, sessionToken: saved.sessionToken },
-        (res: RoomActionAck<JoinSuccessData>) => {
-          if (!res.ok) {
+        (err: Error | null, res?: RoomActionAck<JoinSuccessData>) => {
+          if (err) return; // Network timeout — Socket.IO will retry on next reconnect
+          if (!res?.ok) {
             clearSession();
+            if (urlRoomCode === saved.roomCode) {
+              window.history.replaceState({}, '', '/');
+            }
           }
         }
       );
     };
+
+    const onStorageSync = (e: StorageEvent) => {
+      // If another tab explicitly left the room and cleared the session, dismiss stale "SESIUNE MUTATĂ"
+      if (e.key === 'regele_manelelor_session_v1' && !e.newValue && sessionReplacedRef.current) {
+        sessionReplacedRef.current = false;
+        setSessionReplaced(false);
+        window.history.replaceState({}, '', '/');
+      }
+    };
+    window.addEventListener('storage', onStorageSync);
 
     socket.on('room:state', onRoomState);
     socket.on('room:toast', onToast);
@@ -180,6 +204,7 @@ export default function App() {
     }
 
     return () => {
+      window.removeEventListener('storage', onStorageSync);
       socket.off('room:state', onRoomState);
       socket.off('room:toast', onToast);
       socket.off('guess:feedback', onFeedback);
@@ -193,25 +218,32 @@ export default function App() {
   const handleCreateRoom = (playerName: string, avatar: string) => {
     setLoading(true);
     setError(null);
-    getSocket().emit(
-      'room:create',
-      { playerName, avatar },
-      (res: RoomActionAck<JoinSuccessData>) => {
-        setLoading(false);
-        if (!res.ok || !res.data) {
-          setError(res.error || 'Nu s-a putut crea camera.');
-          return;
+    getSocket()
+      .timeout(10_000)
+      .emit(
+        'room:create',
+        { playerName, avatar },
+        (err: Error | null, res?: RoomActionAck<JoinSuccessData>) => {
+          setLoading(false);
+          if (err || !res?.ok || !res.data) {
+            setError(
+              err
+                ? 'Conexiunea a durat prea mult. Încearcă din nou.'
+                : res?.error || 'Nu s-a putut crea camera.'
+            );
+            return;
+          }
+          saveSession({
+            roomCode: res.data.roomCode,
+            playerId: res.data.playerId,
+            sessionToken: res.data.sessionToken,
+            playerName,
+            avatar,
+          });
+          setProfile({ playerName, avatar });
+          window.history.replaceState({}, '', `/?room=${res.data.roomCode}`);
         }
-        saveSession({
-          roomCode: res.data.roomCode,
-          playerId: res.data.playerId,
-          sessionToken: res.data.sessionToken,
-          playerName,
-          avatar,
-        });
-        window.history.replaceState({}, '', `/?room=${res.data.roomCode}`);
-      }
-    );
+      );
   };
 
   const handleJoinRoom = (roomCode: string, playerName: string, avatar: string) => {
@@ -220,30 +252,40 @@ export default function App() {
     const saved = loadSession();
     const sessionToken = saved?.roomCode === roomCode ? saved.sessionToken : undefined;
 
-    getSocket().emit(
-      'room:join',
-      { roomCode, playerName, avatar, sessionToken },
-      (res: RoomActionAck<JoinSuccessData>) => {
-        setLoading(false);
-        if (!res.ok || !res.data) {
-          setError(res.error || 'Nu s-a putut intra în cameră.');
-          return;
+    getSocket()
+      .timeout(10_000)
+      .emit(
+        'room:join',
+        { roomCode, playerName, avatar, sessionToken },
+        (err: Error | null, res?: RoomActionAck<JoinSuccessData>) => {
+          setLoading(false);
+          if (err || !res?.ok || !res.data) {
+            setError(
+              err
+                ? 'Conexiunea a durat prea mult. Încearcă din nou.'
+                : res?.error || 'Nu s-a putut intra în cameră.'
+            );
+            return;
+          }
+          saveSession({
+            roomCode: res.data.roomCode,
+            playerId: res.data.playerId,
+            sessionToken: res.data.sessionToken,
+            playerName,
+            avatar,
+          });
+          setProfile({ playerName, avatar });
+          window.history.replaceState({}, '', `/?room=${res.data.roomCode}`);
         }
-        saveSession({
-          roomCode: res.data.roomCode,
-          playerId: res.data.playerId,
-          sessionToken: res.data.sessionToken,
-          playerName,
-          avatar,
-        });
-        window.history.replaceState({}, '', `/?room=${res.data.roomCode}`);
-      }
-    );
+      );
   };
 
   const handleLeaveRoom = () => {
     getSocket().emit('room:leave');
     clearSession();
+    podiumAudio.stopAll();
+    sessionReplacedRef.current = false;
+    setSessionReplaced(false);
     setRoom(null);
     setFeedback(null);
     window.history.replaceState({}, '', '/');
@@ -258,12 +300,18 @@ export default function App() {
   const handleStartGame = () => {
     setStarting(true);
     setError(null);
-    getSocket().emit('room:start', (res: RoomActionAck) => {
-      if (!res.ok) {
-        setStarting(false);
-        setError(res.error || 'Nu s-a putut porni jocul.');
-      }
-    });
+    getSocket()
+      .timeout(15_000)
+      .emit('room:start', (err: Error | null, res?: RoomActionAck) => {
+        if (err || !res?.ok) {
+          setStarting(false);
+          setError(
+            err
+              ? 'Serverul nu a răspuns la timp. Încearcă din nou.'
+              : res?.error || 'Nu s-a putut porni jocul.'
+          );
+        }
+      });
   };
 
   const handleSubmitGuess = (guess: string) => {
@@ -311,22 +359,31 @@ export default function App() {
   const handleTakeOverHere = () => {
     const saved = loadSession();
     if (!saved) {
+      sessionReplacedRef.current = false;
       setSessionReplaced(false);
       return;
     }
     setLoading(true);
-    getSocket().emit(
-      'room:reconnect',
-      { roomCode: saved.roomCode, sessionToken: saved.sessionToken },
-      (res: RoomActionAck<JoinSuccessData>) => {
-        setLoading(false);
-        if (!res?.ok) {
-          clearSession();
-          setSessionReplaced(false);
-          pushToast('error', res?.error || 'Camera s-a închis.');
+    getSocket()
+      .timeout(10_000)
+      .emit(
+        'room:reconnect',
+        { roomCode: saved.roomCode, sessionToken: saved.sessionToken },
+        (err: Error | null, res?: RoomActionAck<JoinSuccessData>) => {
+          setLoading(false);
+          if (err) {
+            pushToast('error', 'Conexiunea a durat prea mult. Încearcă din nou.');
+            return;
+          }
+          if (!res?.ok) {
+            clearSession();
+            sessionReplacedRef.current = false;
+            setSessionReplaced(false);
+            window.history.replaceState({}, '', '/');
+            pushToast('error', res?.error || 'Camera s-a închis.');
+          }
         }
-      }
-    );
+      );
   };
 
   if (import.meta.env.DEV && devPreviewDaily && DevDailyPreview) {
@@ -364,6 +421,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => {
+                sessionReplacedRef.current = false;
                 setSessionReplaced(false);
                 window.history.replaceState({}, '', '/');
               }}

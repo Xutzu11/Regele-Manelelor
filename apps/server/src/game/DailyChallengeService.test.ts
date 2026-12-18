@@ -174,4 +174,37 @@ describe('DailyChallengeService (Maneaua Zilei)', () => {
     await store.close();
     appDb.sqlite.close();
   });
+
+  it('deduplicates concurrent start requests from two tabs on the same IP', async () => {
+    const { appDb, store } = createFixture();
+    await store.init();
+    const slowResolver = {
+      async resolve(song: CatalogSong) {
+        await new Promise((r) => setTimeout(r, 35));
+        return {
+          url: `https://example.test/audio/${song.externalId}.mp3`,
+          provider: 'deezer' as const,
+          externalUrl: song.externalUrl,
+          coverUrl: 'https://example.test/cover.jpg',
+          expiresAt: Date.now() + 600_000,
+        };
+      },
+    } as unknown as AudioPreviewResolver;
+    const service = new DailyChallengeService(new CatalogRepository(appDb), slowResolver, store);
+    const ipHash = hashClientIp('86.120.10.99');
+
+    const [s1, s2] = await Promise.all([
+      service.start(ipHash, 'Tab1', 'av1:m:1:0:1:0'),
+      service.start(ipHash, 'Tab2', 'av1:m:1:0:1:0'),
+    ]);
+
+    assert.equal(s1.alreadyPlayed, false);
+    assert.equal(s2.alreadyPlayed, false);
+    assert.ok(s1.session?.token);
+    assert.equal(s1.session?.token, s2.session?.token);
+    assert.equal(s1.session?.startedAt, s2.session?.startedAt);
+
+    await store.close();
+    appDb.sqlite.close();
+  });
 });

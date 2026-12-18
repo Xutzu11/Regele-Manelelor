@@ -68,6 +68,9 @@ const REVEAL_MS = 5000;
 const FREEZE_DURATION_MS = 10_000;
 const FREEZE_IMMUNITY_MS = 15_000;
 const GUESS_COOLDOWN_MS = 350;
+const HOST_TRANSFER_LOBBY_GRACE_MS = 6_000;
+const HOST_TRANSFER_GAME_GRACE_MS = 20_000;
+const EMPTY_ROOM_ABORT_MS = 30_000;
 
 function shuffleArray<T>(arr: T[]): T[] {
   const copy = [...arr];
@@ -115,7 +118,14 @@ export class GameRoom {
   private availableSongsCache = 0;
 
   private phaseTimer: ReturnType<typeof setTimeout> | null = null;
+  private hostTransferTimer: ReturnType<typeof setTimeout> | null = null;
   private freezeTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+  // Guards against concurrent async startGame / advanceAfterReveal & stale awaits after returnToLobby
+  private gameGeneration = 0;
+  private isStarting = false;
+  private isAdvancing = false;
+  private lastConnectedAt: number = Date.now();
 
   constructor(
     code: string,
@@ -224,6 +234,7 @@ export class GameRoom {
     this.players.set(id, player);
     this.socketToPlayer.set(socketId, id);
     this.tokenToPlayer.set(sessionToken, id);
+    this.lastConnectedAt = Date.now();
     this.callbacks.onBroadcastState(this);
     return { player };
   }
@@ -245,6 +256,10 @@ export class GameRoom {
     }
     player.socketId = socketId;
     player.isConnected = true;
+    this.lastConnectedAt = Date.now();
+    if (player.isHost) {
+      this.clearHostTransferTimer();
+    }
     this.socketToPlayer.set(socketId, pid);
     this.callbacks.onBroadcastState(this);
     return { player, replacedSocketId };
@@ -259,13 +274,13 @@ export class GameRoom {
     player.socketId = null;
     player.isConnected = false;
 
-    // If host disconnects in lobby and another connected player exists, transfer host cleanly
-    if (player.isHost && this.phase === 'lobby') {
-      const nextHost = Array.from(this.players.values()).find((p) => p.isConnected && p.id !== pid);
-      if (nextHost) {
-        player.isHost = false;
-        nextHost.isHost = true;
-      }
+    if (this.getConnectedCount() > 0) {
+      this.lastConnectedAt = Date.now();
+    }
+
+    // Schedule graceful Host failover so a quick refresh keeps Host, while real disconnects never deadlock Lobby/Podium/Game
+    if (player.isHost) {
+      this.scheduleHostFailover(pid);
     }
 
     this.callbacks.onBroadcastState(this);
@@ -286,10 +301,17 @@ export class GameRoom {
     this.clearFreezeTimer(pid);
 
     if (player.isHost) {
+      this.clearHostTransferTimer();
       const nextHost =
         Array.from(this.players.values()).find((p) => p.isConnected) ??
         Array.from(this.players.values())[0];
-      if (nextHost) nextHost.isHost = true;
+      if (nextHost) {
+        nextHost.isHost = true;
+        this.callbacks.onToast(this.code, {
+          type: 'info',
+          text: `${nextHost.name} este acum gazda camerei.`,
+        });
+      }
     }
 
     this.callbacks.onBroadcastState(this);
@@ -352,6 +374,9 @@ export class GameRoom {
     this.touch();
     const player = this.getPlayerBySocket(socketId);
     if (!player?.isHost) return { ok: false, error: 'Doar gazda poate porni jocul.' };
+    if (this.isStarting) {
+      return { ok: false, error: 'Jocul se încarcă deja...' };
+    }
     if (this.phase !== 'lobby' && this.phase !== 'podium') {
       return { ok: false, error: 'Jocul este deja în desfășurare.' };
     }
@@ -374,42 +399,59 @@ export class GameRoom {
       };
     }
 
-    this.songPool = pool;
-    this.candidateQueue = shuffleArray(pool);
-    this.currentRoundNumber = 0;
-    this.currentReveal = null;
-    this.currentPodium = null;
-    this.previousRanks.clear();
+    this.isStarting = true;
+    const gen = ++this.gameGeneration;
+    try {
+      this.songPool = pool;
+      this.candidateQueue = shuffleArray(pool);
+      this.currentRoundNumber = 0;
+      this.currentReveal = null;
+      this.currentPodium = null;
+      this.previousRanks.clear();
 
-    const startTokens = computeStartingTokens(this.settings.roundsCount, this.settings.powerUpsEnabled);
-    for (const p of this.players.values()) {
-      p.score = 0;
-      p.streak = 0;
-      p.bestStreak = 0;
-      p.correctCount = 0;
-      p.tokensLeft = startTokens;
-      p.powerUpsUsedTotal = 0;
-      p.fastestGuessMs = null;
-      p.totalGuessMs = 0;
-      this.resetPlayerForRound(p);
+      const startTokens = computeStartingTokens(this.settings.roundsCount, this.settings.powerUpsEnabled);
+      for (const p of this.players.values()) {
+        p.score = 0;
+        p.streak = 0;
+        p.bestStreak = 0;
+        p.correctCount = 0;
+        p.tokensLeft = startTokens;
+        p.powerUpsUsedTotal = 0;
+        p.fastestGuessMs = null;
+        p.totalGuessMs = 0;
+        this.resetPlayerForRound(p);
+      }
+
+      // Prepare first song right away before broadcasting countdown
+      const firstPrepared = await this.pullNextPlayableSong();
+      // Abort cleanly if room returned to lobby or was destroyed while fetching audio
+      if (gen !== this.gameGeneration || this.players.size === 0) {
+        return { ok: false, error: 'Pornirea jocului a fost anulată.' };
+      }
+      if (!firstPrepared) {
+        return { ok: false, error: 'Nu s-a putut încărca niciun preview audio. Verifică conexiunea la internet.' };
+      }
+
+      this.currentPrepared = firstPrepared;
+      this.startCountdownForCurrent();
+      return { ok: true };
+    } finally {
+      this.isStarting = false;
     }
-
-    // Prepare first song right away before broadcasting countdown
-    const firstPrepared = await this.pullNextPlayableSong();
-    if (!firstPrepared) {
-      return { ok: false, error: 'Nu s-a putut încărca niciun preview audio. Verifică conexiunea la internet.' };
-    }
-
-    this.currentPrepared = firstPrepared;
-    this.startCountdownForCurrent();
-    return { ok: true };
   }
 
   public returnToLobby(socketId: string): { ok: boolean; error?: string } {
     this.touch();
     const player = this.getPlayerBySocket(socketId);
     if (!player?.isHost) return { ok: false, error: 'Doar gazda poate reveni în lobby.' };
+    this.resetToLobbyInternal();
+    return { ok: true };
+  }
 
+  private resetToLobbyInternal() {
+    this.gameGeneration += 1;
+    this.isStarting = false;
+    this.isAdvancing = false;
     this.clearPhaseTimer();
     this.clearAllFreezeTimers();
     this.phase = 'lobby';
@@ -428,7 +470,6 @@ export class GameRoom {
     }
 
     this.callbacks.onBroadcastState(this);
-    return { ok: true };
   }
 
   public skipReveal(socketId: string): { ok: boolean; error?: string } {
@@ -436,6 +477,7 @@ export class GameRoom {
     const player = this.getPlayerBySocket(socketId);
     if (!player?.isHost) return { ok: false, error: 'Doar gazda poate trece la runda următoare.' };
     if (this.phase !== 'reveal') return { ok: false, error: 'Nu suntem în faza de dezvăluire.' };
+    if (this.isAdvancing) return { ok: true };
 
     this.clearPhaseTimer();
     void this.advanceAfterReveal();
@@ -720,7 +762,9 @@ export class GameRoom {
   }
 
   public destroy() {
+    this.gameGeneration += 1;
     this.clearPhaseTimer();
+    this.clearHostTransferTimer();
     this.clearAllFreezeTimers();
   }
 
@@ -901,24 +945,43 @@ export class GameRoom {
   }
 
   private async advanceAfterReveal() {
-    const totalRounds = Math.min(this.settings.roundsCount, this.songPool.length);
-    if (this.currentRoundNumber >= totalRounds) {
-      this.enterPodiumPhase();
-      return;
+    if (this.isAdvancing || this.phase !== 'reveal') return;
+    this.isAdvancing = true;
+    const gen = this.gameGeneration;
+
+    try {
+      // If everyone has been disconnected for >30s, stop burning audio lookups on an abandoned room
+      if (this.getConnectedCount() === 0 && Date.now() - this.lastConnectedAt > EMPTY_ROOM_ABORT_MS) {
+        this.resetToLobbyInternal();
+        return;
+      }
+
+      const totalRounds = Math.min(this.settings.roundsCount, this.songPool.length);
+      if (this.currentRoundNumber >= totalRounds) {
+        this.enterPodiumPhase();
+        return;
+      }
+
+      const next = this.nextPreparedPromise
+        ? await this.nextPreparedPromise
+        : await this.pullNextPlayableSong();
+      this.nextPreparedPromise = null;
+
+      // Guard against returnToLobby / destroy happening while awaiting next audio track
+      if (gen !== this.gameGeneration || this.phase !== 'reveal') {
+        return;
+      }
+
+      if (!next) {
+        this.enterPodiumPhase();
+        return;
+      }
+
+      this.currentPrepared = next;
+      this.startCountdownForCurrent();
+    } finally {
+      this.isAdvancing = false;
     }
-
-    const next = this.nextPreparedPromise
-      ? await this.nextPreparedPromise
-      : await this.pullNextPlayableSong();
-    this.nextPreparedPromise = null;
-
-    if (!next) {
-      this.enterPodiumPhase();
-      return;
-    }
-
-    this.currentPrepared = next;
-    this.startCountdownForCurrent();
   }
 
   private enterPodiumPhase() {
@@ -1050,6 +1113,40 @@ export class GameRoom {
     p.freezeImmunityUntil = 0;
     p.frozenByName = null;
     p.privateState = { usedPowerUpThisRound: false };
+  }
+
+  private scheduleHostFailover(disconnectedHostId: string) {
+    this.clearHostTransferTimer();
+    const graceMs =
+      this.phase === 'lobby' || this.phase === 'podium'
+        ? HOST_TRANSFER_LOBBY_GRACE_MS
+        : HOST_TRANSFER_GAME_GRACE_MS;
+
+    this.hostTransferTimer = setTimeout(() => {
+      this.hostTransferTimer = null;
+      const oldHost = this.players.get(disconnectedHostId);
+      if (!oldHost || !oldHost.isHost || oldHost.isConnected) return;
+
+      const nextHost = Array.from(this.players.values()).find(
+        (p) => p.isConnected && p.id !== disconnectedHostId
+      );
+      if (!nextHost) return;
+
+      oldHost.isHost = false;
+      nextHost.isHost = true;
+      this.callbacks.onToast(this.code, {
+        type: 'info',
+        text: `${nextHost.name} este acum gazda camerei.`,
+      });
+      this.callbacks.onBroadcastState(this);
+    }, graceMs);
+  }
+
+  private clearHostTransferTimer() {
+    if (this.hostTransferTimer) {
+      clearTimeout(this.hostTransferTimer);
+      this.hostTransferTimer = null;
+    }
   }
 
   private clearPhaseTimer() {

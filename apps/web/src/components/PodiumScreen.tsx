@@ -35,8 +35,14 @@ export function PodiumScreen({ room, onPlayAgain, onReturnLobby }: PodiumScreenP
   const [showDetails, setShowDetails] = useState(false);
   const [muted, setMuted] = useState(() => podiumAudio.isMuted());
 
+  // Stable key per completed match so players disconnecting/reconnecting on the Podium
+  // NEVER restart the 3->2->1 choreography, confetti, or looping victory beat!
+  const podiumKey = podium
+    ? `${podium.playlistLabel}|${podium.roundsPlayed}|${first?.id ?? ''}:${first?.score ?? 0}|${second?.id ?? ''}:${second?.score ?? 0}|${third?.id ?? ''}:${third?.score ?? 0}`
+    : '';
+
   useEffect(() => {
-    if (!podium) return;
+    if (!podiumKey) return;
     setShowThird(false);
     setShowSecond(false);
     setShowFirst(false);
@@ -113,7 +119,20 @@ export function PodiumScreen({ room, onPlayAgain, onReturnLobby }: PodiumScreenP
       for (const t of timers) clearTimeout(t);
       podiumAudio.stopAll();
     };
-  }, [podium, shouldPlayAudio, Boolean(second), Boolean(third)]);
+  }, [podiumKey, shouldPlayAudio]);
+
+  // Mute victory beat cleanly while phone screen is locked / tab is backgrounded
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        podiumAudio.setMuted(true);
+      } else {
+        podiumAudio.setMuted(muted);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [muted]);
 
   const toggleMute = () => {
     const next = !muted;

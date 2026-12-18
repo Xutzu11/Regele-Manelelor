@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { Volume2, VolumeX, Play } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Volume2, VolumeX } from 'lucide-react';
 import type { PublicRoomSnapshot } from '@regele/shared';
 import { getSharedAudio } from '../lib/audioUnlock.js';
 
@@ -25,13 +25,14 @@ function safeSetVolume(audio: HTMLAudioElement, value: number) {
  */
 export function PersistentAudio({ room }: PersistentAudioProps) {
   const [muted, setMuted] = useState(false);
-  const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
 
   const loadedUrlRef = useRef<string | null>(null);
   const startedRoundRef = useRef<number>(0);
   const fadeTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const phaseRef = useRef<string>('lobby');
+  const clockOffsetRef = useRef<number>(0);
+  const needsGestureResumeRef = useRef<boolean>(false);
   const wakeLockRef = useRef<WakeLockSentinel | null>(null);
 
   const shouldPlay = Boolean(room?.round?.shouldPlayAudio && room?.round?.audioUrl);
@@ -41,6 +42,9 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
   const audioOffsetSec = room?.round?.audioOffsetSec ?? 0;
 
   phaseRef.current = phase;
+  if (room?.serverNow) {
+    clockOffsetRef.current = room.serverNow - Date.now();
+  }
 
   // Keep screen awake on the audio-playing device (crucial for Bluetooth speaker / Mod Boxă!)
   const keepAwake = shouldPlay && (phase === 'countdown' || phase === 'playing' || phase === 'reveal');
@@ -95,7 +99,7 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
     const audio = getSharedAudio();
     const onPlay = () => {
       setIsPlaying(true);
-      setAutoplayBlocked(false);
+      needsGestureResumeRef.current = false;
     };
     const onPause = () => setIsPlaying(false);
     const onEnded = () => {
@@ -142,7 +146,7 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
       safeSetVolume(audio, 1);
       loadedUrlRef.current = null;
       startedRoundRef.current = 0;
-      setAutoplayBlocked(false);
+      needsGestureResumeRef.current = false;
       return;
     }
 
@@ -184,9 +188,16 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
             }
           } catch {}
           safeSetVolume(audio, 1);
-          audio.play().catch(() => {
-            setAutoplayBlocked(true);
-          });
+          audio
+            .play()
+            .then(() => {
+              needsGestureResumeRef.current = false;
+            })
+            .catch(() => {
+              // Browser autoplay policy blocked before first gesture on fresh reload —
+              // will resume silently on the very first touch/tap/key anywhere on screen
+              needsGestureResumeRef.current = true;
+            });
         };
 
         if (audio.readyState >= 2) {
@@ -226,16 +237,56 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
     }
   }, [shouldPlay, audioUrl, phase, roundNumber, audioOffsetSec, room?.round?.startedAt, room?.serverNow]);
 
-  const handleManualPlay = () => {
+  const resumeSyncedPlayback = useCallback(() => {
+    if (!shouldPlay || phase !== 'playing' || !audioUrl || muted) return;
     const audio = getSharedAudio();
-    audio.muted = false;
-    setMuted(false);
+    if (!audio.paused || audio.ended) {
+      needsGestureResumeRef.current = false;
+      return;
+    }
+    if (room?.round?.startedAt) {
+      const syncedNow = Date.now() + clockOffsetRef.current;
+      const elapsedSec = Math.max(0, (syncedNow - room.round.startedAt) / 1000);
+      const targetSec = Math.min(27, audioOffsetSec + elapsedSec);
+      try {
+        if (Number.isFinite(audio.duration) && audio.duration > 1) {
+          audio.currentTime = Math.min(targetSec, Math.max(0, audio.duration - 1));
+        }
+      } catch {}
+    }
     safeSetVolume(audio, 1);
     audio
       .play()
-      .then(() => setAutoplayBlocked(false))
-      .catch(() => {});
-  };
+      .then(() => {
+        needsGestureResumeRef.current = false;
+      })
+      .catch(() => {
+        needsGestureResumeRef.current = true;
+      });
+  }, [shouldPlay, phase, audioUrl, audioOffsetSec, muted, room?.round?.startedAt]);
+
+  // Automatically resync & resume when returning to the tab OR on the very first touch/key if browser held autoplay
+  useEffect(() => {
+    if (!shouldPlay || phase !== 'playing' || !audioUrl) return;
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        resumeSyncedPlayback();
+      }
+    };
+    const onFirstGesture = () => {
+      if (needsGestureResumeRef.current) {
+        resumeSyncedPlayback();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pointerdown', onFirstGesture, { capture: true, passive: true });
+    window.addEventListener('keydown', onFirstGesture, { capture: true, passive: true });
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pointerdown', onFirstGesture, true);
+      window.removeEventListener('keydown', onFirstGesture, true);
+    };
+  }, [shouldPlay, phase, audioUrl, resumeSyncedPlayback]);
 
   if (!shouldPlay || (phase !== 'playing' && phase !== 'reveal' && phase !== 'countdown')) {
     return null;
@@ -243,16 +294,6 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
 
   return (
     <div className="fixed top-3 right-3.5 z-50 flex items-center gap-2">
-      {autoplayBlocked && phase === 'playing' && (
-        <button
-          type="button"
-          onClick={handleManualPlay}
-          className="btn-gold-24k flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold animate-bounce"
-        >
-          <Play className="h-3.5 w-3.5 fill-current" />
-          Pornește muzica
-        </button>
-      )}
       <button
         type="button"
         onClick={() => setMuted((m) => !m)}

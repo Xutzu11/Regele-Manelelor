@@ -291,4 +291,50 @@ describe('GameRoom Engine', () => {
     assert.equal(room.getPlayerBySocket('h1'), null);
     assert.equal(room.getPlayerBySocket('h2')?.id, host.player.id);
   });
+
+  it('prevents concurrent double-start and cleanly aborts startGame if returnToLobby happens mid-fetch', async () => {
+    const { appDb, dbPath } = createTempDbWithSongs();
+    const catalog = new CatalogRepository(appDb);
+    const slowResolver = {
+      async resolve(song: CatalogSong) {
+        await new Promise((r) => setTimeout(r, 40));
+        return {
+          url: `https://example.test/preview/${song.externalId}.mp3`,
+          provider: 'deezer' as const,
+          externalUrl: song.externalUrl,
+          coverUrl: null,
+          expiresAt: Date.now() + 600_000,
+        };
+      },
+    } as unknown as AudioPreviewResolver;
+
+    const room = new GameRoom('RACE', catalog, slowResolver, {
+      onBroadcastState: () => {},
+      onToast: () => {},
+      onPlayerFeedback: () => {},
+    });
+    cleanups.push(() => {
+      room.destroy();
+      appDb.sqlite.close();
+      try { fs.unlinkSync(dbPath); } catch {}
+    });
+
+    const host = room.addPlayer('h1', 'Gazda', '👑', true);
+    assert.ok('player' in host);
+
+    // Concurrent double-start -> second call must be rejected cleanly
+    const [r1, r2] = await Promise.all([room.startGame('h1'), room.startGame('h1')]);
+    assert.equal(r1.ok, true);
+    assert.equal(r2.ok, false);
+    assert.equal(room.getPhase(), 'countdown');
+
+    // Return to lobby, trigger startGame, and cancel mid-await with returnToLobby
+    room.returnToLobby('h1');
+    assert.equal(room.getPhase(), 'lobby');
+    const pendingStart = room.startGame('h1');
+    room.returnToLobby('h1');
+    const cancelledRes = await pendingStart;
+    assert.equal(cancelledRes.ok, false);
+    assert.equal(room.getPhase(), 'lobby');
+  });
 });

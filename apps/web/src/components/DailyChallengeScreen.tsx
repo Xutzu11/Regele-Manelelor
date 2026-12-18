@@ -5,7 +5,6 @@ import {
   ArrowLeft,
   Crown,
   Flag,
-  Play,
   RotateCcw,
   Send,
   Volume2,
@@ -58,13 +57,14 @@ export function DailyChallengeScreen({
   const [error, setError] = useState<string | null>(null);
 
   const [muted, setMuted] = useState(false);
-  const [autoplayBlocked, setAutoplayBlocked] = useState(false);
 
   const inputRef = useRef<HTMLInputElement>(null);
   const finishingRef = useRef(false);
   const lastTickSecRef = useRef(-1);
   const fadeTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const bootAttemptRef = useRef(0);
+  const mountedRef = useRef(true);
+  const needsGestureResumeRef = useRef(false);
 
   const stopFade = useCallback(() => {
     if (fadeTimerRef.current) {
@@ -98,7 +98,10 @@ export function DailyChallengeScreen({
 
   // Stop daily audio cleanly when leaving screen
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
+      bootAttemptRef.current += 1;
       stopFade();
       const audio = getSharedAudio();
       audio.pause();
@@ -171,18 +174,44 @@ export function DailyChallengeScreen({
     audio.src = session.audioUrl;
     audio.load();
 
-    const seekAndPlay = () => {
+    const tryPlaySynced = (initialOffsetSec?: number) => {
+      if (!mountedRef.current || audio.muted) return;
+      const syncedNow = Date.now() + clockOffsetMs;
+      const elapsedSec =
+        initialOffsetSec !== undefined
+          ? initialOffsetSec
+          : Math.max(0, (syncedNow - session.startedAt) / 1000);
       try {
-        if (session.audioOffsetSec > 0 && Number.isFinite(audio.duration) && audio.duration > 1) {
-          audio.currentTime = Math.min(session.audioOffsetSec, Math.max(0, audio.duration - 1));
+        if (elapsedSec > 0 && Number.isFinite(audio.duration) && audio.duration > 1) {
+          audio.currentTime = Math.min(elapsedSec, Math.max(0, audio.duration - 1));
         }
       } catch {}
       safeSetVolume(audio, 1);
       audio
         .play()
-        .then(() => setAutoplayBlocked(false))
-        .catch(() => setAutoplayBlocked(true));
+        .then(() => {
+          needsGestureResumeRef.current = false;
+        })
+        .catch(() => {
+          needsGestureResumeRef.current = true;
+        });
     };
+
+    const seekAndPlay = () => tryPlaySynced(session.audioOffsetSec);
+
+    const onVisibility = () => {
+      if (document.visibilityState !== 'visible' || !mountedRef.current) return;
+      if (!audio.paused || audio.ended || audio.muted) return;
+      tryPlaySynced();
+    };
+    const onFirstGesture = () => {
+      if (needsGestureResumeRef.current && audio.paused && !audio.ended) {
+        tryPlaySynced();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pointerdown', onFirstGesture, { capture: true, passive: true });
+    window.addEventListener('keydown', onFirstGesture, { capture: true, passive: true });
 
     const onReady = () => {
       audio.removeEventListener('loadedmetadata', onReady);
@@ -210,11 +239,14 @@ export function DailyChallengeScreen({
     setTimeout(() => inputRef.current?.focus(), 120);
 
     return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pointerdown', onFirstGesture, true);
+      window.removeEventListener('keydown', onFirstGesture, true);
       audio.removeEventListener('loadedmetadata', onReady);
       audio.removeEventListener('canplay', onReady);
       audio.removeEventListener('timeupdate', onTimeUpdate);
     };
-  }, [session, stopFade]);
+  }, [session, clockOffsetMs, stopFade]);
 
   const handleFinishMissed = useCallback(
     async (activeToken: string) => {
@@ -360,39 +392,18 @@ export function DailyChallengeScreen({
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
-            {autoplayBlocked && (
-              <button
-                type="button"
-                onClick={() => {
-                  const audio = getSharedAudio();
-                  audio.muted = false;
-                  setMuted(false);
-                  safeSetVolume(audio, 1);
-                  audio
-                    .play()
-                    .then(() => setAutoplayBlocked(false))
-                    .catch(() => {});
-                }}
-                className="btn-gold-24k flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-bold animate-bounce"
-              >
-                <Play className="h-3 w-3 fill-current" />
-                Sunet
-              </button>
+          <button
+            type="button"
+            onClick={() => setMuted((m) => !m)}
+            aria-label={muted ? 'Pornește sunetul' : 'Oprește sunetul'}
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-[#F5C542]/35 bg-[#160D28]/90 text-[#FCE38A] shadow-lg active:scale-95"
+          >
+            {muted ? (
+              <VolumeX className="h-4 w-4 text-rose-400" />
+            ) : (
+              <Volume2 className="h-4 w-4 text-[#F5C542]" />
             )}
-            <button
-              type="button"
-              onClick={() => setMuted((m) => !m)}
-              aria-label={muted ? 'Pornește sunetul' : 'Oprește sunetul'}
-              className="flex h-9 w-9 items-center justify-center rounded-full border border-[#F5C542]/35 bg-[#160D28]/90 text-[#FCE38A] shadow-lg active:scale-95"
-            >
-              {muted ? (
-                <VolumeX className="h-4 w-4 text-rose-400" />
-              ) : (
-                <Volume2 className="h-4 w-4 text-[#F5C542]" />
-              )}
-            </button>
-          </div>
+          </button>
         </div>
 
         {/* Center Stage: Spinning 24K Gold Vinyl Disc + Countdown Ring */}

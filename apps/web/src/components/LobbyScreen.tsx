@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { QRCodeSVG } from 'qrcode.react';
 import {
@@ -73,6 +73,22 @@ export function LobbyScreen({
   const self = room.players.find((p) => p.id === room.selfPlayerId);
   const isHost = Boolean(self?.isHost);
   const { settings } = room;
+
+  // Keep non-host players' visible album category tab synced in real time with Host's selection
+  useEffect(() => {
+    if (isHost) return;
+    const slugs = settings.playlistSlugs;
+    if (!slugs.length) return;
+    if (slugs.includes('toate-piesele')) {
+      setCatFilter('all');
+      return;
+    }
+    const first = playlists.find((p) => slugs.includes(p.slug));
+    if (!first) return;
+    if (first.category === 'artist') setCatFilter('artist');
+    else if (first.category === 'era') setCatFilter('era');
+    else setCatFilter('mood');
+  }, [isHost, settings.playlistSlugs, playlists]);
 
   const inviteUrl =
     typeof window !== 'undefined' ? `${window.location.origin}/?room=${room.code}` : '';

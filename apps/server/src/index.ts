@@ -187,12 +187,21 @@ async function main() {
 
   // Socket.IO realtime events
   io.on('connection', (socket) => {
+    const detachFromOtherRoom = (targetRoomCode?: string) => {
+      const prevRoom = roomManager.getRoomForSocket(socket.id);
+      if (prevRoom && prevRoom.code !== targetRoomCode) {
+        socket.leave(`room:${prevRoom.code}`);
+        roomManager.handleLeave(socket.id);
+      }
+    };
+
     socket.on('room:create', (rawPayload: unknown, ack?: (res: RoomActionAck<JoinSuccessData>) => void) => {
       const parsed = CreateRoomPayloadSchema.safeParse(rawPayload);
       if (!parsed.success) {
         return ack?.({ ok: false, error: 'Introdu un nume valid (1-20 caractere).' });
       }
 
+      detachFromOtherRoom();
       const room = roomManager.createRoom();
       const added = room.addPlayer(socket.id, parsed.data.playerName, parsed.data.avatar, true);
       if ('error' in added) {
@@ -221,6 +230,8 @@ async function main() {
       if (!room) {
         return ack?.({ ok: false, error: 'Nu am găsit nicio cameră cu acest cod.' });
       }
+
+      detachFromOtherRoom(room.code);
 
       // Attempt session reconnect first if token provided
       if (parsed.data.sessionToken) {
@@ -271,6 +282,7 @@ async function main() {
       const room = roomManager.getRoom(parsed.data.roomCode);
       if (!room) return ack?.({ ok: false, error: 'Camera s-a închis.' });
 
+      detachFromOtherRoom(room.code);
       const reconnected = room.reconnectPlayer(socket.id, parsed.data.sessionToken);
       if (!reconnected) return ack?.({ ok: false, error: 'Sesiunea a expirat.' });
 
