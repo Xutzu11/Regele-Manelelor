@@ -1,22 +1,15 @@
-# fly.toml app configuration file generated for regele-manelelor on 2026-12-18T10:12:04Z
-#
-# See https://docs.fly.io/reference/configuration for information about how to use this file.
-#
-
-app = 'regele-manelelor'
-primary_region = 'fra'
+# Fly.io deployment config for Regele Manelelor
+# Docs: https://fly.io/docs/reference/configuration/
+app = "regele-manelelor"
+primary_region = "fra" # Frankfurt, Germany (closest Fly.io EU hub to Romania)
 
 [build]
   dockerfile = 'Dockerfile'
 
 [env]
-  DB_PATH = '/data/regele.db'
-  HOST = '0.0.0.0'
-  PORT = '3000'
-
-[[mounts]]
-  source = 'regele_data'
-  destination = '/data'
+  PORT = "3000"
+  HOST = "0.0.0.0"
+  DB_PATH = "/app/data/regele.db"
 
 [http_service]
   internal_port = 3000
