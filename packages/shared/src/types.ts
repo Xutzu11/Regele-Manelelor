@@ -248,3 +248,92 @@ export interface JoinSuccessData {
   playerId: string;
   sessionToken: string;
 }
+
+// ---- Maneaua Zilei (Daily Challenge) ----
+
+export interface DailyLeaderboardEntry {
+  rank: number;
+  playerName: string;
+  avatar: string;
+  timeMs: number;
+  isCurrentUser?: boolean;
+}
+
+export interface DailySongReveal {
+  title: string;
+  artistDisplay: string;
+  releaseYear: number | null;
+  coverUrl: string | null;
+}
+
+export interface DailyPlayerAttempt {
+  playerName: string;
+  avatar: string;
+  guessed: boolean;
+  timeMs: number | null;
+  rank: number | null;
+}
+
+export interface DailyStats {
+  totalPlayers: number;
+  guessedCount: number;
+  guessRatePct: number;
+  avgTimeMs: number | null;
+}
+
+export interface DailyResultPayload {
+  dateKey: string;
+  dayNumber: number;
+  nextResetAt: number;
+  song: DailySongReveal;
+  attempt: DailyPlayerAttempt;
+  stats: DailyStats;
+  top5: DailyLeaderboardEntry[];
+}
+
+export interface DailyStatusResponse {
+  dateKey: string;
+  dayNumber: number;
+  nextResetAt: number;
+  alreadyPlayed: boolean;
+  stats: DailyStats;
+  result?: DailyResultPayload;
+}
+
+export interface DailyStartSession {
+  token: string;
+  dateKey: string;
+  dayNumber: number;
+  audioUrl: string;
+  audioOffsetSec: number;
+  durationMs: number;
+  startedAt: number;
+  endsAt: number;
+  serverNow: number;
+}
+
+export interface DailyStartResponse {
+  alreadyPlayed: boolean;
+  result?: DailyResultPayload;
+  session?: DailyStartSession;
+}
+
+export interface DailyGuessResponse {
+  evaluation: GuessEvaluation;
+  finished: boolean;
+  result?: DailyResultPayload;
+}
+
+export const DailyStartPayloadSchema = z.object({
+  playerName: z.string().trim().min(1).max(20),
+  avatar: z.string().min(1).max(32).default('av1:m:1:0:1:0'),
+});
+
+export const DailyGuessPayloadSchema = z.object({
+  token: z.string().min(8).max(128),
+  guess: z.string().trim().min(1).max(120),
+});
+
+export const DailyFinishPayloadSchema = z.object({
+  token: z.string().min(8).max(128),
+});

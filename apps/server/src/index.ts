@@ -11,6 +11,9 @@ dotenv.config({ path: path.resolve(process.cwd(), '..', '..', '.env') });
 dotenv.config();
 import {
   CreateRoomPayloadSchema,
+  DailyFinishPayloadSchema,
+  DailyGuessPayloadSchema,
+  DailyStartPayloadSchema,
   JoinRoomPayloadSchema,
   KickPlayerPayloadSchema,
   ReconnectPayloadSchema,
@@ -22,7 +25,9 @@ import {
   type RoomActionAck,
 } from '@regele/shared';
 import { CatalogRepository, initDatabase } from './db/index.js';
+import { createDailyStore } from './db/dailyStore.js';
 import { AudioPreviewResolver } from './services/audioResolver.js';
+import { DailyChallengeService, extractClientIp, hashClientIp } from './game/DailyChallengeService.js';
 import { RoomManager } from './game/RoomManager.js';
 import type { GameRoom } from './game/GameRoom.js';
 
@@ -46,6 +51,8 @@ async function main() {
   const appDb = initDatabase();
   const catalog = new CatalogRepository(appDb);
   const resolver = new AudioPreviewResolver();
+  const dailyStore = await createDailyStore();
+  const dailyService = new DailyChallengeService(catalog, resolver, dailyStore);
 
   const fastify = Fastify({ logger: false });
   await fastify.register(cors, { origin: true });
@@ -98,6 +105,64 @@ async function main() {
       phase: room.getPhase(),
       playerCount: room.getConnectedCount(),
     };
+  });
+
+  // ---- Maneaua Zilei (Daily Challenge) REST Endpoints ----
+  fastify.get('/api/daily/status', async (req, reply) => {
+    try {
+      const ipHash = hashClientIp(extractClientIp(req.headers, req.ip));
+      return await dailyService.getStatus(ipHash);
+    } catch (err) {
+      return reply.code(500).send({
+        error: err instanceof Error ? err.message : 'Eroare la încărcarea Manelei Zilei.',
+      });
+    }
+  });
+
+  fastify.post('/api/daily/start', async (req, reply) => {
+    const parsed = DailyStartPayloadSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'Introdu numele tău înainte să începi.' });
+    }
+    try {
+      const ipHash = hashClientIp(extractClientIp(req.headers, req.ip));
+      return await dailyService.start(ipHash, parsed.data.playerName, parsed.data.avatar);
+    } catch (err) {
+      return reply.code(500).send({
+        error: err instanceof Error ? err.message : 'Nu am putut porni Maneaua Zilei.',
+      });
+    }
+  });
+
+  fastify.post('/api/daily/guess', async (req, reply) => {
+    const parsed = DailyGuessPayloadSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'Scrie numele piesei.' });
+    }
+    try {
+      const ipHash = hashClientIp(extractClientIp(req.headers, req.ip));
+      return await dailyService.submitGuess(ipHash, parsed.data.token, parsed.data.guess);
+    } catch (err) {
+      return reply.code(400).send({
+        error: err instanceof Error ? err.message : 'Eroare la verificarea răspunsului.',
+      });
+    }
+  });
+
+  fastify.post('/api/daily/finish', async (req, reply) => {
+    const parsed = DailyFinishPayloadSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'Sesiune invalidă.' });
+    }
+    try {
+      const ipHash = hashClientIp(extractClientIp(req.headers, req.ip));
+      const result = await dailyService.finishMissed(ipHash, parsed.data.token);
+      return { result };
+    } catch (err) {
+      return reply.code(400).send({
+        error: err instanceof Error ? err.message : 'Nu s-a putut finaliza sesiunea.',
+      });
+    }
   });
 
   // Serve built web frontend in production
@@ -327,7 +392,8 @@ async function main() {
   if (lanIp) {
     console.log(`   Wi-Fi:  http://${lanIp}:${PORT}`);
   }
-  console.log(`   DB:     ${appDb.dbPath} (${catalog.getTotalActiveSongs()} piese active)\n`);
+  console.log(`   DB:     ${appDb.dbPath} (${catalog.getTotalActiveSongs()} piese active)`);
+  console.log(`   Daily:  ${dailyStore.backendLabel}\n`);
 }
 
 main().catch((err) => {

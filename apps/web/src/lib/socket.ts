@@ -53,6 +53,12 @@ export function clearSession() {
   } catch {}
 }
 
+export function saveProfile(playerName: string, avatar: string) {
+  try {
+    localStorage.setItem(PROFILE_KEY, JSON.stringify({ playerName, avatar }));
+  } catch {}
+}
+
 export function loadSavedProfile(): { playerName: string; avatar: string } {
   try {
     const raw = localStorage.getItem(PROFILE_KEY);

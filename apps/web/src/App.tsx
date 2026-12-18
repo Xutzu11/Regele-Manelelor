@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import type {
+  DailyStatusResponse,
   GuessEvaluation,
   JoinSuccessData,
   PlaylistSummary,
@@ -14,6 +15,7 @@ import {
   getSocket,
   loadSavedProfile,
   loadSession,
+  saveProfile,
   saveSession,
 } from './lib/socket.js';
 import { PersistentAudio } from './components/PersistentAudio.js';
@@ -22,7 +24,15 @@ import { LobbyScreen } from './components/LobbyScreen.js';
 import { GameScreen } from './components/GameScreen.js';
 import { RevealScreen } from './components/RevealScreen.js';
 import { PodiumScreen } from './components/PodiumScreen.js';
+import { DailyChallengeScreen } from './components/DailyChallengeScreen.js';
 import { podiumAudio } from './lib/podiumAudio.js';
+
+// Strictly stripped from production bundles by Vite dead-code elimination!
+const DevDailyPreview = import.meta.env.DEV
+  ? lazy(() =>
+      import('./components/DailyPreviewDev.js').then((m) => ({ default: m.DailyPreviewDev }))
+    )
+  : null;
 
 interface RoomToast {
   id: number;
@@ -42,8 +52,15 @@ export default function App() {
   const [socketConnected, setSocketConnected] = useState(() => getSocket().connected);
   const [showWakeBanner, setShowWakeBanner] = useState(false);
   const [sessionReplaced, setSessionReplaced] = useState(false);
+  const [homeView, setHomeView] = useState<'home' | 'daily'>('home');
+  const [dailyAlreadyPlayed, setDailyAlreadyPlayed] = useState(false);
+  const [profile, setProfile] = useState(() => loadSavedProfile());
+  const [devPreviewDaily, setDevPreviewDaily] = useState(() =>
+    import.meta.env.DEV && typeof window !== 'undefined'
+      ? new URLSearchParams(window.location.search).get('preview') === 'daily'
+      : false
+  );
 
-  const savedProfile = loadSavedProfile();
   const urlRoomCode =
     typeof window !== 'undefined'
       ? new URLSearchParams(window.location.search).get('room')?.toUpperCase() || ''
@@ -57,7 +74,16 @@ export default function App() {
     }, 3400);
   }, []);
 
-  // Load available playlists
+  // Load available playlists + check if today's Maneaua Zilei was already played from this IP
+  const refreshDailyBadge = useCallback(() => {
+    fetch('/api/daily/status')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: DailyStatusResponse | null) => {
+        if (data) setDailyAlreadyPlayed(Boolean(data.alreadyPlayed));
+      })
+      .catch(() => {});
+  }, []);
+
   useEffect(() => {
     fetch('/api/playlists')
       .then((r) => r.json())
@@ -65,7 +91,8 @@ export default function App() {
         if (data.playlists) setPlaylists(data.playlists);
       })
       .catch(() => {});
-  }, []);
+    refreshDailyBadge();
+  }, [refreshDailyBadge]);
 
   // Delay showing cold-start connecting banner by 1.2s so fast connections never flash
   useEffect(() => {
@@ -302,6 +329,19 @@ export default function App() {
     );
   };
 
+  if (import.meta.env.DEV && devPreviewDaily && DevDailyPreview) {
+    return (
+      <Suspense fallback={<div className="bg-royal-velvet min-h-[100dvh]" />}>
+        <DevDailyPreview
+          onExit={() => {
+            setDevPreviewDaily(false);
+            window.history.replaceState({}, '', '/');
+          }}
+        />
+      </Suspense>
+    );
+  }
+
   if (sessionReplaced) {
     return (
       <div className="bg-royal-velvet flex min-h-[100dvh] flex-col items-center justify-center px-4">
@@ -339,8 +379,8 @@ export default function App() {
 
   return (
     <div className="bg-royal-velvet relative min-h-[100dvh] w-full overflow-x-hidden">
-      {/* Always-mounted Audio Engine — never stops when Host guesses! */}
-      <PersistentAudio room={room} />
+      {/* Always-mounted Audio Engine for multiplayer rooms — never stops when Host guesses! */}
+      {room && <PersistentAudio room={room} />}
 
       {/* Render Cold-Start / Reconnecting Pill */}
       <AnimatePresence>
@@ -386,15 +426,36 @@ export default function App() {
 
       {/* Screen Router by Room Phase */}
       {!room ? (
-        <HomeScreen
-          initialName={savedProfile.playerName}
-          initialAvatar={savedProfile.avatar}
-          initialRoomCode={urlRoomCode}
-          loading={loading}
-          error={error}
-          onCreateRoom={handleCreateRoom}
-          onJoinRoom={handleJoinRoom}
-        />
+        homeView === 'daily' ? (
+          <DailyChallengeScreen
+            playerName={profile.playerName}
+            avatar={profile.avatar}
+            onBack={() => {
+              setHomeView('home');
+              refreshDailyBadge();
+            }}
+          />
+        ) : (
+          <HomeScreen
+            initialName={profile.playerName}
+            initialAvatar={profile.avatar}
+            initialRoomCode={urlRoomCode}
+            dailyAlreadyPlayed={dailyAlreadyPlayed}
+            loading={loading}
+            error={error}
+            onCreateRoom={handleCreateRoom}
+            onJoinRoom={handleJoinRoom}
+            onOpenDaily={(playerName, avatar) => {
+              if (playerName) {
+                saveProfile(playerName, avatar);
+                setProfile({ playerName, avatar });
+              } else {
+                setProfile((p) => ({ ...p, avatar }));
+              }
+              setHomeView('daily');
+            }}
+          />
+        )
       ) : room.phase === 'lobby' ? (
         <LobbyScreen
           room={room}

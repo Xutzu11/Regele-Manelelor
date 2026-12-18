@@ -119,6 +119,8 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
     audio.addEventListener('timeupdate', onTimeUpdate);
     return () => {
       stopFade();
+      audio.pause();
+      safeSetVolume(audio, 1);
       audio.removeEventListener('play', onPlay);
       audio.removeEventListener('pause', onPause);
       audio.removeEventListener('ended', onEnded);

@@ -1,6 +1,15 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
-import { Crown, Dices, DoorOpen, SlidersHorizontal, Sparkles, Users } from 'lucide-react';
+import {
+  Crown,
+  Dices,
+  DoorOpen,
+  Play,
+  SlidersHorizontal,
+  Sparkles,
+  Trophy,
+  Users,
+} from 'lucide-react';
 import { encodeAvatar, parseAvatar, randomAvatar, type AvatarConfig } from '@regele/shared';
 import { GoldCrownLogo } from './GoldCrownLogo.js';
 import { PlayerAvatar } from './PlayerAvatar.js';
@@ -13,20 +22,24 @@ interface HomeScreenProps {
   initialName: string;
   initialAvatar: string;
   initialRoomCode: string;
+  dailyAlreadyPlayed?: boolean;
   loading: boolean;
   error: string | null;
   onCreateRoom: (name: string, avatar: string) => void;
   onJoinRoom: (code: string, name: string, avatar: string) => void;
+  onOpenDaily: (name: string, avatar: string) => void;
 }
 
 export function HomeScreen({
   initialName,
   initialAvatar,
   initialRoomCode,
+  dailyAlreadyPlayed = false,
   loading,
   error,
   onCreateRoom,
   onJoinRoom,
+  onOpenDaily,
 }: HomeScreenProps) {
   const [mode, setMode] = useState<'create' | 'join'>(initialRoomCode ? 'join' : 'create');
   const [name, setName] = useState(initialName);
@@ -189,6 +202,49 @@ export function HomeScreen({
             </button>
           </form>
         </div>
+
+        {/* Maneaua Zilei — Instant-Start Daily Challenge Button */}
+        <button
+          type="button"
+          disabled={!dailyAlreadyPlayed && !name.trim()}
+          onClick={() => {
+            unlockMobileAudio();
+            sfx.unlock();
+            onOpenDaily(name.trim(), encodeAvatar(avatarConfig));
+          }}
+          className="group mt-3.5 flex w-full items-center justify-between gap-3 rounded-3xl border border-[#F5C542]/45 bg-gradient-to-r from-[#23123A]/92 via-[#190D2C]/94 to-[#26170B]/88 px-4 py-3.5 text-left shadow-lg shadow-black/45 transition-all hover:border-[#F5C542]/80 hover:shadow-[0_0_24px_rgba(245,197,66,0.18)] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:border-[#F5C542]/45 disabled:hover:shadow-none"
+        >
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-[#F5C542]/50 bg-gradient-to-br from-[#F5C542]/24 via-[#C98A12]/14 to-[#140A24] text-[#FCE38A]">
+              <Crown className="h-5 w-5" />
+            </span>
+
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="font-royal text-sm sm:text-base font-black tracking-[0.12em] text-gold-24k">
+                MANEAUA ZILEI
+              </span>
+              {dailyAlreadyPlayed && (
+                <span className="rounded-full border border-emerald-400/40 bg-emerald-950/60 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-emerald-300">
+                  Jucată
+                </span>
+              )}
+            </div>
+          </div>
+
+          <span
+            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-transform group-hover:scale-105 ${
+              dailyAlreadyPlayed
+                ? 'border border-[#F5C542]/45 bg-[#F5C542]/16 text-[#FCE38A]'
+                : 'btn-gold-24k'
+            }`}
+          >
+            {dailyAlreadyPlayed ? (
+              <Trophy className="h-4 w-4" />
+            ) : (
+              <Play className="h-4 w-4 translate-x-[1px] fill-current" />
+            )}
+          </span>
+        </button>
       </motion.div>
 
       <AvatarEditorModal
