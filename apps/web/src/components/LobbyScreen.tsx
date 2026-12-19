@@ -137,14 +137,14 @@ export function LobbyScreen({
   const tokenCount = computeStartingTokens(settings.roundsCount, true);
 
   return (
-    <div className="mx-auto flex min-h-[100dvh] max-w-xl flex-col px-4 pb-24 pt-4">
+    <div className="mx-auto flex min-h-[100dvh] max-w-xl flex-col px-4 pb-24 pt-3">
       {/* Minimal Top Bar */}
-      <div className="mb-4 flex items-center justify-between">
+      <div className="mb-4 flex items-center justify-between pr-12">
         <GoldCrownLogo compact />
         <button
           type="button"
           onClick={onLeaveRoom}
-          className="flex items-center gap-1.5 rounded-xl border border-white/10 bg-black/30 px-3 py-1.5 text-xs font-semibold text-[#C8B998]/80 hover:border-rose-400/40 hover:text-rose-300"
+          className="flex h-9 items-center gap-1.5 rounded-xl border border-white/10 bg-black/30 px-3 text-xs font-semibold text-[#C8B998]/80 hover:border-rose-400/40 hover:text-rose-300"
         >
           <LogOut className="h-3.5 w-3.5" />
           Ieși

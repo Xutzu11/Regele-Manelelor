@@ -384,8 +384,8 @@ export function DailyChallengeScreen({
 
     return (
       <div className="mx-auto flex h-[100dvh] max-w-xl flex-col justify-between overflow-hidden px-3.5 pb-3 pt-3">
-        {/* Top Bar */}
-        <div className="flex shrink-0 items-center justify-between gap-2">
+        {/* Top Bar (Report button sits fixed top-right) */}
+        <div className="flex shrink-0 items-center justify-between gap-2 pr-12">
           <div className="flex items-center gap-2 rounded-xl border border-[#F5C542]/40 bg-[#1B1030]/90 px-3 py-2">
             <Crown className="h-3.5 w-3.5 text-[#F5C542]" />
             <span className="font-royal text-xs font-extrabold tracking-wider text-[#FCE38A]">

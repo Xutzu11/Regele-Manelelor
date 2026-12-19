@@ -153,13 +153,13 @@ export function PodiumScreen({ room, onPlayAgain, onReturnLobby }: PodiumScreenP
   if (!podium) return null;
 
   return (
-    <div className="relative mx-auto flex min-h-[100dvh] max-w-xl flex-col justify-between px-4 pb-6 pt-5">
+    <div className="relative mx-auto flex min-h-[100dvh] max-w-xl flex-col justify-between px-4 pb-6 pt-12 sm:pt-6">
       {/* Continuous Money Rain once #1 (Regele) is crowned */}
       <MoneyRain active={showFirst} />
 
-      {/* Mute / Unmute toggle for the looping Victory Instrumental */}
+      {/* Mute / Unmute toggle for the looping Victory Instrumental (left of Report button) */}
       {shouldPlayAudio && (
-        <div className="fixed top-3 right-3.5 z-50">
+        <div className="fixed top-3 right-14 z-50">
           <button
             type="button"
             onClick={toggleMute}

@@ -288,10 +288,10 @@ export function GameScreen({
 
   return (
     <div className="mx-auto flex h-[100dvh] max-w-xl flex-col justify-between overflow-hidden px-3.5 pb-3 pt-3">
-      {/* Top Status Strip (single volume button lives in PersistentAudio when shouldPlayAudio) */}
+      {/* Top Status Strip (volume + report buttons live fixed top-right) */}
       <div
         className={`flex shrink-0 items-center justify-between gap-2 ${
-          round.shouldPlayAudio ? 'pr-12' : ''
+          round.shouldPlayAudio ? 'pr-24' : 'pr-12'
         }`}
       >
         <div className="flex items-center gap-1.5">

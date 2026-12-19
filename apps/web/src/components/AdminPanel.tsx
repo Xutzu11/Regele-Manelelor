@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Crown,
   Database,
+  Disc3,
   Flag,
   LayoutDashboard,
   Lock,
@@ -19,13 +20,16 @@ import {
   Users,
 } from 'lucide-react';
 import type {
+  AdminCatalogAlbumStat,
+  AdminCatalogResponse,
   AdminOverviewResponse,
   ProblemReportRecord,
   ReportCategory,
   ReportStatus,
 } from '@regele/shared';
 
-type AdminTab = 'overview' | 'reports' | 'live';
+type AdminTab = 'overview' | 'reports' | 'catalog' | 'live';
+type CatalogGroupFilter = 'all' | 'general_themes' | 'era' | 'artist';
 
 const CATEGORY_LABELS: Record<ReportCategory, { label: string; color: string }> = {
   not_manea: {
@@ -92,6 +96,8 @@ export function AdminPanel() {
   // Dashboard state
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [overview, setOverview] = useState<AdminOverviewResponse | null>(null);
+  const [catalogData, setCatalogData] = useState<AdminCatalogResponse | null>(null);
+  const [catalogGroup, setCatalogGroup] = useState<CatalogGroupFilter>('all');
   const [reports, setReports] = useState<ProblemReportRecord[]>([]);
   const [reportCounts, setReportCounts] = useState({ open: 0, resolved: 0, total: 0 });
   const [statusFilter, setStatusFilter] = useState<ReportStatus | 'all'>('open');
@@ -138,14 +144,26 @@ export function AdminPanel() {
     [statusFilter, categoryFilter]
   );
 
+  const loadCatalog = useCallback(async () => {
+    const resp = await fetch('/api/admin/catalog', { credentials: 'include' });
+    if (resp.status === 401) {
+      setAdminUser(null);
+      return;
+    }
+    if (resp.ok) {
+      const data = (await resp.json()) as AdminCatalogResponse;
+      setCatalogData(data);
+    }
+  }, []);
+
   const refreshAll = useCallback(async () => {
     setLoadingData(true);
     try {
-      await Promise.all([loadOverview(), loadReports()]);
+      await Promise.all([loadOverview(), loadReports(), loadCatalog()]);
     } finally {
       setLoadingData(false);
     }
-  }, [loadOverview, loadReports]);
+  }, [loadOverview, loadReports, loadCatalog]);
 
   // Check existing cookie session on mount
   useEffect(() => {
@@ -385,7 +403,7 @@ export function AdminPanel() {
         </header>
 
         {/* Section Navigation */}
-        <nav className="grid grid-cols-3 gap-2 rounded-2xl border border-[#F5C542]/18 bg-black/40 p-1.5">
+        <nav className="grid grid-cols-2 sm:grid-cols-4 gap-2 rounded-2xl border border-[#F5C542]/18 bg-black/40 p-1.5">
           <button
             type="button"
             onClick={() => setActiveTab('overview')}
@@ -415,6 +433,19 @@ export function AdminPanel() {
                 {reportCounts.open}
               </span>
             )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('catalog')}
+            className={`flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-extrabold transition-all ${
+              activeTab === 'catalog'
+                ? 'border border-[#F5C542]/45 bg-[#F5C542]/20 text-[#FCE38A]'
+                : 'text-[#C8B998]/70 hover:text-white'
+            }`}
+          >
+            <Disc3 className="h-3.5 w-3.5" />
+            Catalog
           </button>
 
           <button
@@ -474,7 +505,11 @@ export function AdminPanel() {
                 </div>
               </div>
 
-              <div className="card-royal-glow rounded-2xl p-4">
+              <button
+                type="button"
+                onClick={() => setActiveTab('catalog')}
+                className="card-royal-glow rounded-2xl p-4 text-left transition-all hover:border-[#F5C542]/60"
+              >
                 <div className="flex items-center justify-between text-[#C8B998]/75">
                   <span className="text-[11px] font-bold uppercase tracking-wider">Catalog</span>
                   <Music className="h-4 w-4 text-purple-300" />
@@ -485,7 +520,7 @@ export function AdminPanel() {
                 <div className="text-[11px] text-[#C8B998]/60">
                   {overview?.catalog.artistPlaylists ?? 0} artiști
                 </div>
-              </div>
+              </button>
             </div>
 
             {/* Quick action shortcuts */}
@@ -712,7 +747,109 @@ export function AdminPanel() {
           </div>
         )}
 
-        {/* TAB 3: LIVE ROOMS & MANEAUA ZILEI */}
+        {/* TAB 3: CATALOG BREAKDOWN (Hituri / Mediu / Total per Album & Artist) */}
+        {activeTab === 'catalog' && catalogData && (
+          <div className="space-y-4">
+            {/* Group Filter Strip */}
+            <div className="card-royal-glow flex flex-wrap items-center justify-between gap-2 rounded-2xl p-3">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    ['all', 'Toate'],
+                    ['general_themes', 'General & Tematice'],
+                    ['era', 'Epoci'],
+                    ['artist', `Artiști (${catalogData.albums.filter((a) => a.category === 'artist').length})`],
+                  ] as const
+                ).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setCatalogGroup(key)}
+                    className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-all ${
+                      catalogGroup === key
+                        ? 'border border-[#F5C542]/45 bg-[#F5C542]/20 text-[#FCE38A]'
+                        : 'border border-white/10 bg-black/35 text-[#C8B998]/75 hover:text-white'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <span className="text-[11px] font-semibold text-[#C8B998]/70">
+                Hituri: 20% (min 30, max 1.000) · Mediu: 40% (min 45, max 2.500)
+              </span>
+            </div>
+
+            {(() => {
+              const generalThemes = catalogData.albums.filter(
+                (a) => a.category === 'all' || a.category === 'mood' || a.category === 'curated'
+              );
+              const eras = catalogData.albums.filter((a) => a.category === 'era');
+              const artists = catalogData.albums
+                .filter((a) => a.category === 'artist')
+                .sort((a, b) => b.totalCount - a.totalCount);
+
+              const sections: Array<{ key: CatalogGroupFilter; title: string; items: AdminCatalogAlbumStat[] }> = [
+                { key: 'general_themes', title: 'General & Tematice', items: generalThemes },
+                { key: 'era', title: 'Epoci', items: eras },
+                { key: 'artist', title: `Artiști (${artists.length})`, items: artists },
+              ];
+
+              return sections
+                .filter((sec) => catalogGroup === 'all' || catalogGroup === sec.key)
+                .map((sec) => (
+                  <div key={sec.key} className="card-royal-glow overflow-hidden rounded-3xl">
+                    <div className="flex items-center justify-between border-b border-white/10 bg-black/35 px-4 py-3">
+                      <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#FCE38A]">
+                        {sec.title}
+                      </h2>
+                      <span className="text-[11px] font-semibold text-[#C8B998]/65">
+                        {sec.items.length} intrări
+                      </span>
+                    </div>
+
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead>
+                          <tr className="border-b border-white/8 bg-black/20 text-[10px] font-extrabold uppercase tracking-wider text-[#C8B998]/70">
+                            <th className="px-4 py-2.5">Album / Artist</th>
+                            <th className="px-3 py-2.5 text-right text-[#FCE38A]">Hituri</th>
+                            <th className="px-3 py-2.5 text-right text-purple-200">Mediu</th>
+                            <th className="px-4 py-2.5 text-right text-[#FBF7EE]">Total</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-white/6">
+                          {sec.items.map((item) => (
+                            <tr
+                              key={item.slug}
+                              className={`transition-colors hover:bg-white/[0.03] ${
+                                item.slug === 'toate-piesele' ? 'bg-[#F5C542]/[0.06]' : ''
+                              }`}
+                            >
+                              <td className="px-4 py-2.5 font-bold text-[#FBF7EE]">
+                                {item.name}
+                              </td>
+                              <td className="px-3 py-2.5 text-right font-mono font-bold text-[#FCE38A] tabular-nums">
+                                {item.hitsCount.toLocaleString('ro-RO')}
+                              </td>
+                              <td className="px-3 py-2.5 text-right font-mono font-semibold text-purple-200/90 tabular-nums">
+                                {item.mediumCount.toLocaleString('ro-RO')}
+                              </td>
+                              <td className="px-4 py-2.5 text-right font-mono font-extrabold text-[#FBF7EE] tabular-nums">
+                                {item.totalCount.toLocaleString('ro-RO')}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                ));
+            })()}
+          </div>
+        )}
+
+        {/* TAB 4: LIVE ROOMS & MANEAUA ZILEI */}
         {activeTab === 'live' && overview && (
           <div className="space-y-4">
             {/* Maneaua Zilei Today */}

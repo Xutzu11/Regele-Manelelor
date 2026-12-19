@@ -1,8 +1,18 @@
 import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Difficulty, PlaylistSummary } from '@regele/shared';
+import type { AdminCatalogAlbumStat, Difficulty, PlaylistSummary } from '@regele/shared';
 import { getArtistWeight } from './artistWeights.js';
+
+export function computeDifficultyPoolSize(totalCount: number, difficulty: Difficulty): number {
+  if (difficulty === 'hits' && totalCount > 30) {
+    return Math.min(1000, Math.max(30, Math.ceil(totalCount * 0.2)));
+  }
+  if (difficulty === 'medium' && totalCount > 45) {
+    return Math.min(2500, Math.max(45, Math.ceil(totalCount * 0.4)));
+  }
+  return totalCount;
+}
 import type { CatalogSong, ICatalogRepository, MatchHistoryInput } from './repository.js';
 
 export type { CatalogSong, ICatalogRepository, MatchHistoryInput };
@@ -268,17 +278,23 @@ export class CatalogRepository implements ICatalogRepository {
     }
 
     let sliced = mapped;
-    if (difficulty === 'hits' && mapped.length > 30) {
-      // Top 20% most popular tracks (min 30 for a full match, max 1,000 for rich variety on 9k catalog)
-      const keepCount = Math.min(1000, Math.max(30, Math.ceil(mapped.length * 0.2)));
-      sliced = mapped.slice(0, keepCount);
-    } else if (difficulty === 'medium' && mapped.length > 45) {
-      // Top 40% known tracks (min 45 so 60-song artists stay distinct from "Toate", max 2,500)
-      const keepCount = Math.min(2500, Math.max(45, Math.ceil(mapped.length * 0.4)));
+    const keepCount = computeDifficultyPoolSize(mapped.length, difficulty);
+    if (keepCount < mapped.length) {
       sliced = mapped.slice(0, keepCount);
     }
 
     return sliced;
+  }
+
+  getCatalogBreakdown(): AdminCatalogAlbumStat[] {
+    return this.getPlaylists().map((p) => ({
+      slug: p.slug,
+      name: p.name,
+      category: p.category,
+      hitsCount: computeDifficultyPoolSize(p.songCount, 'hits'),
+      mediumCount: computeDifficultyPoolSize(p.songCount, 'medium'),
+      totalCount: p.songCount,
+    }));
   }
 
   getTopSongs(limit: number): CatalogSong[] {

@@ -61,7 +61,7 @@ export function RevealScreen({
       <div>
         <div
           className={`mb-2.5 flex items-center justify-between gap-2 ${
-            room.round?.shouldPlayAudio ? 'pr-12' : ''
+            room.round?.shouldPlayAudio ? 'pr-24' : 'pr-12'
           }`}
         >
           <span className="flex h-9 items-center rounded-xl border border-[#F5C542]/30 bg-[#F5C542]/10 px-3 text-xs sm:text-sm font-extrabold uppercase tracking-wider text-[#FCE38A]">

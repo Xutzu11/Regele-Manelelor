@@ -145,7 +145,7 @@ export function ReportProblemButton({ context, hideTrigger = false }: ReportProb
           onClick={handleOpen}
           title="Raportează o problemă"
           aria-label="Raportează o problemă"
-          className="fixed bottom-3 right-3.5 z-40 flex h-9 w-9 items-center justify-center rounded-full border border-rose-500/45 bg-rose-950/75 text-rose-300 shadow-lg shadow-black/50 backdrop-blur-md transition-all hover:border-rose-400 hover:bg-rose-900/85 hover:text-rose-100 active:scale-90"
+          className="fixed top-3 right-3.5 z-50 flex h-9 w-9 items-center justify-center rounded-full border border-rose-500/45 bg-rose-950/75 text-rose-300 shadow-lg shadow-black/50 backdrop-blur-md transition-all hover:border-rose-400 hover:bg-rose-900/85 hover:text-rose-100 active:scale-90"
         >
           <Flag className="h-3.5 w-3.5" />
         </button>

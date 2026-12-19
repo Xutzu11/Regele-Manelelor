@@ -158,9 +158,9 @@ export function DailyResultView({ result, onBack }: DailyResultViewProps) {
   };
 
   return (
-    <div className="mx-auto flex min-h-[100dvh] max-w-xl flex-col px-4 pb-8 pt-4">
-      {/* Top Bar */}
-      <div className="mb-4 flex items-center justify-between gap-2">
+    <div className="mx-auto flex min-h-[100dvh] max-w-xl flex-col px-4 pb-8 pt-3">
+      {/* Top Bar (Report button sits fixed top-right) */}
+      <div className="mb-4 flex items-center justify-between gap-2 pr-12">
         <button
           type="button"
           onClick={onBack}

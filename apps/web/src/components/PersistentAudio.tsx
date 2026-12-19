@@ -306,7 +306,11 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
   }
 
   return (
-    <div className="fixed top-3 right-3.5 z-50 flex items-center gap-2">
+    <div
+      className={`fixed top-3 z-50 flex items-center gap-2 transition-[right] duration-150 ${
+        phase === 'countdown' ? 'right-3.5' : 'right-14'
+      }`}
+    >
       <button
         type="button"
         onClick={() => setMuted((m) => !m)}

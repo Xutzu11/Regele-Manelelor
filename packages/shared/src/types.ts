@@ -444,3 +444,17 @@ export interface AdminOverviewResponse {
   };
   storageBackend: string;
 }
+
+export interface AdminCatalogAlbumStat {
+  slug: string;
+  name: string;
+  category: 'all' | 'era' | 'artist' | 'mood' | 'curated';
+  hitsCount: number;
+  mediumCount: number;
+  totalCount: number;
+}
+
+export interface AdminCatalogResponse {
+  totalActiveSongs: number;
+  albums: AdminCatalogAlbumStat[];
+}

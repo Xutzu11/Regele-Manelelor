@@ -26,6 +26,7 @@ import {
   UpdateReportStatusPayloadSchema,
   UpdateSettingsPayloadSchema,
   UsePowerUpPayloadSchema,
+  type AdminCatalogResponse,
   type AdminOverviewResponse,
   type JoinSuccessData,
   type RoomActionAck,
@@ -409,6 +410,17 @@ async function main() {
         top5: dailySummary.top5,
       },
       storageBackend: adminStore.backendLabel,
+    };
+    return payload;
+  });
+
+  fastify.get('/api/admin/catalog', async (req, reply) => {
+    const admin = await requireAdmin(req, reply);
+    if (!admin) return;
+
+    const payload: AdminCatalogResponse = {
+      totalActiveSongs: catalog.getTotalActiveSongs(),
+      albums: catalog.getCatalogBreakdown(),
     };
     return payload;
   });
