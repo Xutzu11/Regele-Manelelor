@@ -25,6 +25,8 @@ import { GameScreen } from './components/GameScreen.js';
 import { RevealScreen } from './components/RevealScreen.js';
 import { PodiumScreen } from './components/PodiumScreen.js';
 import { DailyChallengeScreen } from './components/DailyChallengeScreen.js';
+import { ReportProblemButton, type ReportContextSnapshot } from './components/ReportProblemButton.js';
+import { AdminPanel } from './components/AdminPanel.js';
 import { podiumAudio } from './lib/podiumAudio.js';
 
 interface RoomToast {
@@ -34,6 +36,18 @@ interface RoomToast {
 }
 
 export default function App() {
+  const isAdminRoute =
+    typeof window !== 'undefined' &&
+    /^\/adminpanel(\/|$)/i.test(window.location.pathname);
+
+  if (isAdminRoute) {
+    return <AdminPanel />;
+  }
+
+  return <GameApp />;
+}
+
+function GameApp() {
   const [room, setRoom] = useState<PublicRoomSnapshot | null>(null);
   const [playlists, setPlaylists] = useState<PlaylistSummary[]>([]);
   const [loading, setLoading] = useState(false);
@@ -542,6 +556,37 @@ export default function App() {
           onReturnLobby={handleReturnLobby}
         />
       )}
+
+      {/* Floating discreet red Report Problem button (always bottom-right, hidden only during 3-2-1 countdown) */}
+      {(() => {
+        const selfPlayer = room?.players.find((p) => p.id === room.selfPlayerId);
+        const reportContext: ReportContextSnapshot = !room
+          ? {
+              contextScreen: homeView === 'daily' ? 'daily' : 'home',
+              reporterName: profile.playerName || undefined,
+            }
+          : {
+              contextScreen:
+                room.phase === 'lobby'
+                  ? 'lobby'
+                  : room.phase === 'podium'
+                    ? 'podium'
+                    : room.phase === 'reveal'
+                      ? 'reveal'
+                      : 'playing',
+              roomCode: room.code,
+              roundNumber: room.round?.roundNumber,
+              songTitle: room.phase === 'reveal' ? room.reveal?.songTitle : undefined,
+              songArtist: room.phase === 'reveal' ? room.reveal?.artistDisplay : undefined,
+              reporterName: selfPlayer?.name || profile.playerName || undefined,
+            };
+        return (
+          <ReportProblemButton
+            context={reportContext}
+            hideTrigger={room?.phase === 'countdown'}
+          />
+        );
+      })()}
     </div>
   );
 }

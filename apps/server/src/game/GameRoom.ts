@@ -3,6 +3,7 @@ import {
   buildPartialTitleHint,
   computeStartingTokens,
   evaluateSongGuess,
+  type AdminLiveRoomSummary,
   type GuessEvaluation,
   type PodiumAward,
   type PodiumState,
@@ -136,6 +137,10 @@ export class GameRoom {
   private currentReveal: RoundRevealState | null = null;
   private currentPodium: PodiumState | null = null;
   private previousRanks = new Map<string, number>();
+  private roundSongHistory = new Map<
+    number,
+    { songId: number; songTitle: string; songArtist: string }
+  >();
   private availableSongsCache = 0;
 
   private phaseTimer: ReturnType<typeof setTimeout> | null = null;
@@ -174,6 +179,37 @@ export class GameRoom {
 
   public getPlayers(): InternalPlayer[] {
     return Array.from(this.players.values());
+  }
+
+  public getSongInfoForRound(
+    roundNumber?: number
+  ): { songId: number; songTitle: string; songArtist: string } | null {
+    if (roundNumber !== undefined) {
+      const hist = this.roundSongHistory.get(roundNumber);
+      if (hist) return hist;
+    }
+    if (this.currentPrepared) {
+      return {
+        songId: this.currentPrepared.song.id,
+        songTitle: this.currentPrepared.song.title,
+        songArtist: this.currentPrepared.song.artistDisplay,
+      };
+    }
+    return null;
+  }
+
+  public getAdminSummary(): AdminLiveRoomSummary {
+    return {
+      code: this.code,
+      phase: this.phase,
+      playerCount: this.players.size,
+      connectedCount: this.getConnectedCount(),
+      roundsCount: this.settings.roundsCount,
+      currentRound: this.currentRoundNumber,
+      playlistSlugs: [...this.settings.playlistSlugs],
+      difficulty: this.settings.difficulty,
+      createdAt: this.createdAt,
+    };
   }
 
   public getPlayerBySocket(socketId: string): InternalPlayer | null {
@@ -429,6 +465,7 @@ export class GameRoom {
       this.currentReveal = null;
       this.currentPodium = null;
       this.previousRanks.clear();
+      this.roundSongHistory.clear();
 
       const startTokens = computeStartingTokens(this.settings.roundsCount, this.settings.powerUpsEnabled);
       for (const p of this.players.values()) {
@@ -482,6 +519,7 @@ export class GameRoom {
     this.currentReveal = null;
     this.currentPodium = null;
     this.previousRanks.clear();
+    this.roundSongHistory.clear();
     this.recentGuessers = [];
 
     const startTokens = computeStartingTokens(this.settings.roundsCount, this.settings.powerUpsEnabled);
@@ -867,6 +905,13 @@ export class GameRoom {
       this.previousRanks.clear();
     }
     this.currentRoundNumber += 1;
+    if (this.currentPrepared) {
+      this.roundSongHistory.set(this.currentRoundNumber, {
+        songId: this.currentPrepared.song.id,
+        songTitle: this.currentPrepared.song.title,
+        songArtist: this.currentPrepared.song.artistDisplay,
+      });
+    }
     this.recentGuessers = [];
     this.currentReveal = null;
 

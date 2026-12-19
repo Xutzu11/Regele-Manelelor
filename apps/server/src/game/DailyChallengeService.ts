@@ -506,4 +506,42 @@ export class DailyChallengeService {
     });
     return this.buildResultPayload(dateKey, saved, ipHash);
   }
+
+  /**
+   * Synchronous song metadata lookup for today's Maneaua Zilei (used for server-side report tagging
+   * and Admin Panel overview without leaking titles to active players).
+   */
+  public getTodaySongInfo(): { songId: number; songTitle: string; songArtist: string } | null {
+    const dateKey = getBucharestDateKey();
+    const cached = this.cachedTracks.get(dateKey);
+    if (cached) {
+      return {
+        songId: cached.song.id,
+        songTitle: cached.song.title,
+        songArtist: cached.song.artistDisplay,
+      };
+    }
+    const pool = this.getShuffledHitsPool();
+    if (pool.length === 0) return null;
+    const idx = (getDayNumber(dateKey) - 1) % pool.length;
+    const song = pool[idx];
+    return song
+      ? { songId: song.id, songTitle: song.title, songArtist: song.artistDisplay }
+      : null;
+  }
+
+  public async getAdminTodaySummary() {
+    const dateKey = getBucharestDateKey();
+    const song = this.getTodaySongInfo();
+    const board = await this.store.getBoardSnapshot(dateKey);
+    return {
+      dateKey,
+      dayNumber: getDayNumber(dateKey),
+      songId: song?.songId ?? null,
+      songTitle: song?.songTitle ?? null,
+      songArtist: song?.songArtist ?? null,
+      stats: board.stats,
+      top5: board.top5,
+    };
+  }
 }

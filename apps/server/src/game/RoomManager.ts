@@ -1,3 +1,4 @@
+import type { AdminLiveRoomSummary } from '@regele/shared';
 import type { ICatalogRepository } from '../db/index.js';
 import type { AudioPreviewResolver } from '../services/audioResolver.js';
 import { GameRoom, type RoomEventCallbacks } from './GameRoom.js';
@@ -68,6 +69,12 @@ export class RoomManager {
 
   public getActiveRoomCount(): number {
     return this.rooms.size;
+  }
+
+  public listActiveRoomsSummary(): AdminLiveRoomSummary[] {
+    return Array.from(this.rooms.values())
+      .map((r) => r.getAdminSummary())
+      .sort((a, b) => b.createdAt - a.createdAt);
   }
 
   public destroyAll() {

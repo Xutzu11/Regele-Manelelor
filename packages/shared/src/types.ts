@@ -54,7 +54,7 @@ export const RoomPhaseSchema = z.enum([
 export type RoomPhase = z.infer<typeof RoomPhaseSchema>;
 
 export const RoomSettingsSchema = z.object({
-  playlistSlugs: z.array(z.string().min(1)),
+  playlistSlugs: z.array(z.string().regex(/^[a-z0-9-]+$/).min(1).max(64)).max(40),
   roundsCount: RoundsCountSchema,
   roundDurationSec: RoundDurationSchema,
   difficulty: DifficultySchema,
@@ -208,15 +208,15 @@ export const CreateRoomPayloadSchema = z.object({
 });
 
 export const JoinRoomPayloadSchema = z.object({
-  roomCode: z.string().trim().min(3).max(8),
+  roomCode: z.string().trim().regex(/^[A-Za-z0-9]{3,8}$/),
   playerName: z.string().trim().min(1).max(20),
   avatar: z.string().min(1).max(32).default('av1:m:2:6:1:2'),
-  sessionToken: z.string().optional(),
+  sessionToken: z.string().max(128).optional(),
 });
 
 export const ReconnectPayloadSchema = z.object({
-  roomCode: z.string().trim().min(3).max(8),
-  sessionToken: z.string().min(8),
+  roomCode: z.string().trim().regex(/^[A-Za-z0-9]{3,8}$/),
+  sessionToken: z.string().min(8).max(128),
 });
 
 export const UpdateSettingsPayloadSchema = RoomSettingsSchema.partial();
@@ -338,3 +338,109 @@ export const DailyGuessPayloadSchema = z.object({
 export const DailyFinishPayloadSchema = z.object({
   token: z.string().min(8).max(128),
 });
+
+// ---- Problem Reporting & Admin Panel ----
+
+export const ReportCategorySchema = z.enum([
+  'not_manea',
+  'audio_broken',
+  'wrong_title_or_match',
+  'ui_or_connection',
+  'suggestion',
+  'other_bug',
+]);
+export type ReportCategory = z.infer<typeof ReportCategorySchema>;
+
+export const ReportContextScreenSchema = z.enum([
+  'home',
+  'lobby',
+  'playing',
+  'reveal',
+  'podium',
+  'daily',
+]);
+export type ReportContextScreen = z.infer<typeof ReportContextScreenSchema>;
+
+export const ReportStatusSchema = z.enum(['open', 'resolved']);
+export type ReportStatus = z.infer<typeof ReportStatusSchema>;
+
+export const SubmitReportPayloadSchema = z.object({
+  category: ReportCategorySchema,
+  contextScreen: ReportContextScreenSchema,
+  roomCode: z.string().trim().regex(/^[A-Za-z0-9]{3,8}$/).optional(),
+  roundNumber: z.number().int().min(1).max(50).optional(),
+  songTitle: z.string().trim().max(160).optional(),
+  songArtist: z.string().trim().max(160).optional(),
+  reporterName: z.string().trim().max(40).optional(),
+  details: z.string().trim().max(240).optional(),
+});
+export type SubmitReportPayload = z.infer<typeof SubmitReportPayloadSchema>;
+
+export interface ProblemReportRecord {
+  id: number;
+  category: ReportCategory;
+  contextScreen: ReportContextScreen;
+  songId: number | null;
+  songTitle: string | null;
+  songArtist: string | null;
+  roomCode: string | null;
+  reporterName: string | null;
+  details: string | null;
+  userAgent: string | null;
+  status: ReportStatus;
+  resolvedBy: string | null;
+  resolvedAt: number | null;
+  createdAt: number;
+}
+
+export const AdminLoginPayloadSchema = z.object({
+  username: z.string().trim().min(1).max(40).regex(/^[A-Za-z0-9_.-]+$/),
+  password: z.string().min(1).max(128),
+});
+
+export const UpdateReportStatusPayloadSchema = z.object({
+  status: ReportStatusSchema,
+});
+
+export interface AdminLiveRoomSummary {
+  code: string;
+  phase: RoomPhase;
+  playerCount: number;
+  connectedCount: number;
+  roundsCount: number;
+  currentRound: number;
+  playlistSlugs: string[];
+  difficulty: Difficulty;
+  createdAt: number;
+}
+
+export interface AdminOverviewResponse {
+  admin: {
+    id: number;
+    username: string;
+    role: string;
+  };
+  reports: {
+    open: number;
+    resolved: number;
+    total: number;
+  };
+  catalog: {
+    totalSongs: number;
+    artistPlaylists: number;
+  };
+  live: {
+    activeRooms: number;
+    connectedPlayers: number;
+    rooms: AdminLiveRoomSummary[];
+  };
+  daily: {
+    dateKey: string;
+    dayNumber: number;
+    songTitle: string | null;
+    songArtist: string | null;
+    stats: DailyStats;
+    top5: DailyLeaderboardEntry[];
+  };
+  storageBackend: string;
+}
