@@ -129,16 +129,36 @@ export class DailyChallengeService {
     if (this.shuffledPool && this.shuffledPool.length > 0) {
       return this.shuffledPool;
     }
-    // Pull Top 150 certified hits and sort deterministically by id before seeded shuffle
-    const hits = this.catalog.getSongsForSelection(['toate-piesele'], 'hits');
-    const sorted = [...hits].sort((a, b) => a.id - b.id);
-    const rng = mulberry32(0x52454745); // Fixed seed for consistent global daily song
-    for (let i = sorted.length - 1; i > 0; i--) {
-      const j = Math.floor(rng() * (i + 1));
-      [sorted[i], sorted[j]] = [sorted[j], sorted[i]];
+
+    // Pull Top 300 most famous hits (popularity_rank 633k -> 151k: 300 straight days of authentic bangers)
+    const top300 = this.catalog.getTopSongs(300);
+    if (top300.length <= 2) {
+      this.shuffledPool = top300;
+      return top300;
     }
-    this.shuffledPool = sorted;
-    return sorted;
+
+    // Preserve Day #1 and Day #2 from the original Top 150 shuffle so live Day #2 never changes mid-day
+    const top150 = [...top300.slice(0, 150)].sort((a, b) => a.id - b.id);
+    const rngOrig = mulberry32(0x52454745);
+    for (let i = top150.length - 1; i > 0; i--) {
+      const j = Math.floor(rngOrig() * (i + 1));
+      [top150[i], top150[j]] = [top150[j], top150[i]];
+    }
+    const pinnedFirstTwo = top150.slice(0, 2);
+    const pinnedIds = new Set(pinnedFirstTwo.map((s) => s.id));
+
+    // Uniformly shuffle all remaining 298 songs across Top 300 for Days #3..#300
+    const rest = top300
+      .filter((s) => !pinnedIds.has(s.id))
+      .sort((a, b) => a.id - b.id);
+    const rng300 = mulberry32(0x52454730);
+    for (let i = rest.length - 1; i > 0; i--) {
+      const j = Math.floor(rng300() * (i + 1));
+      [rest[i], rest[j]] = [rest[j], rest[i]];
+    }
+
+    this.shuffledPool = [...pinnedFirstTwo, ...rest];
+    return this.shuffledPool;
   }
 
   private async getResolvedDailyTrack(dateKey: string): Promise<ResolvedDailyTrack> {

@@ -263,6 +263,13 @@ export class CatalogRepository implements ICatalogRepository {
     return sliced.map(mapSongRow);
   }
 
+  getTopSongs(limit: number): CatalogSong[] {
+    const rows = this.appDb.sqlite
+      .prepare('SELECT * FROM songs WHERE is_active = 1 ORDER BY popularity_rank DESC, id ASC LIMIT ?')
+      .all(limit) as SongDbRow[];
+    return rows.map(mapSongRow);
+  }
+
   getDistractorTitles(excludeSong: CatalogSong, pool: CatalogSong[], count = 3): string[] {
     const excludeNorm = excludeSong.normalizedTitle;
     const seen = new Set<string>([excludeNorm]);

@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import type {
   DailyStatusResponse,
@@ -27,13 +27,6 @@ import { PodiumScreen } from './components/PodiumScreen.js';
 import { DailyChallengeScreen } from './components/DailyChallengeScreen.js';
 import { podiumAudio } from './lib/podiumAudio.js';
 
-// Strictly stripped from production bundles by Vite dead-code elimination!
-const DevDailyPreview = import.meta.env.DEV
-  ? lazy(() =>
-      import('./components/DailyPreviewDev.js').then((m) => ({ default: m.DailyPreviewDev }))
-    )
-  : null;
-
 interface RoomToast {
   id: number;
   type: 'info' | 'freeze' | 'guess' | 'error';
@@ -56,11 +49,6 @@ export default function App() {
   const [homeView, setHomeView] = useState<'home' | 'daily'>('home');
   const [dailyAlreadyPlayed, setDailyAlreadyPlayed] = useState(false);
   const [profile, setProfile] = useState(() => loadSavedProfile());
-  const [devPreviewDaily, setDevPreviewDaily] = useState(() =>
-    import.meta.env.DEV && typeof window !== 'undefined'
-      ? new URLSearchParams(window.location.search).get('preview') === 'daily'
-      : false
-  );
 
   const urlRoomCode =
     typeof window !== 'undefined'
@@ -292,6 +280,23 @@ export default function App() {
   };
 
   const handleUpdateSettings = (patch: Partial<RoomSettings>) => {
+    // Optimistic local update for 0ms instant UI feedback (no network round-trip flicker when switching tabs/albums)
+    setRoom((prev) => {
+      if (!prev) return prev;
+      const nextSettings = { ...prev.settings, ...patch };
+      const nextAvailable =
+        patch.playlistSlugs !== undefined
+          ? patch.playlistSlugs.length === 0
+            ? 0
+            : Math.max(prev.availableSongsForSettings, 10)
+          : prev.availableSongsForSettings;
+      return {
+        ...prev,
+        settings: nextSettings,
+        availableSongsForSettings: nextAvailable,
+      };
+    });
+
     getSocket().emit('room:settings', patch, (res: RoomActionAck) => {
       if (!res.ok && res.error) pushToast('error', res.error);
     });
@@ -385,19 +390,6 @@ export default function App() {
         }
       );
   };
-
-  if (import.meta.env.DEV && devPreviewDaily && DevDailyPreview) {
-    return (
-      <Suspense fallback={<div className="bg-royal-velvet min-h-[100dvh]" />}>
-        <DevDailyPreview
-          onExit={() => {
-            setDevPreviewDaily(false);
-            window.history.replaceState({}, '', '/');
-          }}
-        />
-      </Suspense>
-    );
-  }
 
   if (sessionReplaced) {
     return (

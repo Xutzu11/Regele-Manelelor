@@ -222,14 +222,33 @@ export function GameScreen({
           </div>
         )}
 
-        <motion.div
-          key={`round-badge-${round.roundNumber}`}
-          initial={{ opacity: 0, y: -12 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="mb-6 rounded-full border border-[#F5C542]/40 bg-[#F5C542]/12 px-5 py-1.5 text-sm font-extrabold uppercase tracking-[0.2em] text-[#FCE38A]"
-        >
-          Runda {round.roundNumber} / {round.totalRounds}
-        </motion.div>
+        {round.isGoldenRound ? (
+          <motion.div
+            key={`round-badge-${round.roundNumber}`}
+            initial={{ opacity: 0, y: -12, scale: 0.94 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            className="mb-6 flex flex-col items-center gap-1.5"
+          >
+            <div className="inline-flex items-center gap-2 rounded-full border border-[#FCE38A]/75 bg-gradient-to-r from-[#F5C542]/28 via-[#FCE38A]/22 to-[#F5C542]/28 px-5 py-1.5 shadow-[0_0_28px_rgba(245,197,66,0.35)]">
+              <Crown className="h-4 w-4 text-[#FCE38A]" />
+              <span className="font-royal text-sm font-black uppercase tracking-[0.2em] text-[#FFF4C2]">
+                Runda de Aur
+              </span>
+            </div>
+            <span className="text-[11px] font-bold uppercase tracking-[0.22em] text-[#F5C542]/85">
+              Puncte duble
+            </span>
+          </motion.div>
+        ) : (
+          <motion.div
+            key={`round-badge-${round.roundNumber}`}
+            initial={{ opacity: 0, y: -12 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="mb-6 rounded-full border border-[#F5C542]/40 bg-[#F5C542]/12 px-5 py-1.5 text-sm font-extrabold uppercase tracking-[0.2em] text-[#FCE38A]"
+          >
+            Runda {round.roundNumber} / {round.totalRounds}
+          </motion.div>
+        )}
 
         <AnimatePresence mode="wait">
           <motion.div
@@ -305,6 +324,19 @@ export function GameScreen({
 
       {/* Center Stage: Large Spinning 24K Gold Vinyl + Countdown Ring + Private Clues */}
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center py-1">
+        {round.isGoldenRound && (
+          <motion.div
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="mb-2 inline-flex items-center gap-1.5 rounded-full border border-[#FCE38A]/65 bg-[#F5C542]/16 px-3.5 py-1 shadow-[0_0_22px_rgba(245,197,66,0.28)]"
+          >
+            <Crown className="h-3.5 w-3.5 text-[#FCE38A]" />
+            <span className="font-royal text-[11px] font-black uppercase tracking-[0.18em] text-[#FFF4C2]">
+              Runda de Aur
+            </span>
+          </motion.div>
+        )}
+
         <div className="vinyl-stage relative flex items-center justify-center">
           {/* SVG Circular Countdown Ring */}
           <svg className="h-full w-full -rotate-90" viewBox="0 0 128 128">
@@ -313,7 +345,7 @@ export function GameScreen({
               cy="64"
               r={ringRadius}
               fill="none"
-              stroke="rgba(245,197,66,0.14)"
+              stroke={round.isGoldenRound ? 'rgba(252,227,138,0.24)' : 'rgba(245,197,66,0.14)'}
               strokeWidth="5"
             />
             <circle
@@ -321,7 +353,7 @@ export function GameScreen({
               cy="64"
               r={ringRadius}
               fill="none"
-              stroke={urgent ? '#F43F5E' : '#F5C542'}
+              stroke={urgent ? '#F43F5E' : round.isGoldenRound ? '#FCE38A' : '#F5C542'}
               strokeWidth="5"
               strokeLinecap="round"
               strokeDasharray={ringCircumference}
@@ -335,12 +367,16 @@ export function GameScreen({
             style={{
               backgroundImage: urgent
                 ? 'conic-gradient(from 0deg, #1b0b18 0deg, #4b152a 48deg, #160916 95deg, #2e111f 180deg, #5c1934 228deg, #120714 275deg, #1b0b18 360deg)'
-                : 'conic-gradient(from 0deg, #120a1f 0deg, #45310f 45deg, #1a1026 92deg, #0d0718 175deg, #523b12 225deg, #150c22 272deg, #120a1f 360deg)',
+                : round.isGoldenRound
+                  ? 'conic-gradient(from 0deg, #241605 0deg, #6e4e10 46deg, #2e1d08 92deg, #1b1004 175deg, #7d5b14 225deg, #291a06 272deg, #241605 360deg)'
+                  : 'conic-gradient(from 0deg, #120a1f 0deg, #45310f 45deg, #1a1026 92deg, #0d0718 175deg, #523b12 225deg, #150c22 272deg, #120a1f 360deg)',
             }}
             className={`absolute inset-[10.5%] flex items-center justify-center rounded-full border-2 ${
               urgent
                 ? 'border-rose-400/80 shadow-[0_0_44px_rgba(244,63,94,0.48)]'
-                : 'border-[#F5C542]/75 shadow-[0_0_46px_rgba(245,197,66,0.34)]'
+                : round.isGoldenRound
+                  ? 'border-[#FFF4C2]/90 shadow-[0_0_54px_rgba(245,197,66,0.52)]'
+                  : 'border-[#F5C542]/75 shadow-[0_0_46px_rgba(245,197,66,0.34)]'
             } animate-vinyl`}
           >
             {/* Vinyl grooves */}

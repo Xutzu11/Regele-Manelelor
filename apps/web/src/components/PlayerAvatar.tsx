@@ -5,6 +5,12 @@ import {
   parseAvatar,
   type AvatarConfig,
 } from '@regele/shared';
+import {
+  renderExtraAccessory,
+  renderExtraBackHair,
+  renderExtraFrontHair,
+  renderExtraOutfit,
+} from './AvatarPartsExtra.js';
 
 interface PlayerAvatarProps {
   avatar: string | AvatarConfig;
@@ -36,7 +42,7 @@ function renderBackHair(gender: 'm' | 'f', hair: number) {
         </g>
       );
     }
-    return null;
+    return renderExtraBackHair('m', hair);
   }
 
   // Female back hair styles
@@ -132,7 +138,7 @@ function renderBackHair(gender: 'm' | 'f', hair: number) {
         />
       );
     default:
-      return null;
+      return renderExtraBackHair('f', hair);
   }
 }
 
@@ -331,8 +337,13 @@ function renderFrontHair(gender: 'm' | 'f', hair: number, skinShade: string) {
           />
         );
       default:
-        return null;
+        return renderExtraFrontHair('m', hair, skinShade);
     }
+  }
+
+  // Female styles 10+ (Colecția Baron) render their own bangs / framing
+  if (hair >= 10) {
+    return renderExtraFrontHair('f', hair, skinShade);
   }
 
   // Female front hair bangs / framing
@@ -531,7 +542,7 @@ function renderAccessory(acc: number, gender: 'm' | 'f') {
         </g>
       );
     default:
-      return null;
+      return renderExtraAccessory(acc, gender);
   }
 }
 
@@ -729,11 +740,13 @@ function renderOutfit(gender: 'm' | 'f', outfit: number, skinBase: string, goldG
           </g>
         );
       default:
-        return <path d={bodyPath} fill="#181224" />;
+        return (
+          renderExtraOutfit('m', outfit, skinBase, goldGradId) ?? <path d={bodyPath} fill="#181224" />
+        );
     }
   }
 
-  // Female manelized luxury outfits (10 styles)
+  // Female manelized luxury outfits (0..9 here, 10..19 in AvatarPartsExtra)
   switch (outfit) {
     case 0: // Rochie Neagră + Colier cu Diamante
       return (
@@ -852,7 +865,7 @@ function renderOutfit(gender: 'm' | 'f', outfit: number, skinBase: string, goldG
         </g>
       );
     default:
-      return <path d={bodyPath} fill="#181224" />;
+      return renderExtraOutfit('f', outfit, skinBase, goldGradId) ?? <path d={bodyPath} fill="#181224" />;
   }
 }
 

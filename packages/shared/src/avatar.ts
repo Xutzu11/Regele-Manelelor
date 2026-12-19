@@ -3,9 +3,9 @@ export type AvatarGender = 'm' | 'f';
 export interface AvatarConfig {
   gender: AvatarGender;
   skin: number;      // 0..4
-  hair: number;      // m: 0..14 (15), f: 0..9 (10)
-  accessory: number; // 0..14 (15)
-  outfit: number;    // m: 0..14 (15), f: 0..9 (10)
+  hair: number;      // m: 0..29 (30), f: 0..19 (20)
+  accessory: number; // 0..29 (30)
+  outfit: number;    // m: 0..29 (30), f: 0..19 (20)
 }
 
 export interface SkinToneOption {
@@ -41,6 +41,22 @@ export const AVATAR_HAIR_STYLES: Record<AvatarGender, Array<{ id: number; label:
     { id: 12, label: 'Căciulă Lux' },
     { id: 13, label: 'Grizonat + Cioc' },
     { id: 14, label: 'Coc Modern' },
+    // — Colecția Baron —
+    { id: 15, label: 'Bucle Salam' },
+    { id: 16, label: 'Fade cu Linii' },
+    { id: 17, label: 'Mullet Anii ’90' },
+    { id: 18, label: 'Țepi cu Șuvițe' },
+    { id: 19, label: 'Vișiniu Gel' },
+    { id: 20, label: 'Șuviță Platinată' },
+    { id: 21, label: 'Snapback Aur' },
+    { id: 22, label: 'Pălărie Panama' },
+    { id: 23, label: 'Căciulă Astrahan' },
+    { id: 24, label: 'Durag Mătase' },
+    { id: 25, label: 'Barbă de Boier' },
+    { id: 26, label: 'Perciuni Lăutar' },
+    { id: 27, label: 'Chel + Tatuaj' },
+    { id: 28, label: 'Cornrows' },
+    { id: 29, label: 'Albastru Electric' },
   ],
   f: [
     { id: 0, label: 'Lung Negru' },
@@ -53,6 +69,17 @@ export const AVATAR_HAIR_STYLES: Record<AvatarGender, Array<{ id: number; label:
     { id: 7, label: 'Roz Ombre' },
     { id: 8, label: 'Două Cozi Aur' },
     { id: 9, label: 'Beretă Divă' },
+    // — Colecția Baron —
+    { id: 10, label: 'Valuri Hollywood' },
+    { id: 11, label: 'Bob Platinat' },
+    { id: 12, label: 'Coc cu Diademă' },
+    { id: 13, label: 'Mov Lavandă' },
+    { id: 14, label: 'Cozi Împletite' },
+    { id: 15, label: 'Coadă cu Fundă' },
+    { id: 16, label: 'Cleopatra' },
+    { id: 17, label: 'Bucle Afro Glam' },
+    { id: 18, label: 'Batic Lux' },
+    { id: 19, label: 'Pălărie Divă' },
   ],
 };
 
@@ -72,6 +99,22 @@ export const AVATAR_ACCESSORIES: Array<{ id: number; label: string }> = [
   { id: 12, label: 'Monoclu 24K' },
   { id: 13, label: 'Căști 24K' },
   { id: 14, label: 'Tatuaj + Albastru' },
+  // — Colecția Baron —
+  { id: 15, label: 'Ochelari Inimă' },
+  { id: 16, label: 'Ochelari Cartier' },
+  { id: 17, label: 'Grillz Aur' },
+  { id: 18, label: 'Ochelari Albi XL' },
+  { id: 19, label: 'Creole Mari' },
+  { id: 20, label: 'Evantai 100$' },
+  { id: 21, label: 'Ochelari Toxic' },
+  { id: 22, label: 'Tatuaje Față' },
+  { id: 23, label: 'Microfon 24K' },
+  { id: 24, label: 'Ochelari Rubin' },
+  { id: 25, label: 'Lanț Nas' },
+  { id: 26, label: 'Telefon de Aur' },
+  { id: 27, label: 'Ochelari Cat-Eye' },
+  { id: 28, label: 'Mască Venețiană' },
+  { id: 29, label: 'Combo Baron' },
 ];
 
 export const AVATAR_OUTFITS: Record<AvatarGender, Array<{ id: number; label: string }>> = {
@@ -91,6 +134,22 @@ export const AVATAR_OUTFITS: Record<AvatarGender, Array<{ id: number; label: str
     { id: 12, label: 'Mătase 24K' },
     { id: 13, label: 'Vestă Lăutar' },
     { id: 14, label: 'Cămașă Dubai' },
+    // — Colecția Baron —
+    { id: 15, label: 'Puffer 24K' },
+    { id: 16, label: 'Satin Albastru Regal' },
+    { id: 17, label: 'Costum Roz Miami' },
+    { id: 18, label: 'Tricou REGE' },
+    { id: 19, label: 'Maiou + Diamant' },
+    { id: 20, label: 'Cămașă Zebra' },
+    { id: 21, label: 'Trening Roșu' },
+    { id: 22, label: 'Monogram Maro' },
+    { id: 23, label: 'Costum Smarald' },
+    { id: 24, label: 'Blană Albă Baron' },
+    { id: 25, label: 'Paiete Argintii' },
+    { id: 26, label: 'Ie de Lăutar' },
+    { id: 27, label: 'Cămașă cu Dolari' },
+    { id: 28, label: 'Varsity Coroană' },
+    { id: 29, label: 'Mantie Regală' },
   ],
   f: [
     { id: 0, label: 'Rochie + Diamante' },
@@ -103,6 +162,17 @@ export const AVATAR_OUTFITS: Record<AvatarGender, Array<{ id: number; label: str
     { id: 7, label: 'Rochie Smarald' },
     { id: 8, label: 'Trening Catifea' },
     { id: 9, label: 'Lux 500€' },
+    // — Colecția Baron —
+    { id: 10, label: 'Paiete Argintii' },
+    { id: 11, label: 'Corset Roz + Perle' },
+    { id: 12, label: 'Albastru Regal' },
+    { id: 13, label: 'Sacou Alb Boss' },
+    { id: 14, label: 'Top Zebra' },
+    { id: 15, label: 'Boa de Pene' },
+    { id: 16, label: 'Geacă Piele + Aur' },
+    { id: 17, label: 'Salbă de Galbeni' },
+    { id: 18, label: 'Roz Neon' },
+    { id: 19, label: 'Mantie de Regină' },
   ],
 };
 

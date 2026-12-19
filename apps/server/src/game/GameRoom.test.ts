@@ -337,4 +337,46 @@ describe('GameRoom Engine', () => {
     assert.equal(cancelledRes.ok, false);
     assert.equal(room.getPhase(), 'lobby');
   });
+
+  it('doubles points and flags isGoldenRound on the final round (Runda de Aur)', async () => {
+    const { appDb, dbPath } = createTempDbWithSongs();
+    const catalog = new CatalogRepository(appDb);
+    const room = new GameRoom('GOLD', catalog, mockResolver, {
+      onBroadcastState: () => {},
+      onToast: () => {},
+      onPlayerFeedback: () => {},
+    });
+    cleanups.push(() => {
+      room.destroy();
+      appDb.sqlite.close();
+      try { fs.unlinkSync(dbPath); } catch {}
+    });
+
+    const host = room.addPlayer('h1', 'Rege', '👑', true);
+    assert.ok('player' in host);
+    room.updateSettings('h1', { roundsCount: 5 });
+    await room.startGame('h1');
+
+    // Round 1 of 4 (test DB has 4 songs) -> NOT golden
+    const snap1 = room.getSnapshotForPlayer(host.player.id);
+    assert.equal(snap1.round?.isGoldenRound, false);
+    const totalRounds = snap1.round!.totalRounds;
+
+    // Fast-forward to the final round
+    const priv = room as unknown as {
+      currentRoundNumber: number;
+      enterPlayingPhase: () => void;
+      currentPrepared: { song: CatalogSong };
+    };
+    priv.currentRoundNumber = totalRounds;
+    priv.enterPlayingPhase();
+
+    const finalSnap = room.getSnapshotForPlayer(host.player.id);
+    assert.equal(finalSnap.round?.isGoldenRound, true);
+
+    const res = room.submitGuess('h1', priv.currentPrepared.song.title);
+    assert.equal(res.ok, true);
+    // Normal max (no streak) is 500 base + 500 speed + 100 first = 1100; Golden Round 2x => ~2200 (> 1800)
+    assert.ok(host.player.lastRoundPoints >= 1800, `Expected 2x golden points, got ${host.player.lastRoundPoints}`);
+  });
 });

@@ -78,10 +78,13 @@ export function PodiumScreen({ room, onPlayAgain, onReturnLobby }: PodiumScreenP
 
     const hasThird = Boolean(third);
     const hasSecond = Boolean(second);
+    const isSolo = !hasSecond && !hasThird;
 
-    const tThird = hasThird ? 550 : 0;
-    const tSecond = hasThird ? 2350 : hasSecond ? 550 : 0;
-    const tFirst = hasThird ? 4350 : hasSecond ? 2450 : 600;
+    // Solo: reveal immediately (no awkward empty podium pause);
+    // Multiplayer: start first place in sequence almost immediately (140ms) then build drama to #1
+    const tThird = hasThird ? 140 : 0;
+    const tSecond = hasThird ? 1950 : hasSecond ? 140 : 0;
+    const tFirst = hasThird ? 3850 : hasSecond ? 2050 : 0;
 
     if (hasThird) {
       timers.push(
@@ -101,19 +104,26 @@ export function PodiumScreen({ room, onPlayAgain, onReturnLobby }: PodiumScreenP
       );
     }
 
-    timers.push(
-      setTimeout(() => {
-        setShowFirst(true);
-        fireGoldConfetti();
-        if (shouldPlayAudio) podiumAudio.startVictoryBeat();
-      }, tFirst)
-    );
+    if (isSolo) {
+      setShowFirst(true);
+      setShowDetails(true);
+      fireGoldConfetti();
+      if (shouldPlayAudio) podiumAudio.startVictoryBeat();
+    } else {
+      timers.push(
+        setTimeout(() => {
+          setShowFirst(true);
+          fireGoldConfetti();
+          if (shouldPlayAudio) podiumAudio.startVictoryBeat();
+        }, tFirst)
+      );
 
-    timers.push(
-      setTimeout(() => {
-        setShowDetails(true);
-      }, tFirst + 750)
-    );
+      timers.push(
+        setTimeout(() => {
+          setShowDetails(true);
+        }, tFirst + 650)
+      );
+    }
 
     return () => {
       for (const t of timers) clearTimeout(t);

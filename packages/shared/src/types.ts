@@ -114,6 +114,7 @@ export interface RecentGuesser {
 export interface PublicRoundState {
   roundNumber: number;
   totalRounds: number;
+  isGoldenRound: boolean;
   countdownEndsAt?: number;
   startedAt?: number;
   endsAt?: number;

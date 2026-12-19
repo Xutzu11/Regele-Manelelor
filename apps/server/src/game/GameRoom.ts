@@ -730,9 +730,11 @@ export class GameRoom {
       this.currentPrepared
     ) {
       const durationMs = this.settings.roundDurationSec * 1000;
+      const totalRounds = Math.min(this.settings.roundsCount, this.songPool.length);
       round = {
         roundNumber: this.currentRoundNumber,
-        totalRounds: Math.min(this.settings.roundsCount, this.songPool.length),
+        totalRounds,
+        isGoldenRound: this.isCurrentRoundGolden(),
         countdownEndsAt: this.phase === 'countdown' ? this.countdownEndsAt : undefined,
         startedAt: this.phase !== 'countdown' ? this.roundStartedAt : undefined,
         endsAt: this.phase === 'playing' ? this.roundEndsAt : undefined,
@@ -768,6 +770,11 @@ export class GameRoom {
     this.clearAllFreezeTimers();
   }
 
+  private isCurrentRoundGolden(): boolean {
+    const totalRounds = Math.min(this.settings.roundsCount, this.songPool.length);
+    return totalRounds >= 2 && this.currentRoundNumber >= totalRounds;
+  }
+
   private awardCorrectGuess(player: InternalPlayer, now: number) {
     const durationMs = this.settings.roundDurationSec * 1000;
     const elapsedMs = Math.max(100, now - this.roundStartedAt);
@@ -782,7 +789,8 @@ export class GameRoom {
     if (player.streak > player.bestStreak) player.bestStreak = player.streak;
     const streakBonus = player.streak >= 3 ? 50 : 0;
 
-    const totalEarned = basePoints + speedBonus + firstBonus + streakBonus;
+    const multiplier = this.isCurrentRoundGolden() ? 2 : 1;
+    const totalEarned = (basePoints + speedBonus + firstBonus + streakBonus) * multiplier;
 
     player.score += totalEarned;
     player.correctCount += 1;
