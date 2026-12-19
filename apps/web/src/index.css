@@ -121,10 +121,21 @@
   transition: width 180ms ease, height 180ms ease;
 }
 
+.vinyl-stage-options {
+  width: min(50vw, 13rem);
+  height: min(50vw, 13rem);
+  transition: width 180ms ease, height 180ms ease;
+}
+
 @media (min-width: 640px) {
   .vinyl-stage {
     width: 17rem;
     height: 17rem;
+  }
+
+  .vinyl-stage-options {
+    width: 14.5rem;
+    height: 14.5rem;
   }
 }
 
@@ -237,6 +248,147 @@
 }
 
 .money-flutter {
-  will-change: transform;
+  will-change: transform, opacity;
   animation: moneyFlutter 2.2s ease-in-out infinite;
+}
+
+/* Mahmureală (15s smooth GPU nightclub color strobe — stationary layout, vivid color pulse!) */
+@keyframes hangoverStrobe {
+  0% {
+    filter: hue-rotate(0deg) saturate(1.4);
+    opacity: 0.62;
+  }
+  25% {
+    filter: hue-rotate(95deg) saturate(1.7);
+    opacity: 0.9;
+  }
+  50% {
+    filter: hue-rotate(190deg) saturate(1.55);
+    opacity: 0.68;
+  }
+  75% {
+    filter: hue-rotate(285deg) saturate(1.75);
+    opacity: 0.92;
+  }
+  100% {
+    filter: hue-rotate(360deg) saturate(1.4);
+    opacity: 0.62;
+  }
+}
+
+.animate-hangover-strobe {
+  background:
+    radial-gradient(circle at 20% 22%, rgba(192, 38, 211, 0.36), transparent 52%),
+    radial-gradient(circle at 82% 76%, rgba(245, 197, 66, 0.32), transparent 52%),
+    radial-gradient(circle at 50% 48%, rgba(124, 58, 237, 0.24), transparent 60%);
+  will-change: filter, opacity;
+  animation: hangoverStrobe 2.4s linear infinite;
+}
+
+/* Mahmureală 3-Stage Liquid Pour Animations */
+@keyframes liquidFlowDown {
+  0% {
+    stroke-dashoffset: 0;
+  }
+  100% {
+    stroke-dashoffset: -120;
+  }
+}
+
+@keyframes liquidDripFall {
+  0% {
+    transform: translate3d(0, -10px, 0) scaleY(0.75);
+    opacity: 0;
+  }
+  14% {
+    opacity: 0.95;
+  }
+  85% {
+    opacity: 0.88;
+  }
+  100% {
+    transform: translate3d(0, 72vh, 0) scaleY(1.35);
+    opacity: 0;
+  }
+}
+
+@keyframes fizzBubble {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.55);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.95;
+  }
+  100% {
+    transform: translate3d(12px, -42px, 0) scale(1.25);
+    opacity: 0;
+  }
+}
+
+@keyframes pourJitter {
+  0%, 100% {
+    transform: rotate(0deg) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: rotate(2.5deg) translate3d(2px, 3px, 0);
+  }
+}
+
+.animate-liquid-flow {
+  stroke-dasharray: 28 12;
+  animation: liquidFlowDown 0.65s linear infinite;
+}
+
+.animate-liquid-drip {
+  will-change: transform, opacity;
+  animation: liquidDripFall 1.55s ease-in infinite;
+}
+
+.animate-fizz-bubble {
+  will-change: transform, opacity;
+  animation: fizzBubble 1.1s ease-out infinite;
+}
+
+.animate-pour-jitter {
+  will-change: transform;
+  animation: pourJitter 0.45s ease-in-out infinite;
+}
+
+/* Luxury 24K Gold Year Slider (touch-friendly thumb & track across Chrome/Safari/iOS/Android) */
+.slider-royal {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 10px;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, rgba(245, 197, 66, 0.25), rgba(245, 197, 66, 0.55));
+  outline: none;
+  cursor: pointer;
+}
+
+.slider-royal::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 9999px;
+  background: linear-gradient(135deg, #fff4c2 0%, #f5c542 48%, #b47812 100%);
+  border: 2px solid #fff7d6;
+  box-shadow: 0 0 18px rgba(245, 197, 66, 0.65), 0 4px 10px rgba(0, 0, 0, 0.6);
+  cursor: pointer;
+  transition: transform 120ms ease;
+}
+
+.slider-royal::-webkit-slider-thumb:active {
+  transform: scale(1.12);
+}
+
+.slider-royal::-moz-range-thumb {
+  width: 28px;
+  height: 28px;
+  border-radius: 9999px;
+  background: linear-gradient(135deg, #fff4c2 0%, #f5c542 48%, #b47812 100%);
+  border: 2px solid #fff7d6;
+  box-shadow: 0 0 18px rgba(245, 197, 66, 0.65), 0 4px 10px rgba(0, 0, 0, 0.6);
+  cursor: pointer;
 }

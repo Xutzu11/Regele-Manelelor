@@ -23,6 +23,7 @@ import {
   SubmitGuessPayloadSchema,
   SubmitOptionPayloadSchema,
   SubmitReportPayloadSchema,
+  SubmitYearPayloadSchema,
   UpdateReportStatusPayloadSchema,
   UpdateSettingsPayloadSchema,
   UsePowerUpPayloadSchema,
@@ -90,6 +91,26 @@ function isRequestHttps(headers: Record<string, string | string[] | undefined>):
   return process.env.NODE_ENV === 'production';
 }
 
+const CANONICAL_HOST = (process.env.CANONICAL_HOST || 'regelemanelelor.ro')
+  .trim()
+  .toLowerCase()
+  .replace(/^https?:\/\//, '')
+  .replace(/\/.*$/, '');
+
+function isInternalOrLocalHost(hostWithoutPort: string): boolean {
+  if (!hostWithoutPort) return true;
+  return (
+    hostWithoutPort === 'localhost' ||
+    hostWithoutPort === '127.0.0.1' ||
+    hostWithoutPort === '::1' ||
+    hostWithoutPort.startsWith('10.') ||
+    hostWithoutPort.startsWith('192.168.') ||
+    hostWithoutPort.startsWith('172.') ||
+    hostWithoutPort.startsWith('fdaa:') ||
+    hostWithoutPort.endsWith('.internal')
+  );
+}
+
 async function main() {
   const appDb = initDatabase();
   const catalog = new CatalogRepository(appDb);
@@ -100,6 +121,26 @@ async function main() {
 
   const fastify = Fastify({ logger: false });
   await fastify.register(cors, { origin: true, credentials: true });
+
+  // Provider-agnostic permanent canonical host redirect (blocks direct *.fly.dev / *.onrender.com / www access in prod)
+  fastify.addHook('onRequest', async (req, reply) => {
+    if (process.env.NODE_ENV !== 'production' || !CANONICAL_HOST) return;
+    if (req.url === '/api/health') return;
+
+    const rawHost = (req.headers.host || '').trim().toLowerCase();
+    const hostWithoutPort = rawHost.startsWith('[')
+      ? rawHost.slice(1, rawHost.indexOf(']'))
+      : rawHost.split(':')[0] || '';
+
+    if (hostWithoutPort === CANONICAL_HOST || isInternalOrLocalHost(hostWithoutPort)) {
+      return;
+    }
+
+    // Guard against open-redirect protocol-relative paths like "//evil.com"
+    const safePath = req.url.startsWith('/') && !req.url.startsWith('//') ? req.url : '/';
+    const statusCode = req.method === 'GET' || req.method === 'HEAD' ? 301 : 308;
+    return reply.redirect(`https://${CANONICAL_HOST}${safePath}`, statusCode);
+  });
 
   // Baseline security headers on all HTTP responses
   fastify.addHook('onSend', async (req, reply, payload) => {
@@ -715,6 +756,15 @@ async function main() {
       const room = roomManager.getRoomForSocket(socket.id);
       if (!room) return ack?.({ ok: false, error: 'Nu ești într-o cameră.' });
       const res = room.submitOption(socket.id, parsed.data.option);
+      ack?.(res);
+    });
+
+    socket.on('game:year', (rawPayload: unknown, ack?: (res: RoomActionAck) => void) => {
+      const parsed = SubmitYearPayloadSchema.safeParse(rawPayload);
+      if (!parsed.success) return ack?.({ ok: false, error: 'An invalid.' });
+      const room = roomManager.getRoomForSocket(socket.id);
+      if (!room) return ack?.({ ok: false, error: 'Nu ești într-o cameră.' });
+      const res = room.submitYear(socket.id, parsed.data.year);
       ack?.(res);
     });
 

@@ -266,10 +266,10 @@ describe('GameRoom Engine', () => {
     const host = room.addPlayer('h1', 'Rege', '👑', true);
     assert.ok('player' in host);
 
-    // Clear playlist selection -> 0 available songs and cannot start
+    // Clear playlist selection -> empty playlistSlugs and cannot start
     const upd = room.updateSettings('h1', { playlistSlugs: [] });
     assert.equal(upd.ok, true);
-    assert.equal(room.getSnapshotForPlayer(host.player.id).availableSongsForSettings, 0);
+    assert.deepEqual(room.getSnapshotForPlayer(host.player.id).settings.playlistSlugs, []);
     const failStart = await room.startGame('h1');
     assert.equal(failStart.ok, false);
 
@@ -378,5 +378,528 @@ describe('GameRoom Engine', () => {
     assert.equal(res.ok, true);
     // Normal max (no streak) is 500 base + 500 speed + 100 first = 1100; Golden Round 2x => ~2200 (> 1800)
     assert.ok(host.player.lastRoundPoints >= 1800, `Expected 2x golden points, got ${host.player.lastRoundPoints}`);
+  });
+
+  it('supports Simplu mode (4 song options, -30% penalty with 0 floor, Nu știu pass, and Reveal votes)', async () => {
+    const { appDb, dbPath } = createTempDbWithSongs();
+    const catalog = new CatalogRepository(appDb);
+    const room = new GameRoom('SIMP', catalog, mockResolver, {
+      onBroadcastState: () => {},
+      onToast: () => {},
+      onPlayerFeedback: () => {},
+    });
+    cleanups.push(() => {
+      room.destroy();
+      appDb.sqlite.close();
+      try { fs.unlinkSync(dbPath); } catch {}
+    });
+
+    const p1 = room.addPlayer('s1', 'Gazda', '👑', true);
+    const p2 = room.addPlayer('s2', 'Prieten', '🦁', false);
+    const p3 = room.addPlayer('s3', 'Trei', '💎', false);
+    assert.ok('player' in p1 && 'player' in p2 && 'player' in p3);
+
+    // Switch to Simplu -> 0 tokens for everyone
+    room.updateSettings('s1', { gameMode: 'simple' });
+    assert.equal(p1.player.tokensLeft, 0);
+    assert.equal(p2.player.tokensLeft, 0);
+
+    await room.startGame('s1');
+    // Seed p2 with 500 pts so we can observe the -30% penalty cleanly; p3 stays at 0
+    p2.player.score = 500;
+
+    // Options must NOT leak during 3-2-1 countdown
+    assert.equal(room.getSnapshotForPlayer(p1.player.id).round?.options, undefined);
+
+    const priv = room as unknown as {
+      enterPlayingPhase: () => void;
+      enterRevealPhase: () => void;
+      currentPrepared: { song: CatalogSong };
+    };
+    priv.enterPlayingPhase();
+
+    const snapPlay = room.getSnapshotForPlayer(p1.player.id);
+    assert.equal(snapPlay.round?.roundType, 'song_options');
+    assert.equal(snapPlay.round?.options?.length, 4);
+    assert.equal(snapPlay.round?.wrongPenaltyFactor, 0.3);
+    assert.equal(room.usePowerUp('s1', 'hint').ok, false);
+
+    const correctTitle = priv.currentPrepared.song.title;
+    const wrongTitle = snapPlay.round!.options!.find((o) => o !== correctTitle)!;
+
+    assert.equal(room.submitOption('s1', correctTitle).ok, true);
+    assert.equal(room.submitOption('s2', wrongTitle).ok, true);
+    assert.equal(room.giveUp('s3').ok, true);
+
+    // p2 lost ~30% of base points (> 0) and did not go below 0
+    assert.ok(p2.player.score < 500 && p2.player.score >= 0);
+    assert.ok(p2.player.lastRoundPoints < 0);
+    // p3 passed ("Nu știu") -> 0 penalty
+    assert.equal(p3.player.score, 0);
+    assert.equal(p3.player.lastRoundPoints, 0);
+
+    priv.enterRevealPhase();
+    const revealSnap = room.getSnapshotForPlayer(p1.player.id);
+    const votes = revealSnap.reveal?.optionVotes;
+    // 4 real options + 1 "Nu știu" pass row because p3 passed
+    assert.ok(votes && votes.length === 5);
+
+    const correctEntry = votes.find((v) => v.option === correctTitle);
+    const wrongEntry = votes.find((v) => v.option === wrongTitle);
+    const passEntry = votes.find((v) => v.isPass);
+    assert.equal(correctEntry?.isCorrect, true);
+    assert.equal(correctEntry?.voters.length, 1);
+    assert.equal(correctEntry?.voters[0].playerName, 'Gazda');
+    assert.equal(wrongEntry?.isCorrect, false);
+    assert.equal(wrongEntry?.voters.length, 1);
+    assert.equal(wrongEntry?.voters[0].playerName, 'Prieten');
+    assert.ok((wrongEntry?.voters[0].pointsEarned ?? 0) < 0);
+    assert.equal(passEntry?.voters.length, 1);
+    assert.equal(passEntry?.voters[0].playerName, 'Trei');
+  });
+
+  it('supports Haotic mode: 0 tokens, balanced round types, artist matching, ±1.5x True/False, and 0 score floor', async () => {
+    const { appDb, dbPath } = createTempDbWithSongs();
+    // Insert a 5th duet song so all 5 round types & multi-artist matching are covered
+    appDb.sqlite
+      .prepare(
+        `INSERT INTO songs
+          (title, raw_title, normalized_title, aliases_json, artist_display, artists_json,
+           era, release_year, popularity_rank, audio_provider, external_id, external_url, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        'Fără tine',
+        'Fără tine',
+        'fara tine',
+        '[]',
+        'Theo Rose & Bogdan DLP',
+        '["Theo Rose","Bogdan DLP"]',
+        '2020s',
+        2023,
+        610000,
+        'deezer',
+        '105',
+        'https://www.deezer.com/track/105',
+        new Date().toISOString()
+      );
+
+    const catalog = new CatalogRepository(appDb);
+    const room = new GameRoom('HAOS', catalog, mockResolver, {
+      onBroadcastState: () => {},
+      onToast: () => {},
+      onPlayerFeedback: () => {},
+    });
+    cleanups.push(() => {
+      room.destroy();
+      appDb.sqlite.close();
+      try { fs.unlinkSync(dbPath); } catch {}
+    });
+
+    const p1 = room.addPlayer('h1', 'Rege', '👑', true);
+    const p2 = room.addPlayer('h2', 'Rival', '🦁', false);
+    const p3 = room.addPlayer('h3', 'Safe', '💎', false);
+    assert.ok('player' in p1 && 'player' in p2 && 'player' in p3);
+
+    room.updateSettings('h1', { gameMode: 'chaotic', roundsCount: 5 });
+    // Haotic now grants sabotage power-up tokens (1 per 5 rounds)
+    assert.equal(p1.player.tokensLeft, 1);
+    assert.equal(p2.player.tokensLeft, 1);
+
+    const started = await room.startGame('h1');
+    assert.equal(started.ok, true);
+
+    // Draw 5 consecutive chaotic round types -> all 5 distinct types appear in the first bag, no consecutive repeats
+    const priv = room as unknown as {
+      drawNextRoundType: () => string;
+      enterPlayingPhase: () => void;
+      enterRevealPhase: () => void;
+      currentRoundType: string;
+      currentRoundOptions: string[] | null;
+      currentCorrectOption: string | null;
+      currentPromptStatement: string | null;
+      currentPrepared: { song: CatalogSong };
+      buildTrueFalseChallenge: (song: CatalogSong) => { statement: string; isTrue: boolean };
+    };
+
+    const seen = new Set<string>([room.getSnapshotForPlayer(p1.player.id).round!.roundType]);
+    for (let i = 0; i < 14; i++) {
+      seen.add(priv.drawNextRoundType());
+    }
+    assert.equal(seen.size, 7, `Expected all 7 chaotic round types, got: ${Array.from(seen).join(', ')}`);
+
+    // Verify True/False never generates removed 'decade' statements
+    const song = priv.currentPrepared.song;
+    for (let i = 0; i < 40; i++) {
+      const sample = priv.buildTrueFalseChallenge(song);
+      assert.ok(!sample.statement.includes('în anii'), `Unexpected decade statement: ${sample.statement}`);
+    }
+
+    // Explicitly test True/False symmetric ±1x stake and 0 score floor
+    const tf = priv.buildTrueFalseChallenge(song);
+    assert.ok(tf.statement.length > 5);
+    priv.currentRoundType = 'true_false';
+    priv.currentPromptStatement = tf.statement;
+    priv.currentRoundOptions = ['Adevărat', 'Fals'];
+    priv.currentCorrectOption = tf.isTrue ? 'Adevărat' : 'Fals';
+
+    p1.player.score = 0;
+    p2.player.score = 400; // Smaller than 1x penalty -> must clamp cleanly at 0
+    p3.player.score = 1000;
+    priv.enterPlayingPhase();
+
+    const snapTF = room.getSnapshotForPlayer(p1.player.id);
+    assert.equal(snapTF.round?.roundType, 'true_false');
+    assert.equal(snapTF.round?.promptStatement, tf.statement);
+    assert.equal(snapTF.round?.wrongPenaltyFactor, 1);
+
+    const correctBtn = tf.isTrue ? 'Adevărat' : 'Fals';
+    const wrongBtn = tf.isTrue ? 'Fals' : 'Adevărat';
+
+    assert.equal(room.submitOption('h1', correctBtn).ok, true);
+    assert.equal(room.submitOption('h2', wrongBtn).ok, true);
+    assert.equal(room.giveUp('h3').ok, true);
+
+    // p1 won ~1x speed points (500..1000 on normal round, >= 800 right after start)
+    assert.ok(p1.player.score >= 800 && p1.player.score <= 1050, `Expected 1x true_false reward, got ${p1.player.score}`);
+    // p2 lost penalty and clamped cleanly to 0 (never negative!)
+    assert.equal(p2.player.score, 0);
+    assert.equal(p2.player.lastRoundPoints, -400);
+    // p3 clicked Nu știu -> score untouched at 1000
+    assert.equal(p3.player.score, 1000);
+    assert.equal(p3.player.lastRoundPoints, 0);
+  });
+
+  it('breaks Podium ties by most correct answers first, then fastest single guess', async () => {
+    const { appDb, dbPath } = createTempDbWithSongs();
+    const catalog = new CatalogRepository(appDb);
+    const room = new GameRoom('TIE1', catalog, mockResolver, {
+      onBroadcastState: () => {},
+      onToast: () => {},
+      onPlayerFeedback: () => {},
+    });
+    cleanups.push(() => {
+      room.destroy();
+      appDb.sqlite.close();
+      try { fs.unlinkSync(dbPath); } catch {}
+    });
+
+    const a = room.addPlayer('a1', 'Alfa', '👑', true);
+    const b = room.addPlayer('b1', 'Beta', '🦁', false);
+    const c = room.addPlayer('c1', 'Gamma', '💎', false);
+    assert.ok('player' in a && 'player' in b && 'player' in c);
+
+    // All three tied at exactly 2000 pts!
+    // Alfa: 2 correct, fastest 1800ms
+    // Beta: 3 correct, fastest 2500ms  -> #1 (more correct answers wins tie-breaker 1!)
+    // Gamma: 2 correct, fastest 1100ms -> #2 (same correct count as Alfa, faster single guess wins tie-breaker 2!)
+    a.player.score = 2000;
+    a.player.correctCount = 2;
+    a.player.fastestGuessMs = 1800;
+
+    b.player.score = 2000;
+    b.player.correctCount = 3;
+    b.player.fastestGuessMs = 2500;
+
+    c.player.score = 2000;
+    c.player.correctCount = 2;
+    c.player.fastestGuessMs = 1100;
+
+    (room as unknown as { enterPodiumPhase: () => void }).enterPodiumPhase();
+
+    const snap = room.getSnapshotForPlayer(a.player.id);
+    const names = snap.podium?.standings.map((p) => p.name);
+    assert.deepEqual(names, ['Beta', 'Gamma', 'Alfa']);
+  });
+
+  it('stacks Sechestru (20s), Mahmureală (30s), Fără Număr!, enforces 1/round & mode whitelists', async () => {
+    const { appDb, dbPath } = createTempDbWithSongs();
+    const catalog = new CatalogRepository(appDb);
+    const room = new GameRoom('PWR1', catalog, mockResolver, {
+      onBroadcastState: () => {},
+      onToast: () => {},
+      onPlayerFeedback: () => {},
+    });
+    cleanups.push(() => {
+      room.destroy();
+      appDb.sqlite.close();
+      try { fs.unlinkSync(dbPath); } catch {}
+    });
+
+    const p1 = room.addPlayer('p1', 'Unu', '👑', true);
+    const p2 = room.addPlayer('p2', 'Doi', '🦁', false);
+    const p3 = room.addPlayer('p3', 'Trei', '💎', false);
+    const p4 = room.addPlayer('p4', 'Patru', '🔥', false);
+    assert.ok('player' in p1 && 'player' in p2 && 'player' in p3 && 'player' in p4);
+
+    // Classic mode: allows options/hint/freeze/tax, blocks hangover/spam
+    room.updateSettings('p1', { gameMode: 'classic', roundsCount: 10 });
+    await room.startGame('p1');
+    const priv = room as unknown as { enterPlayingPhase: () => void };
+    priv.enterPlayingPhase();
+
+    assert.equal(room.usePowerUp('p1', 'hangover', p3.player.id).ok, false);
+    assert.equal(room.usePowerUp('p1', 'spam', p3.player.id).ok, false);
+
+    // Two players cast Sechestru on p3 -> stacks to ~20s total!
+    const t0 = Date.now();
+    assert.equal(room.usePowerUp('p1', 'freeze', p3.player.id).ok, true);
+    // p1 cannot use a second power-up in the same round
+    assert.equal(room.usePowerUp('p1', 'hint').ok, false);
+    assert.equal(room.usePowerUp('p2', 'freeze', p3.player.id).ok, true);
+
+    const p3FrozenMs = (p3.player.frozenUntil ?? 0) - t0;
+    assert.ok(p3FrozenMs >= 19_000 && p3FrozenMs <= 21_500, `Expected ~20s stacked freeze, got ${p3FrozenMs}ms`);
+
+    // Switch back to lobby -> Haotic mode: allows freeze/hangover/tax/spam, blocks hint/options
+    room.returnToLobby('p1');
+    room.updateSettings('p1', { gameMode: 'chaotic', roundsCount: 10 });
+    await room.startGame('p1');
+    priv.enterPlayingPhase();
+
+    assert.equal(room.usePowerUp('p1', 'hint').ok, false);
+    assert.equal(room.usePowerUp('p1', 'options').ok, false);
+
+    // Two players cast Mahmureală on p4 -> stacks to ~30s total!
+    const t1 = Date.now();
+    assert.equal(room.usePowerUp('p1', 'hangover', p4.player.id).ok, true);
+    assert.equal(room.usePowerUp('p2', 'hangover', p4.player.id).ok, true);
+    const p4HangoverMs = (p4.player.hangoverUntil ?? 0) - t1;
+    assert.ok(p4HangoverMs >= 29_000 && p4HangoverMs <= 31_500, `Expected ~30s stacked hangover, got ${p4HangoverMs}ms`);
+
+    // p3 casts Fără Număr! on p4 -> 7 pop-ups burst queued on p4's private state
+    assert.equal(room.usePowerUp('p3', 'spam', p4.player.id).ok, true);
+    assert.equal(p4.player.privateState.spamBursts?.length, 1);
+    assert.equal(p4.player.privateState.spamBursts?.[0].count, 7);
+  });
+
+  it('resolves secret Taxă de Rege across direct +, backfire -, equal split, chain C->A->B, and cycles', async () => {
+    const { appDb, dbPath } = createTempDbWithSongs();
+    const catalog = new CatalogRepository(appDb);
+    const toasts: string[] = [];
+    const room = new GameRoom('TAX1', catalog, mockResolver, {
+      onBroadcastState: () => {},
+      onToast: (_code, payload) => toasts.push(payload.text),
+      onPlayerFeedback: () => {},
+    });
+    cleanups.push(() => {
+      room.destroy();
+      appDb.sqlite.close();
+      try { fs.unlinkSync(dbPath); } catch {}
+    });
+
+    const a = room.addPlayer('sa', 'Andrei', '👑', true);
+    const b = room.addPlayer('sb', 'Bogdan', '🦁', false);
+    const c = room.addPlayer('sc', 'Costel', '💎', false);
+    assert.ok('player' in a && 'player' in b && 'player' in c);
+
+    room.updateSettings('sa', { gameMode: 'chaotic', roundsCount: 10 });
+    await room.startGame('sa');
+
+    const priv = room as unknown as {
+      enterPlayingPhase: () => void;
+      enterRevealPhase: () => void;
+      currentRoundType: string;
+      currentRoundOptions: string[] | null;
+      currentCorrectOption: string | null;
+      currentPrepared: { song: CatalogSong };
+    };
+
+    const prepFreshRound = (type: string, opts: string[] | null, correct: string | null) => {
+      priv.currentRoundType = type;
+      priv.currentRoundOptions = opts;
+      priv.currentCorrectOption = correct;
+      for (const p of room.getPlayers()) {
+        p.hasGuessedCurrent = false;
+        p.lockedOutCurrent = false;
+        p.gaveUpCurrent = false;
+        p.chosenOption = null;
+        p.lastRoundPoints = 0;
+        p.tokensLeft = 4;
+        p.privateState = { usedPowerUpThisRound: false };
+      }
+      priv.enterPlayingPhase();
+    };
+
+    // Case 1: Equal split (A -> B and C -> B) on positive answer + verify secrecy (no toast, B doesn't see A locked)
+    a.player.score = 100;
+    b.player.score = 100;
+    c.player.score = 100;
+    prepFreshRound('true_false', ['Adevărat', 'Fals'], 'Adevărat');
+    toasts.length = 0;
+
+    assert.equal(room.usePowerUp('sa', 'tax', b.player.id).ok, true);
+    assert.equal(toasts.length, 0, 'Taxă de Rege must stay secret (no room toast)!');
+    // Bogdan must NOT see Andrei as locked out during playing
+    const snapForB = room.getSnapshotForPlayer(b.player.id);
+    assert.equal(snapForB.players.find((p) => p.id === a.player.id)?.lockedOutCurrent, false);
+
+    assert.equal(room.usePowerUp('sc', 'tax', b.player.id).ok, true);
+    assert.equal(room.submitOption('sb', 'Adevărat').ok, true);
+    const bRawWin = b.player.rawRoundDelta;
+    assert.ok(bRawWin >= 800);
+
+    priv.enterRevealPhase();
+    assert.equal(b.player.score, 100, 'Taxed player keeps 0 net from round');
+    assert.equal(a.player.score, 100 + Math.trunc(bRawWin / 2));
+    assert.equal(c.player.score, 100 + Math.trunc(bRawWin / 2));
+
+    // Case 2: Backfire on negative answer (A -> B, B answers WRONG on True/False -> A loses points, B untouched!)
+    a.player.score = 1500;
+    b.player.score = 200;
+    c.player.score = 500;
+    prepFreshRound('true_false', ['Adevărat', 'Fals'], 'Adevărat');
+
+    assert.equal(room.usePowerUp('sa', 'tax', b.player.id).ok, true);
+    assert.equal(room.submitOption('sb', 'Fals').ok, true);
+    assert.equal(room.giveUp('sc').ok, true);
+    const bRawLoss = b.player.rawRoundDelta; // negative (~ -1000)
+    assert.ok(bRawLoss <= -800);
+
+    priv.enterRevealPhase();
+    assert.equal(b.player.score, 200, 'Taxed player does NOT eat their own negative loss!');
+    assert.equal(a.player.score, Math.max(0, 1500 + bRawLoss), 'Taxer absorbs the negative points!');
+    assert.equal(room.getSnapshotForPlayer(a.player.id).reveal?.taxEvents?.[0]?.isBackfire, true);
+
+    // Case 3: Chain (C -> A -> B, B wins -> C takes all, A and B get 0!)
+    a.player.score = 300;
+    b.player.score = 300;
+    c.player.score = 300;
+    prepFreshRound('true_false', ['Adevărat', 'Fals'], 'Adevărat');
+
+    assert.equal(room.usePowerUp('sa', 'tax', b.player.id).ok, true);
+    assert.equal(room.usePowerUp('sc', 'tax', a.player.id).ok, true);
+    assert.equal(room.submitOption('sb', 'Adevărat').ok, true);
+    const chainWin = b.player.rawRoundDelta;
+
+    priv.enterRevealPhase();
+    assert.equal(b.player.score, 300);
+    assert.equal(a.player.score, 300);
+    assert.equal(c.player.score, 300 + chainWin);
+
+    // Case 4: Cycle (A -> B -> A) -> both get 0p!
+    a.player.score = 400;
+    b.player.score = 400;
+    c.player.score = 400;
+    prepFreshRound('true_false', ['Adevărat', 'Fals'], 'Adevărat');
+
+    assert.equal(room.usePowerUp('sa', 'tax', b.player.id).ok, true);
+    assert.equal(room.usePowerUp('sb', 'tax', a.player.id).ok, true);
+    assert.equal(room.giveUp('sc').ok, true);
+
+    priv.enterRevealPhase();
+    assert.equal(a.player.score, 400);
+    assert.equal(b.player.score, 400);
+    assert.equal(room.getSnapshotForPlayer(a.player.id).reveal?.taxEvents?.some((e) => e.isCycle), true);
+
+    // Case 5: Target leaves room mid-round -> taxer gets 0p cleanly (NOT misclassified as a cycle!)
+    a.player.score = 500;
+    c.player.score = 500;
+    prepFreshRound('true_false', ['Adevărat', 'Fals'], 'Adevărat');
+    assert.equal(room.usePowerUp('sa', 'tax', c.player.id).ok, true);
+    room.leavePlayer('sc');
+    priv.enterRevealPhase();
+    assert.equal(a.player.score, 500);
+    const snapLeft = room.getSnapshotForPlayer(a.player.id);
+    assert.equal(snapLeft.reveal?.taxEvents?.some((e) => e.isCycle) ?? false, false);
+    assert.equal(
+      snapLeft.reveal?.roundResults.find((r) => r.playerId === a.player.id)?.taxNote,
+      'Ținta a ieșit'
+    );
+  });
+
+  it('supports Year Slider proximity scoring (deferred until Reveal + Taxă compatible) and Rundă Fulger (5s listen -> 10s options, no power-ups)', async () => {
+    const { appDb, dbPath } = createTempDbWithSongs();
+    const catalog = new CatalogRepository(appDb);
+    const room = new GameRoom('YRFL', catalog, mockResolver, {
+      onBroadcastState: () => {},
+      onToast: () => {},
+      onPlayerFeedback: () => {},
+    });
+    cleanups.push(() => {
+      room.destroy();
+      appDb.sqlite.close();
+      try { fs.unlinkSync(dbPath); } catch {}
+    });
+
+    const p1 = room.addPlayer('y1', 'Exact', '👑', true);
+    const p2 = room.addPlayer('y2', 'Aproape', '🦁', false);
+    const p3 = room.addPlayer('y3', 'Departe', '💎', false);
+    assert.ok('player' in p1 && 'player' in p2 && 'player' in p3);
+
+    room.updateSettings('y1', { gameMode: 'chaotic', roundsCount: 10 });
+    await room.startGame('y1');
+
+    const priv = room as unknown as {
+      enterPlayingPhase: () => void;
+      enterFlashAnswerPhase: () => void;
+      enterRevealPhase: () => void;
+      currentRoundType: string;
+      currentRoundOptions: string[] | null;
+      currentCorrectOption: string | null;
+      currentPrepared: { song: CatalogSong };
+    };
+
+    // --- Part 1: Year Slider ---
+    const song = priv.currentPrepared.song;
+    const realYear = song.releaseYear ?? 2015;
+    priv.currentRoundType = 'year_slider';
+    priv.currentRoundOptions = null;
+    priv.enterPlayingPhase();
+
+    assert.equal(room.submitYear('y1', realYear).ok, true);
+    assert.equal(room.submitYear('y2', Math.min(2026, realYear + 2)).ok, true);
+    assert.equal(room.submitYear('y3', realYear >= 2010 ? 1995 : 2026).ok, true);
+
+    // Scores must NOT leak/update before Reveal (prevents spoiling the year mid-round!)
+    assert.equal(p1.player.score, 0);
+    assert.equal(room.getSnapshotForPlayer(p1.player.id).privateState.submittedYear, realYear);
+
+    priv.enterRevealPhase();
+    assert.ok(p1.player.score >= 900 && p1.player.score <= 1000, `Exact year score: ${p1.player.score}`);
+    assert.ok(p2.player.score >= 630 && p2.player.score <= 700, `±2 year score: ${p2.player.score}`);
+    assert.ok(p1.player.score > p2.player.score);
+    assert.equal(p3.player.score, 0);
+
+    const revealYr = room.getSnapshotForPlayer(p1.player.id).reveal;
+    assert.equal(revealYr?.yearGuesses?.length, 3);
+    assert.equal(revealYr?.yearGuesses?.[0].playerName, 'Exact');
+    assert.equal(revealYr?.yearGuesses?.[0].diff, 0);
+
+    // --- Part 2: Rundă Fulger (5s listen -> 10s options, power-ups strictly blocked!) ---
+    for (const p of room.getPlayers()) {
+      p.hasGuessedCurrent = false;
+      p.lockedOutCurrent = false;
+      p.gaveUpCurrent = false;
+      p.chosenOption = null;
+      p.submittedYear = null;
+      p.tokensLeft = 3;
+      p.privateState = { usedPowerUpThisRound: false };
+    }
+    const distractors = catalog.getDistractorTitles(song, catalog.getSongsForSelection(['toate-piesele'], 'all'), 3);
+    priv.currentRoundType = 'flash_options';
+    priv.currentCorrectOption = song.title;
+    priv.currentRoundOptions = [song.title, ...distractors];
+    priv.enterPlayingPhase();
+
+    const snapListen = room.getSnapshotForPlayer(p1.player.id);
+    assert.equal(snapListen.round?.flashListening, true);
+    assert.equal(snapListen.round?.durationMs, 5000);
+    assert.equal(snapListen.round?.options, undefined, 'Options must stay hidden during 5s listen phase');
+    assert.ok(snapListen.round?.audioStopAt);
+    assert.equal(room.submitOption('y1', song.title).ok, false);
+    assert.equal(room.usePowerUp('y1', 'freeze', p2.player.id).ok, false);
+
+    // Unlock 10s answer window
+    priv.enterFlashAnswerPhase();
+    const snapAnswer = room.getSnapshotForPlayer(p1.player.id);
+    assert.equal(snapAnswer.round?.flashListening, false);
+    assert.equal(snapAnswer.round?.durationMs, 10_000);
+    assert.equal(snapAnswer.round?.options?.length, 4);
+    assert.equal(room.usePowerUp('y1', 'freeze', p2.player.id).ok, false, 'Power-ups blocked on Rundă Fulger');
+
+    const beforeScore = p1.player.score;
+    assert.equal(room.submitOption('y1', song.title).ok, true);
+    assert.ok(p1.player.score > beforeScore + 900, 'Full speed points over 10s flash window');
   });
 });

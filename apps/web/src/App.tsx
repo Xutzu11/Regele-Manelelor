@@ -60,6 +60,10 @@ function GameApp() {
   const [showWakeBanner, setShowWakeBanner] = useState(false);
   const [sessionReplaced, setSessionReplaced] = useState(false);
   const sessionReplacedRef = useRef(false);
+  const pendingSettingsPatchRef = useRef<Partial<RoomSettings>>({});
+  const optimisticSettingsRef = useRef<Partial<RoomSettings> | null>(null);
+  const settingsFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const inFlightSettingsRef = useRef(0);
   const [homeView, setHomeView] = useState<'home' | 'daily'>('home');
   const [dailyAlreadyPlayed, setDailyAlreadyPlayed] = useState(false);
   const [profile, setProfile] = useState(() => loadSavedProfile());
@@ -115,7 +119,25 @@ function GameApp() {
       setClockOffsetMs(snapshot.serverNow - Date.now());
       sessionReplacedRef.current = false;
       setSessionReplaced(false);
-      setRoom(snapshot);
+
+      // Protect Host's rapid consecutive clicks from being overwritten by stale earlier server broadcasts
+      const hasPendingOptimistic =
+        snapshot.phase === 'lobby' &&
+        optimisticSettingsRef.current !== null &&
+        (inFlightSettingsRef.current > 0 || settingsFlushTimerRef.current !== null);
+
+      const mergedSnapshot = hasPendingOptimistic
+        ? {
+            ...snapshot,
+            settings: { ...snapshot.settings, ...optimisticSettingsRef.current },
+          }
+        : snapshot;
+
+      if (!hasPendingOptimistic) {
+        optimisticSettingsRef.current = null;
+      }
+
+      setRoom(mergedSnapshot);
       setStarting(false);
       setError(null);
       if (snapshot.phase !== 'playing') {
@@ -283,6 +305,13 @@ function GameApp() {
   };
 
   const handleLeaveRoom = () => {
+    if (settingsFlushTimerRef.current) {
+      clearTimeout(settingsFlushTimerRef.current);
+      settingsFlushTimerRef.current = null;
+    }
+    pendingSettingsPatchRef.current = {};
+    optimisticSettingsRef.current = null;
+    inFlightSettingsRef.current = 0;
     getSocket().emit('room:leave');
     clearSession();
     podiumAudio.stopAll();
@@ -293,44 +322,80 @@ function GameApp() {
     window.history.replaceState({}, '', '/');
   };
 
+  const flushPendingSettings = useCallback(
+    (onDone?: () => void) => {
+      if (settingsFlushTimerRef.current) {
+        clearTimeout(settingsFlushTimerRef.current);
+        settingsFlushTimerRef.current = null;
+      }
+      const patchToSend = pendingSettingsPatchRef.current;
+      if (Object.keys(patchToSend).length === 0) {
+        onDone?.();
+        return;
+      }
+      pendingSettingsPatchRef.current = {};
+      inFlightSettingsRef.current += 1;
+
+      getSocket().emit('room:settings', patchToSend, (res: RoomActionAck) => {
+        inFlightSettingsRef.current = Math.max(0, inFlightSettingsRef.current - 1);
+        if (inFlightSettingsRef.current === 0 && !settingsFlushTimerRef.current) {
+          optimisticSettingsRef.current = null;
+        }
+        if (!res.ok && res.error) pushToast('error', res.error);
+        onDone?.();
+      });
+    },
+    [pushToast]
+  );
+
   const handleUpdateSettings = (patch: Partial<RoomSettings>) => {
-    // Optimistic local update for 0ms instant UI feedback (no network round-trip flicker when switching tabs/albums)
+    // Accumulate rapid clicks cleanly so UI updates in 0ms and never flickers back to stale broadcasts
+    optimisticSettingsRef.current = {
+      ...(optimisticSettingsRef.current ?? {}),
+      ...patch,
+    };
+    pendingSettingsPatchRef.current = {
+      ...pendingSettingsPatchRef.current,
+      ...patch,
+    };
+
     setRoom((prev) => {
       if (!prev) return prev;
-      const nextSettings = { ...prev.settings, ...patch };
-      const nextAvailable =
-        patch.playlistSlugs !== undefined
-          ? patch.playlistSlugs.length === 0
-            ? 0
-            : Math.max(prev.availableSongsForSettings, 10)
-          : prev.availableSongsForSettings;
       return {
         ...prev,
-        settings: nextSettings,
-        availableSongsForSettings: nextAvailable,
+        settings: { ...prev.settings, ...patch },
       };
     });
 
-    getSocket().emit('room:settings', patch, (res: RoomActionAck) => {
-      if (!res.ok && res.error) pushToast('error', res.error);
-    });
+    if (settingsFlushTimerRef.current) {
+      clearTimeout(settingsFlushTimerRef.current);
+    }
+    settingsFlushTimerRef.current = setTimeout(() => {
+      settingsFlushTimerRef.current = null;
+      flushPendingSettings();
+    }, 45);
   };
 
   const handleStartGame = () => {
     setStarting(true);
     setError(null);
-    getSocket()
-      .timeout(15_000)
-      .emit('room:start', (err: Error | null, res?: RoomActionAck) => {
-        if (err || !res?.ok) {
-          setStarting(false);
-          setError(
-            err
-              ? 'Serverul nu a răspuns la timp. Încearcă din nou.'
-              : res?.error || 'Nu s-a putut porni jocul.'
-          );
-        }
-      });
+    const emitStart = () => {
+      getSocket()
+        .timeout(15_000)
+        .emit('room:start', (err: Error | null, res?: RoomActionAck) => {
+          if (err || !res?.ok) {
+            setStarting(false);
+            setError(
+              err
+                ? 'Serverul nu a răspuns la timp. Încearcă din nou.'
+                : res?.error || 'Nu s-a putut porni jocul.'
+            );
+          }
+        });
+    };
+
+    // Ensure any coalesced rapid click is applied on the server BEFORE starting the match
+    flushPendingSettings(emitStart);
   };
 
   const handleSubmitGuess = (guess: string) => {
@@ -347,6 +412,12 @@ function GameApp() {
 
   const handleSubmitOption = (option: string) => {
     getSocket().emit('game:option', { option }, (res: RoomActionAck) => {
+      if (!res.ok && res.error) pushToast('error', res.error);
+    });
+  };
+
+  const handleSubmitYear = (year: number) => {
+    getSocket().emit('game:year', { year }, (res: RoomActionAck) => {
       if (!res.ok && res.error) pushToast('error', res.error);
     });
   };
@@ -539,6 +610,7 @@ function GameApp() {
           onSubmitGuess={handleSubmitGuess}
           onUsePowerUp={handleUsePowerUp}
           onSubmitOption={handleSubmitOption}
+          onSubmitYear={handleSubmitYear}
           onGiveUp={handleGiveUp}
           onEndGame={handleReturnLobby}
         />

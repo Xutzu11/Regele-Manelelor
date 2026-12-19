@@ -20,6 +20,25 @@ export type RoyalAvatar = (typeof ROYAL_AVATARS)[number];
 export const AudioModeSchema = z.enum(['party', 'remote']);
 export type AudioMode = z.infer<typeof AudioModeSchema>;
 
+export const GameModeSchema = z.enum(['simple', 'classic', 'chaotic']);
+export type GameMode = z.infer<typeof GameModeSchema>;
+
+export const RoundTypeSchema = z.enum([
+  'song_classic',
+  'song_options',
+  'artist_classic',
+  'artist_options',
+  'true_false',
+  'year_slider',
+  'flash_options',
+]);
+export type RoundType = z.infer<typeof RoundTypeSchema>;
+
+export const YEAR_SLIDER_MIN = 1995;
+export const YEAR_SLIDER_MAX = 2026;
+
+export const PASS_OPTION_LABEL = 'Nu știu';
+
 export const DifficultySchema = z.enum(['hits', 'medium', 'all']);
 export type Difficulty = z.infer<typeof DifficultySchema>;
 
@@ -41,8 +60,27 @@ export const RoundDurationSchema = z.union([
 ]);
 export type RoundDuration = z.infer<typeof RoundDurationSchema>;
 
-export const PowerUpTypeSchema = z.enum(['freeze', 'artist', 'hint', 'options']);
+export const PowerUpTypeSchema = z.enum([
+  'freeze',
+  'hangover',
+  'tax',
+  'spam',
+  'hint',
+  'options',
+]);
 export type PowerUpType = z.infer<typeof PowerUpTypeSchema>;
+
+export interface SpamBurst {
+  id: string;
+  fromName: string;
+  count: number;
+}
+
+export interface TaxRevealEvent {
+  summary: string;
+  isBackfire?: boolean;
+  isCycle?: boolean;
+}
 
 export const RoomPhaseSchema = z.enum([
   'lobby',
@@ -54,6 +92,7 @@ export const RoomPhaseSchema = z.enum([
 export type RoomPhase = z.infer<typeof RoomPhaseSchema>;
 
 export const RoomSettingsSchema = z.object({
+  gameMode: GameModeSchema.default('classic'),
   playlistSlugs: z.array(z.string().regex(/^[a-z0-9-]+$/).min(1).max(64)).max(40),
   roundsCount: RoundsCountSchema,
   roundDurationSec: RoundDurationSchema,
@@ -100,6 +139,8 @@ export interface PublicPlayer {
   lastRoundTimeMs: number | null;
   frozenUntil: number | null;
   frozenByName: string | null;
+  hangoverUntil: number | null;
+  hangoverByName: string | null;
 }
 
 export interface RecentGuesser {
@@ -114,6 +155,7 @@ export interface RecentGuesser {
 export interface PublicRoundState {
   roundNumber: number;
   totalRounds: number;
+  roundType: RoundType;
   isGoldenRound: boolean;
   countdownEndsAt?: number;
   startedAt?: number;
@@ -123,6 +165,13 @@ export interface PublicRoundState {
   audioOffsetSec: number;
   audioProvider?: 'deezer' | 'itunes';
   shouldPlayAudio: boolean;
+  options?: string[];
+  promptStatement?: string;
+  audioStopAt?: number;
+  flashListening?: boolean;
+  yearRange?: { min: number; max: number };
+  wrongPenaltyFactor?: number;
+  rewardMultiplier?: number;
   recentGuessers: RecentGuesser[];
 }
 
@@ -138,11 +187,36 @@ export interface RoundPlayerResult {
   totalScore: number;
   rank: number;
   rankDelta: number; // positive = climbed ranks, negative = dropped
+  taxNote?: string;
+}
+
+export interface RoundOptionVote {
+  option: string;
+  isCorrect: boolean;
+  isPass?: boolean;
+  voters: Array<{
+    playerId: string;
+    playerName: string;
+    avatar: string;
+    timeMs: number | null;
+    pointsEarned: number;
+  }>;
+}
+
+export interface RoundYearGuess {
+  playerId: string;
+  playerName: string;
+  avatar: string;
+  guessedYear: number;
+  diff: number;
+  pointsEarned: number;
 }
 
 export interface RoundRevealState {
   roundNumber: number;
   totalRounds: number;
+  roundType: RoundType;
+  promptStatement?: string;
   songTitle: string;
   artistDisplay: string;
   releaseYear: number | null;
@@ -151,6 +225,9 @@ export interface RoundRevealState {
   audioProvider: 'deezer' | 'itunes';
   externalUrl: string;
   roundResults: RoundPlayerResult[];
+  optionVotes?: RoundOptionVote[];
+  yearGuesses?: RoundYearGuess[];
+  taxEvents?: TaxRevealEvent[];
   revealDurationMs: number;
   nextRoundAt: number;
   isFinalRound: boolean;
@@ -180,10 +257,12 @@ export interface GuessEvaluation {
 }
 
 export interface PrivateRoundState {
-  revealedArtist?: string;
   revealedHint?: string;
   options?: string[];
   selectedOption?: string;
+  submittedYear?: number;
+  taxTargetName?: string;
+  spamBursts?: SpamBurst[];
   usedPowerUpThisRound: boolean;
 }
 
@@ -198,7 +277,6 @@ export interface PublicRoomSnapshot {
   podium: PodiumState | null;
   privateState: PrivateRoundState;
   serverNow: number;
-  availableSongsForSettings: number;
 }
 
 // Client -> Server payload schemas
@@ -232,6 +310,10 @@ export const UsePowerUpPayloadSchema = z.object({
 
 export const SubmitOptionPayloadSchema = z.object({
   option: z.string().min(1).max(160),
+});
+
+export const SubmitYearPayloadSchema = z.object({
+  year: z.number().int().min(YEAR_SLIDER_MIN).max(YEAR_SLIDER_MAX),
 });
 
 export const KickPlayerPayloadSchema = z.object({

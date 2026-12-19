@@ -1,7 +1,12 @@
 import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { AdminCatalogAlbumStat, Difficulty, PlaylistSummary } from '@regele/shared';
+import {
+  normalizeRomanian,
+  type AdminCatalogAlbumStat,
+  type Difficulty,
+  type PlaylistSummary,
+} from '@regele/shared';
 import { getArtistWeight } from './artistWeights.js';
 
 export function computeDifficultyPoolSize(totalCount: number, difficulty: Difficulty): number {
@@ -343,6 +348,110 @@ export class CatalogRepository implements ICatalogRepository {
       if (seen.has(s.normalizedTitle)) continue;
       seen.add(s.normalizedTitle);
       candidates.push(s.title);
+    }
+
+    // Fallback: if a tiny custom pool had fewer than `count` distinct distractors, top up from active DB hits
+    if (candidates.length < count) {
+      const extraRows = this.appDb.sqlite
+        .prepare(
+          'SELECT title, normalized_title FROM songs WHERE is_active = 1 ORDER BY popularity_rank DESC LIMIT 80'
+        )
+        .all() as Array<{ title: string; normalized_title: string }>;
+      for (let i = extraRows.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [extraRows[i], extraRows[j]] = [extraRows[j], extraRows[i]];
+      }
+      for (const r of extraRows) {
+        if (candidates.length >= count) break;
+        if (seen.has(r.normalized_title)) continue;
+        seen.add(r.normalized_title);
+        candidates.push(r.title);
+      }
+    }
+
+    return candidates;
+  }
+
+  getDistractorArtists(excludeSong: CatalogSong, pool: CatalogSong[], count = 3): string[] {
+    const excluded = new Set<string>();
+    const addExcluded = (raw: string) => {
+      const n = normalizeRomanian(raw, false);
+      if (n) excluded.add(n);
+    };
+    addExcluded(excludeSong.artistDisplay);
+    for (const a of excludeSong.artists) addExcluded(a);
+    for (const part of excludeSong.artistDisplay.split(/\s*(?:&|,|\bfeat\.?\b|\bft\.?\b|\bx\b)\s*/i)) {
+      addExcluded(part);
+    }
+
+    const preferFullDisplay = excludeSong.artists.length > 1;
+    const seen = new Set<string>(excluded);
+    const candidates: string[] = [];
+
+    const isAllowed = (name: string): boolean => {
+      const clean = name.trim();
+      if (!clean) return false;
+      const n = normalizeRomanian(clean, false);
+      if (!n || seen.has(n)) return false;
+      // Reject any candidate that contains one of the song's real artists (prevents overlap on duets)
+      for (const part of clean.split(/\s*(?:&|,|\bfeat\.?\b|\bft\.?\b|\bx\b)\s*/i)) {
+        const pn = normalizeRomanian(part, false);
+        if (pn && excluded.has(pn)) return false;
+      }
+      return true;
+    };
+
+    const prioritized = [...pool].sort((a, b) => {
+      const aMatch = a.era && a.era === excludeSong.era ? 2 : 0;
+      const bMatch = b.era && b.era === excludeSong.era ? 2 : 0;
+      if (aMatch !== bMatch) return bMatch - aMatch;
+      return Math.random() - 0.5;
+    });
+
+    const topBand = prioritized.slice(0, Math.min(60, prioritized.length));
+    for (let i = topBand.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [topBand[i], topBand[j]] = [topBand[j], topBand[i]];
+    }
+
+    for (const s of [...topBand, ...prioritized]) {
+      if (candidates.length >= count) break;
+      const label = preferFullDisplay
+        ? s.artistDisplay
+        : s.artists.length === 1
+          ? s.artists[0]
+          : s.artists[0] || s.artistDisplay;
+      if (!isAllowed(label)) continue;
+      seen.add(normalizeRomanian(label, false));
+      candidates.push(label.trim());
+    }
+
+    // Fallback: top up from active popular catalog artists if pool has too few distinct artists
+    if (candidates.length < count) {
+      const extraRows = this.appDb.sqlite
+        .prepare(
+          'SELECT artist_display, artists_json FROM songs WHERE is_active = 1 ORDER BY popularity_rank DESC LIMIT 150'
+        )
+        .all() as Array<{ artist_display: string; artists_json: string }>;
+      for (let i = extraRows.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [extraRows[i], extraRows[j]] = [extraRows[j], extraRows[i]];
+      }
+      for (const r of extraRows) {
+        if (candidates.length >= count) break;
+        let parsed: string[] = [];
+        try {
+          parsed = JSON.parse(r.artists_json || '[]') as string[];
+        } catch {}
+        const label = preferFullDisplay
+          ? r.artist_display
+          : parsed.length === 1
+            ? parsed[0]
+            : parsed[0] || r.artist_display;
+        if (!isAllowed(label)) continue;
+        seen.add(normalizeRomanian(label, false));
+        candidates.push(label.trim());
+      }
     }
 
     return candidates;

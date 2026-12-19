@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { QRCodeSVG } from 'qrcode.react';
 import {
@@ -7,10 +7,13 @@ import {
   Crown,
   Flame,
   Headphones,
+  Keyboard,
+  ListChecks,
   LogOut,
   Play,
   QrCode,
   Scale,
+  Shuffle,
   Volume2,
   X,
   Zap,
@@ -18,6 +21,7 @@ import {
 import {
   computeStartingTokens,
   type Difficulty,
+  type GameMode,
   type PlaylistSummary,
   type PublicRoomSnapshot,
   type RoomSettings,
@@ -46,6 +50,51 @@ const CATEGORIES: Array<{ id: string; label: string }> = [
   { id: 'mood', label: 'Tematice' },
   { id: 'era', label: 'Epoci' },
   { id: 'artist', label: 'Artiști' },
+];
+
+const GAME_MODES: Array<{
+  id: GameMode;
+  label: string;
+  Icon: typeof Crown;
+  description: ReactNode;
+}> = [
+  {
+    id: 'simple',
+    label: 'Simplu',
+    Icon: ListChecks,
+    description: (
+      <>
+        Alege numele piesei din{' '}
+        <span className="font-bold text-[#FCE38A]">4 variante</span>,{' '}
+        <span className="font-bold text-[#FCE38A]">fără power-up-uri</span>.
+      </>
+    ),
+  },
+  {
+    id: 'classic',
+    label: 'Clasic',
+    Icon: Keyboard,
+    description: (
+      <>
+        Ghicește <span className="font-bold text-[#FCE38A]">numele piesei</span> și folosește
+        strategic <span className="font-bold text-[#FCE38A]">power-up-uri</span>.
+      </>
+    ),
+  },
+  {
+    id: 'chaotic',
+    label: 'Haotic',
+    Icon: Shuffle,
+    description: (
+      <>
+        Fiecare rundă e o <span className="font-bold text-[#FCE38A]">surpriză</span> — ghicește{' '}
+        <span className="font-bold text-[#FCE38A]">piesa</span>,{' '}
+        <span className="font-bold text-[#FCE38A]">artistul</span>,{' '}
+        <span className="font-bold text-[#FCE38A]">anul</span> și descoperă{' '}
+        <span className="font-bold text-[#FCE38A]">provocări speciale</span>.
+      </>
+    ),
+  },
 ];
 
 export function LobbyScreen({
@@ -246,6 +295,43 @@ export function LobbyScreen({
 
       {/* Streamlined Settings Card (Only Essentials) */}
       <div className="card-royal mb-4 rounded-3xl p-4 space-y-4">
+        {/* Row 0: Game Mode Selector (Simplu / Clasic / Haotic) + Integrated Caption */}
+        <div>
+          <span className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-[#E6D5A9]/75">
+            Mod Joc
+          </span>
+          <div className="rounded-xl border border-white/8 bg-black/40 p-1">
+            <div className="grid grid-cols-3 gap-1">
+              {GAME_MODES.map(({ id, label, Icon }) => {
+                const active = (settings.gameMode ?? 'classic') === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    disabled={!isHost}
+                    onClick={() => onUpdateSettings({ gameMode: id })}
+                    className={`flex items-center justify-center gap-1.5 rounded-lg py-2.5 text-sm font-bold transition-all ${
+                      active
+                        ? 'border border-[#F5C542]/50 bg-[#F5C542]/22 text-[#FCE38A]'
+                        : 'text-[#C8B998]/70 hover:text-[#FBF7EE]'
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5 shrink-0" />
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="mt-1 flex min-h-[2.75rem] items-center justify-center border-t border-white/[0.06] px-2 py-1.5 text-center text-[11.5px] sm:text-xs font-medium leading-snug text-balance text-[#D8C9A4]/75">
+              <span>
+                {(
+                  GAME_MODES.find((m) => m.id === (settings.gameMode ?? 'classic')) ?? GAME_MODES[1]
+                ).description}
+              </span>
+            </p>
+          </div>
+        </div>
+
         {/* Row 1: Rounds + Audio Mode */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
@@ -253,10 +339,12 @@ export function LobbyScreen({
               <span className="text-[11px] font-bold uppercase tracking-wider text-[#E6D5A9]/75">
                 Runde
               </span>
-              <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#F5C542]/85">
-                <Zap className="h-3 w-3 text-[#F5C542]" />
-                {tokenCount} power-up{tokenCount === 1 ? '' : '-uri'}
-              </span>
+              {(settings.gameMode ?? 'classic') !== 'simple' && (
+                <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#F5C542]/85">
+                  <Zap className="h-3 w-3 text-[#F5C542]" />
+                  {tokenCount} power-up{tokenCount === 1 ? '' : '-uri'}
+                </span>
+              )}
             </div>
             <div className="grid grid-cols-4 gap-1 rounded-xl bg-black/40 p-1 border border-white/8">
               {([5, 10, 20, 30] as RoundsCount[]).map((r) => (
@@ -499,7 +587,7 @@ export function LobbyScreen({
           {isHost ? (
             <button
               type="button"
-              disabled={starting || settings.playlistSlugs.length === 0 || room.availableSongsForSettings < 3}
+              disabled={starting || settings.playlistSlugs.length === 0}
               onClick={() => {
                 unlockMobileAudio();
                 sfx.unlock();

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   buildPartialTitleHint,
   computeTitleSimilarity,
+  evaluateArtistGuess,
   evaluateSongGuess,
   normalizeRomanian,
 } from './fuzzy.js';
@@ -110,5 +111,26 @@ describe('Romanian Fuzzy Song Matching Engine', () => {
   it('normalizes parenthetical video noise cleanly', () => {
     assert.equal(normalizeRomanian('Saint Tropez (Official Video) [HD]'), 'saint tropez');
     assert.ok(computeTitleSimilarity('toate diamantele', 'Toate Diamantele (Official Video)') > 0.99);
+  });
+
+  it('matches Romanian artist guesses including multi-artist tracks and nicknames', () => {
+    const duet = {
+      title: 'Fără tine',
+      aliases: [],
+      artists: ['Theo Rose', 'Bogdan DLP'],
+      artistDisplay: 'Theo Rose & Bogdan DLP',
+    };
+    assert.equal(evaluateArtistGuess('Theo Rose', duet).status, 'correct');
+    assert.equal(evaluateArtistGuess('Bogdan DLP', duet).status, 'correct');
+    assert.equal(evaluateArtistGuess('bdlp', duet).status, 'correct');
+    assert.equal(evaluateArtistGuess('Fara tine', duet).status, 'artist');
+
+    const salam = {
+      title: 'Saint Tropez',
+      artists: ['Florin Salam'],
+    };
+    assert.equal(evaluateArtistGuess('salam', salam).status, 'correct');
+    assert.equal(evaluateArtistGuess('florin salam', salam).status, 'correct');
+    assert.equal(evaluateArtistGuess('Nicolae Guta', salam).status, 'wrong');
   });
 });

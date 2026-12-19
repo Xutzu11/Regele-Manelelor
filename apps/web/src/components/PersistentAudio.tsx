@@ -30,6 +30,7 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
   const loadedUrlRef = useRef<string | null>(null);
   const startedRoundRef = useRef<number>(0);
   const fadeTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const flashStopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const phaseRef = useRef<string>('lobby');
   const clockOffsetRef = useRef<number>(0);
   const needsGestureResumeRef = useRef<boolean>(false);
@@ -40,6 +41,9 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
   const phase = room?.phase ?? 'lobby';
   const roundNumber = room?.round?.roundNumber ?? 0;
   const audioOffsetSec = room?.round?.audioOffsetSec ?? 0;
+  const audioStopAt = room?.round?.audioStopAt ?? null;
+  const flashSilent =
+    room?.round?.roundType === 'flash_options' && room?.round?.flashListening === false;
 
   phaseRef.current = phase;
   if (room?.serverNow) {
@@ -92,6 +96,10 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
     if (fadeTimerRef.current) {
       clearInterval(fadeTimerRef.current);
       fadeTimerRef.current = null;
+    }
+    if (flashStopTimerRef.current) {
+      clearTimeout(flashStopTimerRef.current);
+      flashStopTimerRef.current = null;
     }
   };
 
@@ -169,6 +177,29 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
 
     if (phase === 'playing') {
       stopFade();
+
+      // Rundă Fulger: during the 10s answer window after the 5s snippet, keep audio dead silent!
+      if (flashSilent) {
+        if (!audio.paused) audio.pause();
+        safeSetVolume(audio, 1);
+        needsGestureResumeRef.current = false;
+        return;
+      }
+
+      // Schedule exact 5s cutoff locally on Rundă Fulger so audio stops cleanly with zero network jitter
+      if (audioStopAt) {
+        const syncedNow = Date.now() + clockOffsetRef.current;
+        const msLeft = audioStopAt - syncedNow;
+        if (msLeft <= 0) {
+          if (!audio.paused) audio.pause();
+          return;
+        }
+        flashStopTimerRef.current = setTimeout(() => {
+          flashStopTimerRef.current = null;
+          if (!audio.paused) audio.pause();
+        }, msLeft);
+      }
+
       safeSetVolume(audio, 1);
       if (startedRoundRef.current !== roundNumber) {
         startedRoundRef.current = roundNumber;
@@ -248,10 +279,10 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
         }, 50);
       }
     }
-  }, [shouldPlay, audioUrl, phase, roundNumber, audioOffsetSec, room?.round?.startedAt]);
+  }, [shouldPlay, audioUrl, phase, roundNumber, audioOffsetSec, room?.round?.startedAt, audioStopAt, flashSilent]);
 
   const resumeSyncedPlayback = useCallback(() => {
-    if (!shouldPlay || phase !== 'playing' || !audioUrl || muted) return;
+    if (!shouldPlay || phase !== 'playing' || !audioUrl || muted || flashSilent) return;
     const audio = getSharedAudio();
     if (!audio.paused || audio.ended) {
       needsGestureResumeRef.current = false;

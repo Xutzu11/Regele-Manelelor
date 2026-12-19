@@ -356,6 +356,199 @@ export function evaluateSongGuess(
   };
 }
 
+const GENERIC_ARTIST_TOKENS = new Set([
+  'florin',
+  'nicolae',
+  'adrian',
+  'adi',
+  'bogdan',
+  'liviu',
+  'alex',
+  'alexandru',
+  'carmen',
+  'cristi',
+  'cristian',
+  'costel',
+  'sorin',
+  'sorinel',
+  'ionut',
+  'daniel',
+  'dani',
+  'andrei',
+  'laura',
+  'diana',
+  'stefan',
+  'robert',
+  'marian',
+  'denis',
+  'george',
+  'georgiana',
+  'petrica',
+  'mihai',
+  'mihaita',
+  'valentin',
+  'vali',
+  'claudia',
+  'roxana',
+  'patricia',
+  'radu',
+  'nicu',
+  'formatia',
+  'orchestra',
+  'grupul',
+  'de',
+  'la',
+  'din',
+  'cu',
+  'si',
+  'feat',
+  'ft',
+  'mr',
+  'dj',
+  'mc',
+  'aur',
+]);
+
+const ARTIST_SHORT_ALIASES: Record<string, string[]> = {
+  'florin salam': ['salam'],
+  'nicolae guta': ['guta'],
+  'adrian minune': ['adrian', 'minune', 'adi minune', 'adrian copilul minune'],
+  'tzanca uraganu': ['tzanca', 'tanca', 'uraganu', 'uraganul', 'tzanca uraganul', 'tanca uraganu'],
+  'tzanca uraganul': ['tzanca', 'tanca', 'uraganu', 'uraganul', 'tzanca uraganu'],
+  'bogdan dlp': ['bdlp', 'bogdan', 'bogdan de la ploiesti', 'dlp'],
+  'bogdan de la ploiesti': ['bdlp', 'bogdan', 'bogdan dlp', 'dlp'],
+  'dani mocanu': ['mocanu'],
+  'vali vijelie': ['vijelie'],
+  'costel biju': ['biju'],
+  'luis gabriel': ['luis'],
+  'georgiana lobont': ['lobont', 'georgiana'],
+  'leo de la rosiori': ['leo', 'rosiori', 'leo rosiori'],
+  'adi de la valcea': ['valcea', 'adi valcea'],
+  'liviu guta': ['liviu guta'],
+  'sorin copilul de aur': ['copilul de aur', 'sorin copilul'],
+  'ionut cercel': ['ionut cercel'],
+  'nicu paleru': ['paleru'],
+  'carmen de la salciua': ['salciua', 'carmen salciua'],
+  'nikolas sax': ['nikolas', 'nicolas', 'nicolas sax'],
+  'iuly neamtu': ['iuly', 'iuli', 'neamtu', 'iuli neamtu'],
+  'culita sterp': ['culita', 'sterp'],
+  'jean de la craiova': ['jean', 'jan', 'jean craiova'],
+  'mr juve': ['juve'],
+  'babasha': ['babasa'],
+  'costi ionita': ['costi'],
+  'costi': ['costi ionita'],
+  'laura vass': ['vass'],
+  'babi minune': ['babi'],
+  'florin peste': ['peste'],
+  'stana izbasa': ['stana', 'izbasa'],
+  'liviu pustiu': ['pustiu'],
+  'cristian rizescu': ['rizescu'],
+  'cocos de la calarasi': ['cocos', 'calarasi'],
+  'blondu de la timisoara': ['blondu', 'timisoara'],
+  'printesa de aur': ['printesa'],
+  'cristi dules': ['dules'],
+  'mihaita piticu': ['piticu', 'mihaita'],
+  'puiu codreanu': ['codreanu', 'puiu'],
+  'armin nicoara': ['armin', 'nicoara'],
+  'alex de la orastie': ['orastie'],
+  'edy talent': ['edi talent', 'edy'],
+};
+
+export interface ArtistMatchTarget {
+  title: string;
+  aliases?: string[];
+  artists: string[];
+  artistDisplay?: string;
+}
+
+/**
+ * Evaluates a player's typed artist guess. Accepts ANY artist on multi-artist tracks,
+ * Romanian diacritic/phonetic variants, and well-known stage-name shortcuts (e.g. "salam", "tzanca", "bdlp").
+ */
+export function evaluateArtistGuess(
+  rawGuess: string,
+  target: ArtistMatchTarget,
+  strictness: MatchStrictness = 'normal'
+): GuessEvaluation {
+  const { pass, close } = STRICTNESS_THRESHOLDS[strictness];
+  const gNorm = normalizeRomanian(rawGuess, false);
+  if (!gNorm) {
+    return { status: 'wrong', score: 0, message: 'Nu e acest artist, mai încearcă!' };
+  }
+
+  const rawArtists = new Set<string>();
+  for (const a of target.artists) {
+    if (a.trim()) rawArtists.add(a.trim());
+  }
+  if (rawArtists.size === 0 && target.artistDisplay) {
+    for (const part of target.artistDisplay.split(/\s*(?:&|,|\bfeat\.?\b|\bft\.?\b|\bx\b)\s*/i)) {
+      if (part.trim()) rawArtists.add(part.trim());
+    }
+  }
+
+  let bestScore = 0;
+
+  for (const artist of rawArtists) {
+    const fullSim = computeTitleSimilarity(rawGuess, artist);
+    if (fullSim > bestScore) bestScore = fullSim;
+
+    const aNorm = normalizeRomanian(artist, false);
+    const aliases = ARTIST_SHORT_ALIASES[aNorm];
+    if (aliases) {
+      for (const alias of aliases) {
+        const s = computeTitleSimilarity(rawGuess, alias);
+        if (s > bestScore) bestScore = s;
+      }
+    }
+
+    // Also allow distinctive non-generic single token (>=5 chars) from artist name (e.g. surname/stage name)
+    const tokens = aNorm.split(' ').filter((t) => t.length >= 5 && !GENERIC_ARTIST_TOKENS.has(t));
+    for (const tok of tokens) {
+      const s = computeTitleSimilarity(rawGuess, tok);
+      // Slight discount so only strong matches to a distinctive surname pass
+      const adjusted = s >= 0.84 ? s : s * 0.85;
+      if (adjusted > bestScore) bestScore = adjusted;
+    }
+  }
+
+  if (bestScore >= pass) {
+    return {
+      status: 'correct',
+      score: bestScore,
+      message: 'Corect! Ai nimerit artistul!',
+    };
+  }
+
+  // Check if player typed the song title instead of the artist
+  const titleCandidates = [target.title, ...(target.aliases ?? [])].filter(Boolean);
+  let bestTitleScore = 0;
+  for (const tc of titleCandidates) {
+    const s = computeTitleSimilarity(rawGuess, tc);
+    if (s > bestTitleScore) bestTitleScore = s;
+  }
+  if (bestTitleScore >= 0.78 && bestTitleScore > bestScore + 0.12) {
+    return {
+      status: 'artist',
+      score: bestScore,
+      message: 'Ăla e titlul — scrie numele artistului!',
+    };
+  }
+
+  if (bestScore >= close) {
+    return {
+      status: 'close',
+      score: bestScore,
+      message: 'Ești aproape! Verifică numele artistului!',
+    };
+  }
+
+  return {
+    status: 'wrong',
+    score: bestScore,
+    message: 'Nu e acest artist, mai încearcă!',
+  };
+}
+
 /**
  * Generates a Hangman-style partial title hint uncovering ~45% of letters,
  * always revealing the first letter of each word for fair playability.

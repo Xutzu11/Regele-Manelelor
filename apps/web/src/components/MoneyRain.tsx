@@ -2,6 +2,9 @@ import { useMemo } from 'react';
 
 interface MoneyRainProps {
   active: boolean;
+  /** Short intense single-pass burst (used for "Fără Număr!" sabotage) */
+  burst?: boolean;
+  zIndexClass?: string;
 }
 
 interface BillParticle {
@@ -14,29 +17,32 @@ interface BillParticle {
   tiltDeg: number;
 }
 
-export function MoneyRain({ active }: MoneyRainProps) {
+export function MoneyRain({ active, burst = false, zIndexClass = 'z-30' }: MoneyRainProps) {
   const particles = useMemo<BillParticle[]>(() => {
     const items: BillParticle[] = [];
-    for (let i = 0; i < 26; i++) {
+    const total = burst ? 34 : 26;
+    for (let i = 0; i < total; i++) {
       const kind: BillParticle['kind'] = i % 5 === 0 ? 'coin' : i % 2 === 0 ? '500' : '100';
       items.push({
         id: i,
-        leftPct: (i * 3.85 + ((i * 17) % 11)) % 96,
-        delaySec: ((i * 0.43) % 4.8),
-        durationSec: 3.4 + ((i * 7) % 24) / 10,
+        leftPct: (i * (96 / total) + ((i * 17) % 9)) % 95,
+        delaySec: burst ? ((i * 0.085) % 1.05) : ((i * 0.43) % 4.8),
+        durationSec: burst
+          ? 2.0 + ((i * 7) % 10) / 10
+          : 3.4 + ((i * 7) % 24) / 10,
         kind,
-        scale: 0.78 + ((i * 13) % 5) * 0.1,
+        scale: (burst ? 0.88 : 0.78) + ((i * 13) % 5) * 0.1,
         tiltDeg: -26 + ((i * 19) % 52),
       });
     }
     return items;
-  }, []);
+  }, [burst]);
 
   if (!active) return null;
 
   return (
     <div
-      className="pointer-events-none fixed inset-0 z-30 overflow-hidden select-none"
+      className={`pointer-events-none fixed inset-0 ${zIndexClass} overflow-hidden select-none`}
       aria-hidden="true"
     >
       {particles.map((p) => (
@@ -47,6 +53,8 @@ export function MoneyRain({ active }: MoneyRainProps) {
             left: `${p.leftPct}%`,
             animationDelay: `${p.delaySec}s`,
             animationDuration: `${p.durationSec}s`,
+            animationIterationCount: burst ? 1 : 'infinite',
+            animationFillMode: burst ? 'forwards' : undefined,
           }}
         >
           <div
