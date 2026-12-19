@@ -339,6 +339,9 @@ export class DailyChallengeService {
       };
     }
 
+    // Pre-warm today's Deezer preview link silently in server RAM so /api/daily/start is instant (~25ms)
+    void this.getResolvedDailyTrack(dateKey).catch(() => {});
+
     const board = await this.store.getBoardSnapshot(dateKey);
     return {
       dateKey,

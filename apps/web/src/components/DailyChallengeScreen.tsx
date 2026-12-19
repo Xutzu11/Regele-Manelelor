@@ -171,6 +171,7 @@ export function DailyChallengeScreen({
     stopFade();
     audio.pause();
     safeSetVolume(audio, 1);
+    audio.preload = 'auto';
     audio.src = session.audioUrl;
     audio.load();
 

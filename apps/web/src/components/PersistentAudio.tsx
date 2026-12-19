@@ -172,16 +172,19 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
       safeSetVolume(audio, 1);
       if (startedRoundRef.current !== roundNumber) {
         startedRoundRef.current = roundNumber;
-
-        let targetSec = audioOffsetSec;
-        if (room?.round?.startedAt && room?.serverNow) {
-          const elapsedSec = Math.max(0, (room.serverNow - room.round.startedAt) / 1000);
-          if (elapsedSec > 1.2) {
-            targetSec = Math.min(27, audioOffsetSec + elapsedSec);
-          }
-        }
+        let cancelled = false;
+        let onReady: (() => void) | null = null;
 
         const seekAndPlay = () => {
+          if (cancelled || phaseRef.current !== 'playing') return;
+          let targetSec = audioOffsetSec;
+          if (room?.round?.startedAt) {
+            const syncedNow = Date.now() + clockOffsetRef.current;
+            const elapsedSec = Math.max(0, (syncedNow - room.round.startedAt) / 1000);
+            if (elapsedSec > 1.2) {
+              targetSec = Math.min(27, audioOffsetSec + elapsedSec);
+            }
+          }
           try {
             if (targetSec > 0 && Number.isFinite(audio.duration) && audio.duration > 1) {
               audio.currentTime = Math.min(targetSec, Math.max(0, audio.duration - 1));
@@ -203,14 +206,24 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
         if (audio.readyState >= 2) {
           seekAndPlay();
         } else {
-          const onReady = () => {
-            audio.removeEventListener('loadedmetadata', onReady);
-            audio.removeEventListener('canplay', onReady);
+          onReady = () => {
+            if (onReady) {
+              audio.removeEventListener('loadedmetadata', onReady);
+              audio.removeEventListener('canplay', onReady);
+            }
             seekAndPlay();
           };
           audio.addEventListener('loadedmetadata', onReady);
           audio.addEventListener('canplay', onReady);
         }
+
+        return () => {
+          cancelled = true;
+          if (onReady) {
+            audio.removeEventListener('loadedmetadata', onReady);
+            audio.removeEventListener('canplay', onReady);
+          }
+        };
       }
       return;
     }
@@ -235,7 +248,7 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
         }, 50);
       }
     }
-  }, [shouldPlay, audioUrl, phase, roundNumber, audioOffsetSec, room?.round?.startedAt, room?.serverNow]);
+  }, [shouldPlay, audioUrl, phase, roundNumber, audioOffsetSec, room?.round?.startedAt]);
 
   const resumeSyncedPlayback = useCallback(() => {
     if (!shouldPlay || phase !== 'playing' || !audioUrl || muted) return;
