@@ -22,7 +22,8 @@
     "catalog:ai-filter": "npm run ai:filter -w @regele/catalog",
     "catalog:stats": "npm run stats -w @regele/catalog",
     "catalog:export": "npm run export -w @regele/catalog",
-    "catalog:import": "npm run import -w @regele/catalog"
+    "catalog:import": "npm run import -w @regele/catalog",
+    "update:songs": "npm run update:songs -w @regele/catalog"
   },
   "overrides": {
     "motion-dom": "12.22.0"

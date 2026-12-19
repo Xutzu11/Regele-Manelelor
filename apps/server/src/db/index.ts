@@ -2,6 +2,7 @@ import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Difficulty, PlaylistSummary } from '@regele/shared';
+import { getArtistWeight } from './artistWeights.js';
 import type { CatalogSong, ICatalogRepository, MatchHistoryInput } from './repository.js';
 
 export type { CatalogSong, ICatalogRepository, MatchHistoryInput };
@@ -202,7 +203,7 @@ export class CatalogRepository implements ICatalogRepository {
 
     for (const row of rows) {
       if (row.slug === 'toate-piesele') continue;
-      const minRequired = row.category === 'artist' ? 65 : 5;
+      const minRequired = row.category === 'artist' ? 55 : 5;
       if (row.songCount < minRequired) continue;
       result.push({
         id: row.id,
@@ -249,25 +250,54 @@ export class CatalogRepository implements ICatalogRepository {
       }
     }
 
-    let sliced = rows;
-    if (difficulty === 'hits' && rows.length > 30) {
-      // Top 5% most famous hits (min 30 for a full 30-round match, max 150 mega-hits)
-      const keepCount = Math.min(150, Math.max(30, Math.ceil(rows.length * 0.05)));
-      sliced = rows.slice(0, keepCount);
-    } else if (difficulty === 'medium' && rows.length > 60) {
-      // Top 25% known tracks (min 60, max 600)
-      const keepCount = Math.min(600, Math.max(60, Math.ceil(rows.length * 0.25)));
-      sliced = rows.slice(0, keepCount);
+    const isSingleArtistSelection =
+      playlistSlugs.length === 1 && playlistSlugs[0].startsWith('artist-');
+
+    let mapped = rows.map(mapSongRow);
+
+    // Apply 4-tier artist weighting on multi-artist / thematic / era / "Toate Piesele" pools
+    // so household legends & top stars rank ahead of niche artists while single-artist pools stay pure.
+    if (!isSingleArtistSelection && mapped.length > 1) {
+      const scored = mapped.map((song) => ({
+        song,
+        effectiveScore:
+          song.popularityRank * getArtistWeight(song.artists, song.artistDisplay, song.title),
+      }));
+      scored.sort((a, b) => b.effectiveScore - a.effectiveScore || b.song.popularityRank - a.song.popularityRank);
+      mapped = scored.map((entry) => entry.song);
     }
 
-    return sliced.map(mapSongRow);
+    let sliced = mapped;
+    if (difficulty === 'hits' && mapped.length > 30) {
+      // Top 20% most popular tracks (min 30 for a full match, max 1,000 for rich variety on 9k catalog)
+      const keepCount = Math.min(1000, Math.max(30, Math.ceil(mapped.length * 0.2)));
+      sliced = mapped.slice(0, keepCount);
+    } else if (difficulty === 'medium' && mapped.length > 45) {
+      // Top 40% known tracks (min 45 so 60-song artists stay distinct from "Toate", max 2,500)
+      const keepCount = Math.min(2500, Math.max(45, Math.ceil(mapped.length * 0.4)));
+      sliced = mapped.slice(0, keepCount);
+    }
+
+    return sliced;
   }
 
   getTopSongs(limit: number): CatalogSong[] {
     const rows = this.appDb.sqlite
-      .prepare('SELECT * FROM songs WHERE is_active = 1 ORDER BY popularity_rank DESC, id ASC LIMIT ?')
-      .all(limit) as SongDbRow[];
-    return rows.map(mapSongRow);
+      .prepare('SELECT * FROM songs WHERE is_active = 1 ORDER BY popularity_rank DESC, id ASC')
+      .all() as SongDbRow[];
+    const mapped = rows.map(mapSongRow);
+    const scored = mapped.map((song) => ({
+      song,
+      effectiveScore:
+        song.popularityRank * getArtistWeight(song.artists, song.artistDisplay, song.title),
+    }));
+    scored.sort(
+      (a, b) =>
+        b.effectiveScore - a.effectiveScore ||
+        b.song.popularityRank - a.song.popularityRank ||
+        a.song.id - b.song.id
+    );
+    return scored.slice(0, limit).map((e) => e.song);
   }
 
   getDistractorTitles(excludeSong: CatalogSong, pool: CatalogSong[], count = 3): string[] {

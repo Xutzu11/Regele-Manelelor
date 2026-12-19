@@ -5,6 +5,8 @@
   "scripts": {
     "ingest": "tsx src/ingest.ts",
     "deep-ingest": "tsx src/deep-ingest.ts",
+    "update:ingest": "tsx src/update-songs.ts",
+    "update:songs": "tsx src/seed-albums.ts && tsx src/update-songs.ts && tsx src/run1-enrich-songs.ts && tsx src/run3-filter-non-manele.ts && tsx src/run2-classify-playlists.ts && tsx src/stats.ts",
     "seed:albums": "tsx src/seed-albums.ts",
     "ai:enrich": "tsx src/run1-enrich-songs.ts",
     "ai:classify": "tsx src/run2-classify-playlists.ts",

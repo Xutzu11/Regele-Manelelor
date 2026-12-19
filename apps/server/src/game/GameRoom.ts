@@ -81,6 +81,27 @@ function shuffleArray<T>(arr: T[]): T[] {
   return copy;
 }
 
+/**
+ * Efraimidis–Spirakis weighted random permutation for a pre-ranked song pool.
+ * Top-ranked tracks (~first third) get up to ~2.2x higher draw weight than the tail,
+ * making large Hituri (1,000) / Mediu (2,500) pools feel packed with recognizable hits
+ * while preserving full variety across matches.
+ */
+function weightedShuffleByRank<T>(rankedPool: T[]): T[] {
+  const n = rankedPool.length;
+  if (n <= 1) return [...rankedPool];
+  const denom = Math.max(1, n - 1);
+  return rankedPool
+    .map((item, idx) => {
+      const ratio = 1 - idx / denom; // 1.0 at rank #1 -> 0.0 at tail
+      const weight = 1 + 1.2 * Math.pow(ratio, 1.3);
+      const u = Math.max(1e-9, Math.random());
+      return { item, key: Math.pow(u, 1 / weight) };
+    })
+    .sort((a, b) => b.key - a.key)
+    .map((entry) => entry.item);
+}
+
 export class GameRoom {
   public readonly code: string;
   public readonly createdAt: number = Date.now();
@@ -403,7 +424,7 @@ export class GameRoom {
     const gen = ++this.gameGeneration;
     try {
       this.songPool = pool;
-      this.candidateQueue = shuffleArray(pool);
+      this.candidateQueue = weightedShuffleByRank(pool);
       this.currentRoundNumber = 0;
       this.currentReveal = null;
       this.currentPodium = null;

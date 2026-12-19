@@ -1,5 +1,18 @@
 {
-  "auditedAt": "2026-12-18T14:06:34.172Z",
-  "count": 0,
-  "removed": []
+  "auditedAt": "2026-12-19T11:55:59.719Z",
+  "count": 2,
+  "removed": [
+    {
+      "id": 10083,
+      "title": "Man in black",
+      "artist": "Asu & Vtext",
+      "reason": "Possible collision with foreign artist/genre (Asu & Vtext - Man in black), non-manea style title and collaboration."
+    },
+    {
+      "id": 10018,
+      "title": "Kıvır esmerim",
+      "artist": "Asu",
+      "reason": "Artist străin (Asu - cântăreață din Turcia) cu piesă în limba turcă, gen pop/folk turcesc."
+    }
+  ]
 }

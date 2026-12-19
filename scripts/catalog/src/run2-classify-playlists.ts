@@ -83,7 +83,7 @@ const ARTIST_MATCHERS: Array<{ slug: string; patterns: string[] }> = [
   { slug: 'artist-leo-de-la-rosiori', patterns: ['leo de la rosiori'] },
   { slug: 'artist-adi-de-la-valcea', patterns: ['adi de la valcea'] },
   { slug: 'artist-liviu-guta', patterns: ['liviu guta'] },
-  { slug: 'artist-sorin-copilul-de-aur', patterns: ['sorin copilul de aur'] },
+  { slug: 'artist-sorin-copilul-de-aur', patterns: ['sorin copilul de aur', 'copilul de aur'] },
   { slug: 'artist-ionut-cercel', patterns: ['ionut cercel'] },
   { slug: 'artist-nicu-paleru', patterns: ['nicu paleru'] },
   { slug: 'artist-carmen-de-la-salciua', patterns: ['carmen de la salciua'] },
@@ -92,7 +92,17 @@ const ARTIST_MATCHERS: Array<{ slug: string; patterns: string[] }> = [
   { slug: 'artist-culita-sterp', patterns: ['culita sterp'] },
   { slug: 'artist-jean-de-la-craiova', patterns: ['jean de la craiova'] },
   { slug: 'artist-babasha', patterns: ['babasha'] },
+  // Play AJ = Mr. Juve & Susanu -> every Play AJ track links into both artists!
+  { slug: 'artist-mr-juve', patterns: ['mr juve', 'mrjuve', 'juvel', 'play aj', 'play a j'] },
+  { slug: 'artist-susanu', patterns: ['susanu', 'play aj', 'play a j'] },
+  { slug: 'artist-asu', patterns: ['asu'] },
 ];
+
+function matchesArtistPattern(normCombined: string, normArtists: string[], pat: string): boolean {
+  if (normArtists.includes(pat)) return true;
+  const escaped = pat.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?:^|\\s)${escaped}(?:\\s|$)`).test(normCombined);
+}
 
 async function classifyBatchWithRetry(
   batch: SongClassifyRow[],
@@ -258,9 +268,10 @@ async function main() {
       } catch {
         artists = [s.artist_display];
       }
+      const normArtists = artists.map((a) => normalizeRomanian(a));
       const normCombined = normalizeRomanian([s.artist_display, ...artists].join(' '));
       for (const m of ARTIST_MATCHERS) {
-        if (m.patterns.some((pat) => normCombined.includes(pat))) {
+        if (m.patterns.some((pat) => matchesArtistPattern(normCombined, normArtists, pat))) {
           const artPid = plIdBySlug.get(m.slug);
           if (artPid) detLinks += insertLink.run(artPid, s.id).changes;
         }

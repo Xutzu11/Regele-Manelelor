@@ -4,6 +4,7 @@ import type { BeforeInstallPromptEvent } from '../main.js';
 export interface PwaInstallState {
   isStandalone: boolean;
   isIos: boolean;
+  isAndroid: boolean;
   isMobile: boolean;
   canPromptNative: boolean;
   shouldShowInstallButton: boolean;
@@ -21,14 +22,14 @@ function detectStandalone(): boolean {
 }
 
 function detectPlatform() {
-  if (typeof navigator === 'undefined') return { isIos: false, isMobile: false };
+  if (typeof navigator === 'undefined') return { isIos: false, isAndroid: false, isMobile: false };
   const ua = navigator.userAgent || '';
   const isIos =
     /iPad|iPhone|iPod/i.test(ua) ||
     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const isAndroid = /Android/i.test(ua);
   const isMobile = isIos || isAndroid || /Mobile|Tablet/i.test(ua);
-  return { isIos, isMobile };
+  return { isIos, isAndroid, isMobile };
 }
 
 export function usePwaInstall(): PwaInstallState {
@@ -36,7 +37,7 @@ export function usePwaInstall(): PwaInstallState {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(() =>
     typeof window !== 'undefined' ? window.__deferredPwaPrompt ?? null : null
   );
-  const [{ isIos, isMobile }] = useState(detectPlatform);
+  const [{ isIos, isAndroid, isMobile }] = useState(detectPlatform);
 
   useEffect(() => {
     const onPromptReady = () => {
@@ -85,6 +86,7 @@ export function usePwaInstall(): PwaInstallState {
   return {
     isStandalone,
     isIos,
+    isAndroid,
     isMobile,
     canPromptNative,
     shouldShowInstallButton,

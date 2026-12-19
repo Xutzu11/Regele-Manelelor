@@ -130,34 +130,22 @@ export class DailyChallengeService {
       return this.shuffledPool;
     }
 
-    // Pull Top 300 most famous hits (popularity_rank 633k -> 151k: 300 straight days of authentic bangers)
-    const top300 = this.catalog.getTopSongs(300);
-    if (top300.length <= 2) {
-      this.shuffledPool = top300;
-      return top300;
+    // Pull Top 400 authentic weighted hits (7-tier artist weighting keeps Maneaua Zilei 100% top manele!)
+    const top400 = this.catalog.getTopSongs(400);
+    if (top400.length <= 1) {
+      this.shuffledPool = top400;
+      return top400;
     }
 
-    // Preserve Day #1 and Day #2 from the original Top 150 shuffle so live Day #2 never changes mid-day
-    const top150 = [...top300.slice(0, 150)].sort((a, b) => a.id - b.id);
-    const rngOrig = mulberry32(0x52454745);
-    for (let i = top150.length - 1; i > 0; i--) {
-      const j = Math.floor(rngOrig() * (i + 1));
-      [top150[i], top150[j]] = [top150[j], top150[i]];
-    }
-    const pinnedFirstTwo = top150.slice(0, 2);
-    const pinnedIds = new Set(pinnedFirstTwo.map((s) => s.id));
-
-    // Uniformly shuffle all remaining 298 songs across Top 300 for Days #3..#300
-    const rest = top300
-      .filter((s) => !pinnedIds.has(s.id))
-      .sort((a, b) => a.id - b.id);
-    const rng300 = mulberry32(0x52454730);
-    for (let i = rest.length - 1; i > 0; i--) {
-      const j = Math.floor(rng300() * (i + 1));
-      [rest[i], rest[j]] = [rest[j], rest[i]];
+    // Stable deterministic Fisher-Yates shuffle sorted by ID first so the daily sequence stays consistent
+    const pool = [...top400].sort((a, b) => a.id - b.id);
+    const rng = mulberry32(0x52454740);
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
     }
 
-    this.shuffledPool = [...pinnedFirstTwo, ...rest];
+    this.shuffledPool = pool;
     return this.shuffledPool;
   }
 
