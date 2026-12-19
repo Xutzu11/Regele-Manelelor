@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Volume2, VolumeX } from 'lucide-react';
 import type { PublicRoomSnapshot } from '@regele/shared';
 import { getSharedAudio } from '../lib/audioUnlock.js';
+import { hangoverAudio } from '../lib/hangoverAudio.js';
 
 interface PersistentAudioProps {
   room: PublicRoomSnapshot | null;
@@ -44,6 +45,12 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
   const audioStopAt = room?.round?.audioStopAt ?? null;
   const flashSilent =
     room?.round?.roundType === 'flash_options' && room?.round?.flashListening === false;
+  const selfPlayer = room?.players.find((p) => p.id === room.selfPlayerId);
+  const selfHangoverUntil = selfPlayer?.hangoverUntil ?? null;
+  const isRemoteAudio = room?.settings.audioMode === 'remote';
+  const selfActiveInRound = Boolean(
+    selfPlayer && !selfPlayer.hasGuessedCurrent && !selfPlayer.lockedOutCurrent
+  );
 
   phaseRef.current = phase;
   if (room?.serverNow) {
@@ -131,6 +138,7 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
     audio.addEventListener('timeupdate', onTimeUpdate);
     return () => {
       stopFade();
+      hangoverAudio.setEnabled(false);
       audio.pause();
       safeSetVolume(audio, 1);
       audio.removeEventListener('play', onPlay);
@@ -139,6 +147,42 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
       audio.removeEventListener('timeupdate', onTimeUpdate);
     };
   }, []);
+
+  // Pre-unlock dormant Web Audio context on the very first user gesture anywhere in the app
+  // (even before Host switches Boxă -> Online!) so Mahmureală filter & echo engage instantly
+  useEffect(() => {
+    const unlock = () => hangoverAudio.unlockContext();
+    window.addEventListener('pointerdown', unlock, { capture: true, passive: true });
+    window.addEventListener('keydown', unlock, { capture: true, passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock, true);
+      window.removeEventListener('keydown', unlock, true);
+    };
+  }, []);
+
+  // Toggle real-time Web Audio distortion during Mahmureală (strictly on Mod Online for the victim!)
+  useEffect(() => {
+    if (!isRemoteAudio || phase !== 'playing' || !selfActiveInRound || !selfHangoverUntil) {
+      hangoverAudio.setEnabled(false);
+      return;
+    }
+    const syncedNow = Date.now() + clockOffsetRef.current;
+    const msLeft = selfHangoverUntil - syncedNow;
+    if (msLeft <= 0) {
+      hangoverAudio.setEnabled(false);
+      return;
+    }
+
+    hangoverAudio.setEnabled(true);
+    const timer = setTimeout(() => {
+      hangoverAudio.setEnabled(false);
+    }, msLeft);
+
+    return () => {
+      clearTimeout(timer);
+      hangoverAudio.setEnabled(false);
+    };
+  }, [isRemoteAudio, phase, selfActiveInRound, selfHangoverUntil]);
 
   useEffect(() => {
     const audio = getSharedAudio();
@@ -222,6 +266,7 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
             }
           } catch {}
           safeSetVolume(audio, 1);
+          hangoverAudio.resumeIfNeeded();
           audio
             .play()
             .then(() => {
@@ -299,6 +344,7 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
       } catch {}
     }
     safeSetVolume(audio, 1);
+    hangoverAudio.resumeIfNeeded();
     audio
       .play()
       .then(() => {
@@ -318,6 +364,9 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
       }
     };
     const onFirstGesture = () => {
+      if (isRemoteAudio) {
+        hangoverAudio.unlockContext();
+      }
       if (needsGestureResumeRef.current) {
         resumeSyncedPlayback();
       }
@@ -330,7 +379,7 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
       window.removeEventListener('pointerdown', onFirstGesture, true);
       window.removeEventListener('keydown', onFirstGesture, true);
     };
-  }, [shouldPlay, phase, audioUrl, resumeSyncedPlayback]);
+  }, [shouldPlay, phase, audioUrl, isRemoteAudio, resumeSyncedPlayback]);
 
   if (!shouldPlay || (phase !== 'playing' && phase !== 'reveal' && phase !== 'countdown')) {
     return null;

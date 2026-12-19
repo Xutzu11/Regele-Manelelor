@@ -9,7 +9,9 @@ export function getSharedAudio(): HTMLAudioElement {
   if (!sharedAudio) {
     sharedAudio = new Audio();
     sharedAudio.preload = 'auto';
-    sharedAudio.crossOrigin = null;
+    // Both Deezer and iTunes previews send Access-Control-Allow-Origin: *,
+    // enabling zero-proxy Web Audio API distortion effects (e.g. Mahmureală)
+    sharedAudio.crossOrigin = 'anonymous';
     (sharedAudio as HTMLAudioElement & { playsInline?: boolean }).playsInline = true;
   }
   return sharedAudio;

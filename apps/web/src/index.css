@@ -285,74 +285,161 @@
   animation: hangoverStrobe 2.4s linear infinite;
 }
 
-/* Mahmureală 3-Stage Liquid Pour Animations */
-@keyframes liquidFlowDown {
-  0% {
-    stroke-dashoffset: 0;
-  }
-  100% {
-    stroke-dashoffset: -120;
-  }
-}
-
-@keyframes liquidDripFall {
-  0% {
-    transform: translate3d(0, -10px, 0) scaleY(0.75);
-    opacity: 0;
-  }
-  14% {
-    opacity: 0.95;
-  }
-  85% {
-    opacity: 0.88;
-  }
-  100% {
-    transform: translate3d(0, 72vh, 0) scaleY(1.35);
-    opacity: 0;
-  }
-}
-
-@keyframes fizzBubble {
-  0% {
-    transform: translate3d(0, 0, 0) scale(0.55);
-    opacity: 0;
-  }
-  20% {
-    opacity: 0.95;
-  }
-  100% {
-    transform: translate3d(12px, -42px, 0) scale(1.25);
-    opacity: 0;
-  }
-}
-
-@keyframes pourJitter {
+/* Mahmureală Organic Drunk Multi-Vision (asynchronous dizzy double/triple/quadruple blur) */
+@keyframes drunkVinylGhost1 {
   0%, 100% {
-    transform: rotate(0deg) translate3d(0, 0, 0);
+    transform: translate3d(12px, -6px, 0) scale(1.02);
+    opacity: 0.28;
   }
-  50% {
-    transform: rotate(2.5deg) translate3d(2px, 3px, 0);
+  28% {
+    transform: translate3d(52px, -20px, 0) scale(1.06);
+    opacity: 0.78;
+  }
+  58% {
+    transform: translate3d(34px, 24px, 0) scale(0.98);
+    opacity: 0.64;
+  }
+  82% {
+    transform: translate3d(-18px, -28px, 0) scale(1.03);
+    opacity: 0.52;
   }
 }
 
-.animate-liquid-flow {
-  stroke-dasharray: 28 12;
-  animation: liquidFlowDown 0.65s linear infinite;
+@keyframes drunkVinylGhost2 {
+  0%, 100% {
+    transform: translate3d(-12px, 8px, 0) scale(0.98);
+    opacity: 0.22;
+  }
+  24% {
+    transform: translate3d(-48px, 22px, 0) scale(1.04);
+    opacity: 0.74;
+  }
+  54% {
+    transform: translate3d(-56px, -18px, 0) scale(1.02);
+    opacity: 0.7;
+  }
+  79% {
+    transform: translate3d(22px, 30px, 0) scale(0.97);
+    opacity: 0.56;
+  }
 }
 
-.animate-liquid-drip {
+@keyframes drunkVinylGhost3 {
+  0%, 100% {
+    transform: translate3d(0px, -8px, 0) scale(1);
+    opacity: 0.08;
+  }
+  32% {
+    transform: translate3d(-28px, -44px, 0) scale(1.04);
+    opacity: 0.68;
+  }
+  62% {
+    transform: translate3d(36px, -34px, 0) scale(0.97);
+    opacity: 0.6;
+  }
+  86% {
+    transform: translate3d(-18px, 40px, 0) scale(1.03);
+    opacity: 0.42;
+  }
+}
+
+.drunk-vinyl-ghost-1 {
   will-change: transform, opacity;
-  animation: liquidDripFall 1.55s ease-in infinite;
+  filter: hue-rotate(-38deg) saturate(1.7) blur(2px);
+  animation: drunkVinylGhost1 2.5s ease-in-out infinite;
 }
 
-.animate-fizz-bubble {
+.drunk-vinyl-ghost-2 {
   will-change: transform, opacity;
-  animation: fizzBubble 1.1s ease-out infinite;
+  filter: hue-rotate(128deg) saturate(1.6) blur(2.6px);
+  animation: drunkVinylGhost2 3.5s ease-in-out infinite;
 }
 
-.animate-pour-jitter {
-  will-change: transform;
-  animation: pourJitter 0.45s ease-in-out infinite;
+.drunk-vinyl-ghost-3 {
+  will-change: transform, opacity;
+  filter: hue-rotate(24deg) saturate(1.75) brightness(1.16) blur(3.2px);
+  animation: drunkVinylGhost3 4.7s ease-in-out infinite;
+}
+
+@keyframes drunkCardGhost1 {
+  0%, 100% {
+    transform: translate3d(6px, -3px, 0) rotate(0.4deg);
+    opacity: 0.22;
+  }
+  30% {
+    transform: translate3d(29px, -12px, 0) rotate(2deg);
+    opacity: 0.64;
+  }
+  62% {
+    transform: translate3d(18px, 13px, 0) rotate(-1.2deg);
+    opacity: 0.52;
+  }
+  84% {
+    transform: translate3d(-11px, -14px, 0) rotate(1deg);
+    opacity: 0.4;
+  }
+}
+
+@keyframes drunkCardGhost2 {
+  0%, 100% {
+    transform: translate3d(-7px, 4px, 0) rotate(-0.4deg);
+    opacity: 0.16;
+  }
+  26% {
+    transform: translate3d(-28px, 13px, 0) rotate(-2deg);
+    opacity: 0.6;
+  }
+  56% {
+    transform: translate3d(-31px, -10px, 0) rotate(1.5deg);
+    opacity: 0.54;
+  }
+  81% {
+    transform: translate3d(14px, 15px, 0) rotate(-1.2deg);
+    opacity: 0.42;
+  }
+}
+
+@keyframes drunkCardGhost3 {
+  0%, 100% {
+    transform: translate3d(0px, -4px, 0) rotate(0deg);
+    opacity: 0.06;
+  }
+  34% {
+    transform: translate3d(-16px, -20px, 0) rotate(1.5deg);
+    opacity: 0.54;
+  }
+  64% {
+    transform: translate3d(19px, -17px, 0) rotate(-1.4deg);
+    opacity: 0.48;
+  }
+  86% {
+    transform: translate3d(-11px, 18px, 0) rotate(0.9deg);
+    opacity: 0.32;
+  }
+}
+
+.drunk-card-ghost-1 {
+  will-change: transform, opacity;
+  filter: hue-rotate(-36deg) saturate(1.65) blur(1.6px);
+  animation: drunkCardGhost1 2.5s ease-in-out infinite;
+}
+
+.drunk-card-ghost-2 {
+  will-change: transform, opacity;
+  filter: hue-rotate(132deg) saturate(1.55) blur(2.1px);
+  animation: drunkCardGhost2 3.5s ease-in-out infinite;
+}
+
+.drunk-card-ghost-3 {
+  will-change: transform, opacity;
+  filter: hue-rotate(22deg) saturate(1.7) brightness(1.18) blur(2.6px);
+  animation: drunkCardGhost3 4.7s ease-in-out infinite;
+}
+
+.drunk-ghost-card {
+  background: linear-gradient(160deg, rgba(58, 28, 92, 0.32) 0%, rgba(22, 10, 40, 0.24) 100%);
+  border: 1px solid rgba(245, 197, 66, 0.52);
+  box-shadow: 0 0 26px -8px rgba(245, 197, 66, 0.35);
 }
 
 /* Luxury 24K Gold Year Slider (touch-friendly thumb & track across Chrome/Safari/iOS/Android) */

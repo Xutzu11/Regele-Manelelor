@@ -86,6 +86,24 @@ export class AudioPreviewResolver {
         error?: unknown;
       };
       if (data.error || !data.preview) return null;
+
+      // Guard against corrupt/empty Deezer stubs (e.g. 1s / 16KB silent MP3s like "Antalya"):
+      // a normal 30s 128kbps preview is ~480KB; reject anything under 100KB (~6s) so iTunes fallback takes over.
+      try {
+        const headCtrl = new AbortController();
+        const headTimeout = setTimeout(() => headCtrl.abort(), 2500);
+        const headResp = await fetch(data.preview, { method: 'HEAD', signal: headCtrl.signal });
+        clearTimeout(headTimeout);
+        if (!headResp.ok) return null;
+        const lenHeader = headResp.headers.get('content-length');
+        const contentLength = lenHeader ? Number(lenHeader) : null;
+        if (contentLength !== null && Number.isFinite(contentLength) && contentLength < 100_000) {
+          return null;
+        }
+      } catch {
+        // If HEAD times out transiently, don't fail the track unnecessarily
+      }
+
       return {
         url: data.preview,
         provider: 'deezer',

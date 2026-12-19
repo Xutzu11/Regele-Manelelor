@@ -153,13 +153,13 @@ export function PodiumScreen({ room, onPlayAgain, onReturnLobby }: PodiumScreenP
   if (!podium) return null;
 
   return (
-    <div className="relative mx-auto flex min-h-[100dvh] max-w-xl flex-col justify-between px-4 pb-6 pt-12 sm:pt-6">
+    <div className="relative min-h-[100dvh] w-full">
       {/* Continuous Money Rain once #1 (Regele) is crowned */}
       <MoneyRain active={showFirst} />
 
-      {/* Mute / Unmute toggle for the looping Victory Instrumental (left of Report button) */}
+      {/* Mute / Unmute toggle anchored top-right next to Report button */}
       {shouldPlayAudio && (
-        <div className="fixed top-3 right-14 z-50">
+        <div className="absolute top-3 right-14 z-50">
           <button
             type="button"
             onClick={toggleMute}
@@ -175,14 +175,15 @@ export function PodiumScreen({ room, onPlayAgain, onReturnLobby }: PodiumScreenP
         </div>
       )}
 
-      <div className="relative z-10">
+      <div className="relative z-10 mx-auto flex min-h-[100dvh] max-w-xl flex-col justify-between px-4 pb-5 pt-4 sm:pt-5">
+      <div>
         {/* Royal Header */}
         <motion.div
           initial={{ opacity: 0, y: -10 }}
           animate={{ opacity: 1, y: 0 }}
-          className="mb-4 text-center"
+          className="mb-3 text-center"
         >
-          <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-[#E6D5A9]/65">
+          <p className="px-16 text-[11px] font-bold uppercase tracking-[0.22em] text-[#E6D5A9]/65 truncate">
             {podium.playlistLabel} · {podium.roundsPlayed} runde
           </p>
           <h1 className="font-royal mt-1 text-3xl sm:text-4xl font-black tracking-[0.12em] text-gold-24k">
@@ -191,7 +192,7 @@ export function PodiumScreen({ room, onPlayAgain, onReturnLobby }: PodiumScreenP
         </motion.div>
 
         {/* Staged 3 -> 2 -> 1 Royal Podium */}
-        <div className="mb-5 grid grid-cols-3 items-end gap-2.5 sm:gap-4 pt-9">
+        <div className="mb-4 grid grid-cols-3 items-end gap-2.5 sm:gap-4 pt-6">
           {/* 2nd Place — Prințul / Prințesa */}
           <div className="flex flex-col items-center">
             {second && showSecond && (
@@ -478,6 +479,7 @@ export function PodiumScreen({ room, onPlayAgain, onReturnLobby }: PodiumScreenP
             Așteptăm gazda pentru următorul meci...
           </div>
         )}
+      </div>
       </div>
     </div>
   );

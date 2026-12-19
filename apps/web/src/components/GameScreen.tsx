@@ -35,7 +35,6 @@ import {
   type RoundType,
 } from '@regele/shared';
 import { sfx } from '../lib/sfx.js';
-import { HangoverRain, type HangoverDrinkStage } from './HangoverRain.js';
 import { MoneyRain } from './MoneyRain.js';
 import { PlayerAvatar } from './PlayerAvatar.js';
 
@@ -52,13 +51,16 @@ interface ActiveSpamPopup {
 }
 
 const SPAM_SLOTS: Array<{ topPct: number; leftPct: number; rotateDeg: number; closeSide: 'left' | 'right' }> = [
-  { topPct: 14, leftPct: 6, rotateDeg: -3.5, closeSide: 'right' },
-  { topPct: 54, leftPct: 12, rotateDeg: 3, closeSide: 'left' },
-  { topPct: 30, leftPct: 15, rotateDeg: -2.5, closeSide: 'right' },
-  { topPct: 67, leftPct: 5, rotateDeg: 4, closeSide: 'left' },
-  { topPct: 22, leftPct: 8, rotateDeg: 2.5, closeSide: 'left' },
-  { topPct: 44, leftPct: 4, rotateDeg: -4, closeSide: 'right' },
-  { topPct: 60, leftPct: 14, rotateDeg: -2, closeSide: 'right' },
+  { topPct: 12, leftPct: 5, rotateDeg: -3.5, closeSide: 'right' },
+  { topPct: 52, leftPct: 13, rotateDeg: 3, closeSide: 'left' },
+  { topPct: 28, leftPct: 16, rotateDeg: -2.5, closeSide: 'right' },
+  { topPct: 68, leftPct: 4, rotateDeg: 4, closeSide: 'left' },
+  { topPct: 20, leftPct: 7, rotateDeg: 2.5, closeSide: 'left' },
+  { topPct: 42, leftPct: 4, rotateDeg: -4, closeSide: 'right' },
+  { topPct: 60, leftPct: 15, rotateDeg: -2, closeSide: 'right' },
+  { topPct: 16, leftPct: 14, rotateDeg: 3.5, closeSide: 'left' },
+  { topPct: 36, leftPct: 10, rotateDeg: 2, closeSide: 'left' },
+  { topPct: 64, leftPct: 9, rotateDeg: -3, closeSide: 'right' },
 ];
 
 const SPAM_HEADLINES = [
@@ -69,6 +71,9 @@ const SPAM_HEADLINES = [
   'SE ȘTIE VALOAREA!',
   'ARUNCĂ CU BANI!',
   'DEDICAȚIE SPECIALĂ!',
+  'SĂ CÂNTE FORMAȚIA!',
+  'DIN SUFLET ȘI VALOARE!',
+  'LA MULTI ANI, BOSS!',
 ];
 
 const SABOTAGE_META: Record<
@@ -114,48 +119,36 @@ function getRoundChallengeMeta(roundType: RoundType) {
     case 'song_options':
       return {
         title: 'Ghicește Piesa',
-        countdownSub: '4 variante',
-        header: 'Alege piesa',
         placeholder: '',
         Icon: ListChecks,
       };
     case 'artist_classic':
       return {
         title: 'Ghicește Artistul',
-        countdownSub: 'Tastatură',
-        header: 'Ghicește artistul',
         placeholder: 'Numele artistului...',
         Icon: Mic,
       };
     case 'artist_options':
       return {
         title: 'Ghicește Artistul',
-        countdownSub: '4 variante',
-        header: 'Alege artistul',
         placeholder: '',
         Icon: Mic,
       };
     case 'true_false':
       return {
         title: 'Adevărat sau Fals',
-        countdownSub: 'Răspunde rapid',
-        header: 'Adevărat sau Fals',
         placeholder: '',
         Icon: Scale,
       };
     case 'year_slider':
       return {
         title: 'Ghicește Anul',
-        countdownSub: '1995 – 2026',
-        header: 'Anul lansării',
         placeholder: '',
         Icon: Calendar,
       };
     case 'flash_options':
       return {
         title: 'Rundă Fulger',
-        countdownSub: '5s muzică · 10s variante',
-        header: 'Alege piesa',
         placeholder: '',
         Icon: Zap,
       };
@@ -163,8 +156,6 @@ function getRoundChallengeMeta(roundType: RoundType) {
     default:
       return {
         title: 'Ghicește Piesa',
-        countdownSub: 'Tastatură',
-        header: 'Ghicește piesa',
         placeholder: 'Numele manelei...',
         Icon: Music,
       };
@@ -290,7 +281,7 @@ export function GameScreen({
         };
       };
 
-      const wave1Count = Math.min(4, burst.count);
+      const wave1Count = Math.min(5, burst.count);
       const wave2Count = Math.max(0, burst.count - wave1Count);
       const wave1 = Array.from({ length: wave1Count }, (_, i) => buildItem(i));
       setActiveSpamPopups((prev) => [...prev, ...wave1]);
@@ -299,7 +290,7 @@ export function GameScreen({
         const timer = setTimeout(() => {
           const wave2 = Array.from({ length: wave2Count }, (_, i) => buildItem(wave1Count + i));
           setActiveSpamPopups((prev) => [...prev, ...wave2]);
-        }, 850);
+        }, 1000);
         spamWaveTimersRef.current.push(timer);
       }
     }
@@ -338,14 +329,6 @@ export function GameScreen({
   const hangoverRemainingSec = isHungover && self?.hangoverUntil
     ? Math.max(0, (self.hangoverUntil - nowMs) / 1000)
     : 0;
-
-  // 3-stage alcohol rain during Mahmureală: 5s Champagne -> 5s Beer -> 5s Shots (loops cleanly if stacked!)
-  const hangoverStage: HangoverDrinkStage = useMemo(() => {
-    const mod = ((Math.ceil(hangoverRemainingSec) - 1) % 15 + 15) % 15;
-    if (mod >= 10) return 'champagne';
-    if (mod >= 5) return 'beer';
-    return 'shots';
-  }, [hangoverRemainingSec]);
 
   // Immediately clear any remaining pop-up / money-rain sabotage once this player finishes the round
   useEffect(() => {
@@ -476,6 +459,430 @@ export function GameScreen({
   const yearMin = round.yearRange?.min ?? YEAR_SLIDER_MIN;
   const yearMax = round.yearRange?.max ?? YEAR_SLIDER_MAX;
 
+  const renderVinylCore = (isGhost: boolean) => (
+    <>
+      {/* Spinning 24K Gold Vinyl Disc inside ring (conic sheen makes rotation unmistakably visible!) */}
+      <div
+        style={{
+          backgroundImage: urgent
+            ? 'conic-gradient(from 0deg, #1b0b18 0deg, #4b152a 48deg, #160916 95deg, #2e111f 180deg, #5c1934 228deg, #120714 275deg, #1b0b18 360deg)'
+            : round.isGoldenRound
+              ? 'conic-gradient(from 0deg, #241605 0deg, #6e4e10 46deg, #2e1d08 92deg, #1b1004 175deg, #7d5b14 225deg, #291a06 272deg, #241605 360deg)'
+              : 'conic-gradient(from 0deg, #120a1f 0deg, #45310f 45deg, #1a1026 92deg, #0d0718 175deg, #523b12 225deg, #150c22 272deg, #120a1f 360deg)',
+        }}
+        className={`absolute inset-[10.5%] flex items-center justify-center rounded-full border-2 transition-opacity ${
+          urgent
+            ? 'border-rose-400/80 shadow-[0_0_44px_rgba(244,63,94,0.48)]'
+            : round.isGoldenRound
+              ? 'border-[#FFF4C2]/90 shadow-[0_0_54px_rgba(245,197,66,0.52)]'
+              : 'border-[#F5C542]/75 shadow-[0_0_46px_rgba(245,197,66,0.34)]'
+        } ${isFlashSilentAnswer ? 'opacity-65' : 'animate-vinyl'}`}
+      >
+        {/* Vinyl grooves */}
+        <div className="absolute inset-[8%] rounded-full border border-[#F5C542]/24" />
+        <div className="absolute inset-[16%] rounded-full border border-[#F5C542]/18" />
+        <div className="absolute inset-[24%] rounded-full border border-[#F5C542]/15" />
+        <div className="absolute inset-[31%] rounded-full border border-[#F5C542]/12" />
+        {/* Rotating subtle 24K gold marker dot on vinyl rim */}
+        <span className="absolute top-[11%] left-1/2 h-2 w-2 -translate-x-1/2 rounded-full bg-[#FCE38A] shadow-[0_0_10px_#F5C542]" />
+        <span className="absolute bottom-[11%] left-1/2 h-1.5 w-1.5 -translate-x-1/2 rounded-full bg-[#F5C542]/65" />
+      </div>
+
+      {/* Stationary Center 24K Gold Timer Label (hidden in fog during Mahmureală!) */}
+      <div className="pointer-events-none absolute flex h-[36%] w-[36%] flex-col items-center justify-center rounded-full border border-[#FFF4C2]/65 bg-gradient-to-br from-[#FCE38A] via-[#F5C542] to-[#B47812] text-[#140B02] shadow-[0_0_24px_rgba(245,197,66,0.45),inset_0_1px_2px_rgba(255,255,255,0.65)]">
+        <span
+          className={`text-3xl sm:text-4xl font-black leading-none tabular-nums transition-all ${
+            isHungover || isGhost ? 'blur-md opacity-35 select-none' : ''
+          }`}
+        >
+          {remainingPlayingSec}
+        </span>
+        <span
+          className={`mt-0.5 text-[9px] sm:text-[10px] font-extrabold uppercase tracking-widest opacity-80 ${
+            isHungover || isGhost ? 'blur-sm opacity-30 select-none' : ''
+          }`}
+        >
+          sec
+        </span>
+      </div>
+    </>
+  );
+
+  const renderActiveControls = (isGhost: boolean) => {
+    const cardSurface = isGhost ? 'drunk-ghost-card' : 'card-royal-glow';
+
+    if (isYearSlider) {
+      return (
+        /* Year Slider Card (1995–2026) with direct swipe bar + fine-tune −/+ taps */
+        <div className={`${cardSurface} rounded-3xl p-3.5`}>
+          {modeHasPowerUps && (
+            <div className="mb-1 flex items-center justify-end px-1">
+              <button
+                type="button"
+                tabIndex={isGhost ? -1 : undefined}
+                disabled={isGhost || !canUsePowerUp}
+                onClick={
+                  isGhost
+                    ? undefined
+                    : () => {
+                        setTargetPickerType(null);
+                        setPowerUpOpen(true);
+                      }
+                }
+                className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-xs font-extrabold transition-all active:scale-95 ${
+                  canUsePowerUp
+                    ? 'border-[#F5C542]/60 bg-[#F5C542]/20 text-[#FCE38A]'
+                    : 'border-white/10 bg-black/35 text-[#C8B998]/40'
+                }`}
+              >
+                <Zap className="h-3.5 w-3.5 text-[#F5C542]" />
+                <span>{self.tokensLeft}</span>
+              </button>
+            </div>
+          )}
+
+          {/* Big Gold Year Readout */}
+          <div className="my-1.5 text-center">
+            <span
+              className={`font-royal text-4xl sm:text-5xl font-black tracking-wider text-gold-24k tabular-nums transition-all ${
+                isHungover ? 'blur-[11px] select-none' : ''
+              }`}
+            >
+              {selectedYear}
+            </span>
+          </div>
+
+          {/* Direct-Swipe Range Slider flanked by optional − / + fine-tune taps */}
+          <div className="mt-2 flex items-center gap-2.5">
+            <button
+              type="button"
+              tabIndex={isGhost ? -1 : undefined}
+              disabled={isGhost || isFrozen || selectedYear <= yearMin}
+              onClick={isGhost ? undefined : () => setSelectedYear((y) => Math.max(yearMin, y - 1))}
+              aria-label={isGhost ? undefined : 'An anterior'}
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#F5C542]/35 bg-black/50 text-[#FCE38A] transition-all hover:border-[#F5C542] active:scale-90 disabled:opacity-35"
+            >
+              <Minus className="h-4 w-4" />
+            </button>
+
+            <input
+              type="range"
+              tabIndex={isGhost ? -1 : undefined}
+              min={yearMin}
+              max={yearMax}
+              step={1}
+              value={selectedYear}
+              readOnly={isGhost}
+              disabled={!isGhost && isFrozen}
+              onChange={isGhost ? undefined : (e) => setSelectedYear(Number(e.target.value))}
+              className="slider-royal min-w-0 flex-1"
+            />
+
+            <button
+              type="button"
+              tabIndex={isGhost ? -1 : undefined}
+              disabled={isGhost || isFrozen || selectedYear >= yearMax}
+              onClick={isGhost ? undefined : () => setSelectedYear((y) => Math.min(yearMax, y + 1))}
+              aria-label={isGhost ? undefined : 'An următor'}
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#F5C542]/35 bg-black/50 text-[#FCE38A] transition-all hover:border-[#F5C542] active:scale-90 disabled:opacity-35"
+            >
+              <Plus className="h-4 w-4" />
+            </button>
+          </div>
+
+          {/* Decade Anchor Labels */}
+          <div
+            className={`mt-1.5 mb-3 flex items-center justify-between px-12 text-[10px] font-bold text-[#C8B998]/65 tabular-nums transition-all ${
+              isHungover ? 'blur-[5px] select-none' : ''
+            }`}
+          >
+            <span>{yearMin}</span>
+            <span>2005</span>
+            <span>2015</span>
+            <span>{yearMax}</span>
+          </div>
+
+          <button
+            type="button"
+            tabIndex={isGhost ? -1 : undefined}
+            disabled={!isGhost && isFrozen}
+            onClick={isGhost ? undefined : () => onSubmitYear(selectedYear)}
+            className="btn-gold-24k flex w-full items-center justify-center gap-2 rounded-2xl py-3.5 text-sm font-extrabold uppercase tracking-widest"
+          >
+            Confirmă
+          </button>
+        </div>
+      );
+    }
+
+    if (options && isTrueFalse) {
+      return (
+        /* True / False Grid (±1x) + Translucent "Nu știu" 3rd Option */
+        <div className={`${cardSurface} rounded-3xl p-3`}>
+          {modeHasPowerUps && (
+            <div className="mb-2 flex items-center justify-end px-1">
+              <button
+                type="button"
+                tabIndex={isGhost ? -1 : undefined}
+                disabled={isGhost || !canUsePowerUp}
+                onClick={
+                  isGhost
+                    ? undefined
+                    : () => {
+                        setTargetPickerType(null);
+                        setPowerUpOpen(true);
+                      }
+                }
+                className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-xs font-extrabold transition-all active:scale-95 ${
+                  canUsePowerUp
+                    ? 'border-[#F5C542]/60 bg-[#F5C542]/20 text-[#FCE38A]'
+                    : 'border-white/10 bg-black/35 text-[#C8B998]/40'
+                }`}
+              >
+                <Zap className="h-3.5 w-3.5 text-[#F5C542]" />
+                <span>{self.tokensLeft}</span>
+              </button>
+            </div>
+          )}
+
+          {round.promptStatement && (
+            <div className="mb-3 rounded-2xl border border-[#F5C542]/25 bg-black/45 px-3.5 py-2.5 text-center text-sm sm:text-base font-extrabold leading-snug text-balance text-[#FBF7EE]">
+              <span className={isHungover ? 'blur-[9px] select-none transition-all' : ''}>
+                {round.promptStatement}
+              </span>
+            </div>
+          )}
+
+          <div className="space-y-2">
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                tabIndex={isGhost ? -1 : undefined}
+                disabled={!isGhost && isFrozen}
+                onClick={isGhost ? undefined : () => onSubmitOption('Adevărat')}
+                className="flex items-center justify-center gap-2 rounded-2xl border border-emerald-400/45 bg-emerald-950/45 py-3.5 text-sm sm:text-base font-extrabold text-emerald-100 transition-all hover:border-emerald-300 hover:bg-emerald-900/55 active:scale-[0.98]"
+              >
+                <CheckCircle2 className="h-4.5 w-4.5 text-emerald-300" />
+                <span className={isHungover ? 'blur-[8.5px] select-none' : ''}>Adevărat</span>
+              </button>
+              <button
+                type="button"
+                tabIndex={isGhost ? -1 : undefined}
+                disabled={!isGhost && isFrozen}
+                onClick={isGhost ? undefined : () => onSubmitOption('Fals')}
+                className="flex items-center justify-center gap-2 rounded-2xl border border-rose-400/45 bg-rose-950/45 py-3.5 text-sm sm:text-base font-extrabold text-rose-100 transition-all hover:border-rose-300 hover:bg-rose-900/55 active:scale-[0.98]"
+              >
+                <XCircle className="h-4.5 w-4.5 text-rose-300" />
+                <span className={isHungover ? 'blur-[8.5px] select-none' : ''}>Fals</span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              tabIndex={isGhost ? -1 : undefined}
+              disabled={!isGhost && isFrozen}
+              onClick={isGhost ? undefined : onGiveUp}
+              className="flex w-full items-center justify-center gap-2 rounded-2xl border border-white/22 bg-white/[0.08] px-3.5 py-2.5 text-xs sm:text-sm font-bold text-white/85 transition-all hover:border-white/40 hover:bg-white/[0.14] active:scale-[0.98]"
+            >
+              <Flag className="h-4 w-4 text-white/70" />
+              Nu știu
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    if (options) {
+      return (
+        /* 4-Option Multiple-Choice Grid + Translucent 5th "Nu știu" Card */
+        <div className={`${cardSurface} rounded-3xl p-2.5 sm:p-3`}>
+          {(!isChaoticMode || modeHasPowerUps) && (
+            <div
+              className={`mb-1.5 flex items-center gap-2 px-1 ${
+                !isChaoticMode ? 'justify-between' : 'justify-end'
+              }`}
+            >
+              {!isChaoticMode && (
+                <span
+                  className={`text-[11px] font-extrabold uppercase tracking-wider text-[#FCE38A] transition-all ${
+                    isHungover ? 'blur-[6px] select-none' : ''
+                  }`}
+                >
+                  Alege piesa
+                </span>
+              )}
+              {modeHasPowerUps && (
+                <button
+                  type="button"
+                  tabIndex={isGhost ? -1 : undefined}
+                  disabled={isGhost || !canUsePowerUp}
+                  onClick={
+                    isGhost
+                      ? undefined
+                      : () => {
+                          setTargetPickerType(null);
+                          setPowerUpOpen(true);
+                        }
+                  }
+                  className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-xs font-extrabold transition-all active:scale-95 ${
+                    canUsePowerUp
+                      ? 'border-[#F5C542]/60 bg-[#F5C542]/20 text-[#FCE38A]'
+                      : 'border-white/10 bg-black/35 text-[#C8B998]/40'
+                  }`}
+                >
+                  <Zap className="h-3.5 w-3.5 text-[#F5C542]" />
+                  <span>{self.tokensLeft}</span>
+                </button>
+              )}
+            </div>
+          )}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 sm:gap-2">
+            {options.map((opt, idx) => (
+              <button
+                key={opt}
+                type="button"
+                tabIndex={isGhost ? -1 : undefined}
+                disabled={!isGhost && isFrozen}
+                onClick={isGhost ? undefined : () => onSubmitOption(opt)}
+                className="flex items-center gap-2.5 rounded-2xl border border-[#F5C542]/38 bg-black/50 px-3 py-2.5 text-left text-xs sm:text-sm font-bold text-[#FBF7EE] transition-all hover:border-[#F5C542] hover:bg-[#F5C542]/15 active:scale-[0.98]"
+              >
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#F5C542]/20 text-xs font-extrabold text-[#FCE38A]">
+                  {String.fromCharCode(65 + idx)}
+                </span>
+                <span
+                  className={`line-clamp-1 leading-tight transition-all ${
+                    isHungover ? 'blur-[8.5px] select-none' : ''
+                  }`}
+                >
+                  {opt}
+                </span>
+              </button>
+            ))}
+
+            <button
+              type="button"
+              tabIndex={isGhost ? -1 : undefined}
+              disabled={!isGhost && isFrozen}
+              onClick={isGhost ? undefined : onGiveUp}
+              className="sm:col-span-2 flex items-center justify-center gap-2 rounded-2xl border border-white/22 bg-white/[0.08] px-3 py-2 text-xs sm:text-sm font-bold text-white/85 transition-all hover:border-white/40 hover:bg-white/[0.14] active:scale-[0.98]"
+            >
+              <Flag className="h-3.5 w-3.5 text-white/75" />
+              Nu știu
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    const feedbackPillClass =
+      feedback?.status === 'close'
+        ? 'border border-amber-400/50 bg-amber-950/70 text-amber-200'
+        : feedback?.status === 'artist'
+          ? 'border border-purple-400/50 bg-purple-950/70 text-purple-200'
+          : 'border border-rose-500/40 bg-rose-950/60 text-rose-200';
+
+    return (
+      /* Standard Fast-Typing Input + Power-Up Button (Clasic & Haotic) */
+      <div className="space-y-2">
+        {/* Live Feedback Pill */}
+        {isGhost ? (
+          feedback && feedback.status !== 'correct' ? (
+            <div className={`rounded-xl px-3 py-1.5 text-center text-xs font-bold ${feedbackPillClass}`}>
+              <span className="blur-[6px] select-none">{feedback.message}</span>
+            </div>
+          ) : null
+        ) : (
+          <AnimatePresence mode="wait">
+            {feedback && feedback.status !== 'correct' && (
+              <motion.div
+                key={`${feedback.message}-${shakeKey}`}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0, x: [0, -6, 6, -4, 4, 0] }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.3 }}
+                className={`rounded-xl px-3 py-1.5 text-center text-xs font-bold ${feedbackPillClass}`}
+              >
+                <span className={isHungover ? 'blur-[6px] select-none transition-all' : ''}>
+                  {feedback.message}
+                </span>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        )}
+
+        <form onSubmit={isGhost ? undefined : handleGuessSubmit} className="flex items-center gap-2">
+          {modeHasPowerUps && (
+            <button
+              type="button"
+              tabIndex={isGhost ? -1 : undefined}
+              disabled={isGhost || !canUsePowerUp}
+              onClick={
+                isGhost
+                  ? undefined
+                  : () => {
+                      setTargetPickerType(null);
+                      setPowerUpOpen(true);
+                    }
+              }
+              className={`flex h-14 shrink-0 items-center gap-1 rounded-2xl border px-3.5 text-sm font-extrabold transition-all active:scale-95 ${
+                canUsePowerUp
+                  ? 'border-[#F5C542]/60 bg-gradient-to-b from-[#F5C542]/25 to-[#B87D14]/20 text-[#FCE38A] shadow-lg shadow-[#F5C542]/15'
+                  : 'border-white/10 bg-black/35 text-[#C8B998]/40'
+              }`}
+              title={isGhost ? undefined : 'Power-up-uri'}
+            >
+              <Zap className="h-4.5 w-4.5 text-[#F5C542]" />
+              <span>{self.tokensLeft}</span>
+            </button>
+          )}
+
+          <input
+            ref={isGhost ? undefined : inputRef}
+            type={isHungover ? 'password' : 'text'}
+            tabIndex={isGhost ? -1 : undefined}
+            value={guessText}
+            readOnly={isGhost}
+            onChange={isGhost ? undefined : (e) => setGuessText(e.target.value)}
+            disabled={!isGhost && isFrozen}
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="off"
+            spellCheck={false}
+            enterKeyHint="send"
+            placeholder={
+              isHungover ? '••••••••••••' : challengeMeta.placeholder || 'Numele manelei...'
+            }
+            className="h-14 min-w-0 flex-1 rounded-2xl border border-[#F5C542]/40 bg-[#120920]/95 px-4 text-base font-semibold text-[#FBF7EE] placeholder:text-[#A99B7D]/55 focus:border-[#F5C542] focus:outline-none focus:ring-2 focus:ring-[#F5C542]/25"
+          />
+
+          <button
+            type={isGhost ? 'button' : 'submit'}
+            tabIndex={isGhost ? -1 : undefined}
+            disabled={!isGhost && (isFrozen || !guessText.trim())}
+            aria-label={isGhost ? undefined : 'Trimite răspuns'}
+            className="btn-gold-24k flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl"
+          >
+            <Send className="h-5 w-5" />
+          </button>
+        </form>
+
+        {/* Discreet Give-Up Trigger */}
+        <div className="flex justify-center pt-0.5">
+          <button
+            type="button"
+            tabIndex={isGhost ? -1 : undefined}
+            disabled={!isGhost && isFrozen}
+            onClick={isGhost ? undefined : onGiveUp}
+            className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold text-[#C8B998]/65 transition-colors hover:bg-white/5 hover:text-[#FCE38A] disabled:opacity-40"
+          >
+            <Flag className="h-3.5 w-3.5" />
+            Nu știu
+          </button>
+        </div>
+      </div>
+    );
+  };
+
   return (
     <AnimatePresence mode="wait" initial={false}>
       {room.phase === 'countdown' ? (
@@ -523,14 +930,9 @@ export function GameScreen({
           )}
 
           {(isChaoticMode || roundType !== 'song_classic') && (
-            <div className="mb-5 flex flex-col items-center rounded-2xl border border-[#F5C542]/35 bg-black/45 px-5 py-2.5 backdrop-blur-md">
-              <div className="flex items-center gap-2 text-base sm:text-lg font-extrabold tracking-wide text-[#FFF4C2]">
-                <ChallengeIcon className="h-4.5 w-4.5 text-[#F5C542]" />
-                <span>{challengeMeta.title}</span>
-              </div>
-              <span className="mt-0.5 text-xs font-semibold text-[#D8C9A4]/85">
-                {challengeMeta.countdownSub}
-              </span>
+            <div className="mb-5 inline-flex items-center gap-2 rounded-2xl border border-[#F5C542]/35 bg-black/45 px-5 py-2.5 text-base sm:text-lg font-extrabold tracking-wide text-[#FFF4C2] backdrop-blur-md">
+              <ChallengeIcon className="h-4.5 w-4.5 text-[#F5C542]" />
+              <span>{challengeMeta.title}</span>
             </div>
           )}
 
@@ -682,54 +1084,44 @@ export function GameScreen({
             )}
           </svg>
 
-          {/* Spinning 24K Gold Vinyl Disc inside ring (conic sheen makes rotation unmistakably visible!) */}
-          <div
-            style={{
-              backgroundImage: urgent
-                ? 'conic-gradient(from 0deg, #1b0b18 0deg, #4b152a 48deg, #160916 95deg, #2e111f 180deg, #5c1934 228deg, #120714 275deg, #1b0b18 360deg)'
-                : round.isGoldenRound
-                  ? 'conic-gradient(from 0deg, #241605 0deg, #6e4e10 46deg, #2e1d08 92deg, #1b1004 175deg, #7d5b14 225deg, #291a06 272deg, #241605 360deg)'
-                  : 'conic-gradient(from 0deg, #120a1f 0deg, #45310f 45deg, #1a1026 92deg, #0d0718 175deg, #523b12 225deg, #150c22 272deg, #120a1f 360deg)',
-            }}
-            className={`absolute inset-[10.5%] flex items-center justify-center rounded-full border-2 transition-opacity ${
-              urgent
-                ? 'border-rose-400/80 shadow-[0_0_44px_rgba(244,63,94,0.48)]'
-                : round.isGoldenRound
-                  ? 'border-[#FFF4C2]/90 shadow-[0_0_54px_rgba(245,197,66,0.52)]'
-                  : 'border-[#F5C542]/75 shadow-[0_0_46px_rgba(245,197,66,0.34)]'
-            } ${isFlashSilentAnswer ? 'opacity-65' : 'animate-vinyl'}`}
-          >
-            {/* Vinyl grooves */}
-            <div className="absolute inset-[8%] rounded-full border border-[#F5C542]/24" />
-            <div className="absolute inset-[16%] rounded-full border border-[#F5C542]/18" />
-            <div className="absolute inset-[24%] rounded-full border border-[#F5C542]/15" />
-            <div className="absolute inset-[31%] rounded-full border border-[#F5C542]/12" />
-            {/* Rotating subtle 24K gold marker dot on vinyl rim */}
-            <span className="absolute top-[11%] left-1/2 h-2 w-2 -translate-x-1/2 rounded-full bg-[#FCE38A] shadow-[0_0_10px_#F5C542]" />
-            <span className="absolute bottom-[11%] left-1/2 h-1.5 w-1.5 -translate-x-1/2 rounded-full bg-[#F5C542]/65" />
-          </div>
+          {/* Dynamic 1 -> 2 -> 3 -> 4 -> 3 -> 2 -> 1 drunk multi-vision ghosts of the spinning vinyl */}
+          {isHungover && (
+            <>
+              <div
+                aria-hidden="true"
+                className="drunk-vinyl-ghost-1 pointer-events-none absolute inset-0 flex items-center justify-center mix-blend-screen"
+              >
+                {renderVinylCore(true)}
+              </div>
+              <div
+                aria-hidden="true"
+                className="drunk-vinyl-ghost-2 pointer-events-none absolute inset-0 flex items-center justify-center mix-blend-screen"
+              >
+                {renderVinylCore(true)}
+              </div>
+              <div
+                aria-hidden="true"
+                className="drunk-vinyl-ghost-3 pointer-events-none absolute inset-0 flex items-center justify-center mix-blend-screen"
+              >
+                {renderVinylCore(true)}
+              </div>
+            </>
+          )}
 
-          {/* Stationary Center 24K Gold Timer Label (hidden in fog during Mahmureală!) */}
-          <div className="pointer-events-none absolute flex h-[36%] w-[36%] flex-col items-center justify-center rounded-full border border-[#FFF4C2]/65 bg-gradient-to-br from-[#FCE38A] via-[#F5C542] to-[#B47812] text-[#140B02] shadow-[0_0_24px_rgba(245,197,66,0.45),inset_0_1px_2px_rgba(255,255,255,0.65)]">
-            <span
-              className={`text-3xl sm:text-4xl font-black leading-none tabular-nums transition-all ${
-                isHungover ? 'blur-md opacity-35 select-none' : ''
-              }`}
-            >
-              {remainingPlayingSec}
-            </span>
-            <span
-              className={`mt-0.5 text-[9px] sm:text-[10px] font-extrabold uppercase tracking-widest opacity-80 ${
-                isHungover ? 'blur-sm opacity-30 select-none' : ''
-              }`}
-            >
-              sec
-            </span>
+          {/* Main Spinning 24K Gold Vinyl Disc + Center Timer (with subtle liquid ~ ~ ~ wobble during Mahmureală) */}
+          <div
+            style={isHungover ? { filter: 'url(#drunk-wobble)' } : undefined}
+            className="absolute inset-0 flex items-center justify-center"
+          >
+            {renderVinylCore(false)}
           </div>
         </div>
 
         {/* Equalizer Pulse Bars (settles flat when Rundă Fulger cuts audio!) */}
-        <div className="mt-3 flex h-5 items-end gap-1.5">
+        <div
+          style={isHungover ? { filter: 'url(#drunk-wobble)' } : undefined}
+          className="mt-3 flex h-5 items-end gap-1.5"
+        >
           {[0, 0.14, 0.28, 0.08, 0.36, 0.18, 0.32, 0.12, 0.24].map((delay, i) => (
             <span
               key={i}
@@ -893,320 +1285,32 @@ export function GameScreen({
               Variantele apar imediat
             </p>
           </motion.div>
-        ) : isYearSlider ? (
-          /* Year Slider Card (1995–2026) with direct swipe bar + fine-tune −/+ taps */
-          <div className="card-royal-glow rounded-3xl p-3.5">
-            <div className="mb-1 flex items-center justify-between gap-2 px-1">
-              <span
-                className={`text-[11px] font-extrabold uppercase tracking-wider text-[#FCE38A] transition-all ${
-                  isHungover ? 'blur-[6px] select-none' : ''
-                }`}
-              >
-                Anul lansării
-              </span>
-              {modeHasPowerUps && (
-                <button
-                  type="button"
-                  disabled={!canUsePowerUp}
-                  onClick={() => {
-                    setTargetPickerType(null);
-                    setPowerUpOpen(true);
-                  }}
-                  className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-xs font-extrabold transition-all active:scale-95 ${
-                    canUsePowerUp
-                      ? 'border-[#F5C542]/60 bg-[#F5C542]/20 text-[#FCE38A]'
-                      : 'border-white/10 bg-black/35 text-[#C8B998]/40'
-                  }`}
-                >
-                  <Zap className="h-3.5 w-3.5 text-[#F5C542]" />
-                  <span>{self.tokensLeft}</span>
-                </button>
-              )}
-            </div>
-
-            {/* Big Gold Year Readout */}
-            <div className="my-1.5 text-center">
-              <span
-                className={`font-royal text-4xl sm:text-5xl font-black tracking-wider text-gold-24k tabular-nums transition-all ${
-                  isHungover ? 'blur-[9px] select-none' : ''
-                }`}
-              >
-                {selectedYear}
-              </span>
-            </div>
-
-            {/* Direct-Swipe Range Slider flanked by optional − / + fine-tune taps */}
-            <div className="mt-2 flex items-center gap-2.5">
-              <button
-                type="button"
-                disabled={isFrozen || selectedYear <= yearMin}
-                onClick={() => setSelectedYear((y) => Math.max(yearMin, y - 1))}
-                aria-label="An anterior"
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#F5C542]/35 bg-black/50 text-[#FCE38A] transition-all hover:border-[#F5C542] active:scale-90 disabled:opacity-35"
-              >
-                <Minus className="h-4 w-4" />
-              </button>
-
-              <input
-                type="range"
-                min={yearMin}
-                max={yearMax}
-                step={1}
-                value={selectedYear}
-                disabled={isFrozen}
-                onChange={(e) => setSelectedYear(Number(e.target.value))}
-                className="slider-royal min-w-0 flex-1"
-              />
-
-              <button
-                type="button"
-                disabled={isFrozen || selectedYear >= yearMax}
-                onClick={() => setSelectedYear((y) => Math.min(yearMax, y + 1))}
-                aria-label="An următor"
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#F5C542]/35 bg-black/50 text-[#FCE38A] transition-all hover:border-[#F5C542] active:scale-90 disabled:opacity-35"
-              >
-                <Plus className="h-4 w-4" />
-              </button>
-            </div>
-
-            {/* Decade Anchor Labels */}
-            <div
-              className={`mt-1.5 mb-3 flex items-center justify-between px-12 text-[10px] font-bold text-[#C8B998]/65 tabular-nums transition-all ${
-                isHungover ? 'blur-[5px] select-none' : ''
-              }`}
-            >
-              <span>{yearMin}</span>
-              <span>2005</span>
-              <span>2015</span>
-              <span>{yearMax}</span>
-            </div>
-
-            <button
-              type="button"
-              disabled={isFrozen}
-              onClick={() => onSubmitYear(selectedYear)}
-              className="btn-gold-24k flex w-full items-center justify-center gap-2 rounded-2xl py-3.5 text-sm font-extrabold uppercase tracking-widest"
-            >
-              Confirmă
-            </button>
-          </div>
-        ) : options ? (
-          isTrueFalse ? (
-            /* True / False Grid (±1x) + Translucent "Nu știu" 3rd Option */
-            <div className="card-royal-glow rounded-3xl p-3">
-              {modeHasPowerUps && (
-                <div className="mb-2 flex items-center justify-end px-1">
-                  <button
-                    type="button"
-                    disabled={!canUsePowerUp}
-                    onClick={() => {
-                      setTargetPickerType(null);
-                      setPowerUpOpen(true);
-                    }}
-                    className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-xs font-extrabold transition-all active:scale-95 ${
-                      canUsePowerUp
-                        ? 'border-[#F5C542]/60 bg-[#F5C542]/20 text-[#FCE38A]'
-                        : 'border-white/10 bg-black/35 text-[#C8B998]/40'
-                    }`}
-                  >
-                    <Zap className="h-3.5 w-3.5 text-[#F5C542]" />
-                    <span>{self.tokensLeft}</span>
-                  </button>
-                </div>
-              )}
-
-              {round.promptStatement && (
-                <div className="mb-3 rounded-2xl border border-[#F5C542]/25 bg-black/45 px-3.5 py-2.5 text-center text-sm sm:text-base font-extrabold leading-snug text-balance text-[#FBF7EE]">
-                  <span className={isHungover ? 'blur-[7px] select-none transition-all' : ''}>
-                    {round.promptStatement}
-                  </span>
-                </div>
-              )}
-
-              <div className="space-y-2">
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    disabled={isFrozen}
-                    onClick={() => onSubmitOption('Adevărat')}
-                    className="flex items-center justify-center gap-2 rounded-2xl border border-emerald-400/45 bg-emerald-950/45 py-3.5 text-sm sm:text-base font-extrabold text-emerald-100 transition-all hover:border-emerald-300 hover:bg-emerald-900/55 active:scale-[0.98]"
-                  >
-                    <CheckCircle2 className="h-4.5 w-4.5 text-emerald-300" />
-                    <span className={isHungover ? 'blur-[7px] select-none' : ''}>Adevărat</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isFrozen}
-                    onClick={() => onSubmitOption('Fals')}
-                    className="flex items-center justify-center gap-2 rounded-2xl border border-rose-400/45 bg-rose-950/45 py-3.5 text-sm sm:text-base font-extrabold text-rose-100 transition-all hover:border-rose-300 hover:bg-rose-900/55 active:scale-[0.98]"
-                  >
-                    <XCircle className="h-4.5 w-4.5 text-rose-300" />
-                    <span className={isHungover ? 'blur-[7px] select-none' : ''}>Fals</span>
-                  </button>
-                </div>
-
-                <button
-                  type="button"
-                  disabled={isFrozen}
-                  onClick={onGiveUp}
-                  className="flex w-full items-center justify-center gap-2 rounded-2xl border border-white/22 bg-white/[0.08] px-3.5 py-2.5 text-xs sm:text-sm font-bold text-white/85 transition-all hover:border-white/40 hover:bg-white/[0.14] active:scale-[0.98]"
-                >
-                  <Flag className="h-4 w-4 text-white/70" />
-                  Nu știu
-                </button>
-              </div>
-            </div>
-          ) : (
-            /* 4-Option Multiple-Choice Grid + Translucent 5th "Nu știu" Card */
-            <div className="card-royal-glow rounded-3xl p-2.5 sm:p-3">
-              <div className="mb-1.5 flex items-center justify-between gap-2 px-1">
-                <span
-                  className={`text-[11px] font-extrabold uppercase tracking-wider text-[#FCE38A] transition-all ${
-                    isHungover ? 'blur-[6px] select-none' : ''
-                  }`}
-                >
-                  {roundType === 'artist_options' ? 'Alege artistul' : 'Alege piesa'}
-                </span>
-                {modeHasPowerUps && (
-                  <button
-                    type="button"
-                    disabled={!canUsePowerUp}
-                    onClick={() => {
-                      setTargetPickerType(null);
-                      setPowerUpOpen(true);
-                    }}
-                    className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-xs font-extrabold transition-all active:scale-95 ${
-                      canUsePowerUp
-                        ? 'border-[#F5C542]/60 bg-[#F5C542]/20 text-[#FCE38A]'
-                        : 'border-white/10 bg-black/35 text-[#C8B998]/40'
-                    }`}
-                  >
-                    <Zap className="h-3.5 w-3.5 text-[#F5C542]" />
-                    <span>{self.tokensLeft}</span>
-                  </button>
-                )}
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 sm:gap-2">
-                {options.map((opt, idx) => (
-                  <button
-                    key={opt}
-                    type="button"
-                    disabled={isFrozen}
-                    onClick={() => onSubmitOption(opt)}
-                    className="flex items-center gap-2.5 rounded-2xl border border-[#F5C542]/38 bg-black/50 px-3 py-2.5 text-left text-xs sm:text-sm font-bold text-[#FBF7EE] transition-all hover:border-[#F5C542] hover:bg-[#F5C542]/15 active:scale-[0.98]"
-                  >
-                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#F5C542]/20 text-xs font-extrabold text-[#FCE38A]">
-                      {String.fromCharCode(65 + idx)}
-                    </span>
-                    <span
-                      className={`line-clamp-1 leading-tight transition-all ${
-                        isHungover ? 'blur-[7px] select-none' : ''
-                      }`}
-                    >
-                      {opt}
-                    </span>
-                  </button>
-                ))}
-
-                <button
-                  type="button"
-                  disabled={isFrozen}
-                  onClick={onGiveUp}
-                  className="sm:col-span-2 flex items-center justify-center gap-2 rounded-2xl border border-white/22 bg-white/[0.08] px-3 py-2 text-xs sm:text-sm font-bold text-white/85 transition-all hover:border-white/40 hover:bg-white/[0.14] active:scale-[0.98]"
-                >
-                  <Flag className="h-3.5 w-3.5 text-white/75" />
-                  Nu știu
-                </button>
-              </div>
-            </div>
-          )
         ) : (
-          /* Standard Fast-Typing Input + Power-Up Button (Clasic & Haotic) */
-          <div className="space-y-2">
-            {/* Live Feedback Pill */}
-            <AnimatePresence mode="wait">
-              {feedback && feedback.status !== 'correct' && (
-                <motion.div
-                  key={`${feedback.message}-${shakeKey}`}
-                  initial={{ opacity: 0, y: 6 }}
-                  animate={{ opacity: 1, y: 0, x: [0, -6, 6, -4, 4, 0] }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: 0.3 }}
-                  className={`rounded-xl px-3 py-1.5 text-center text-xs font-bold ${
-                    feedback.status === 'close'
-                      ? 'border border-amber-400/50 bg-amber-950/70 text-amber-200'
-                      : feedback.status === 'artist'
-                        ? 'border border-purple-400/50 bg-purple-950/70 text-purple-200'
-                        : 'border border-rose-500/40 bg-rose-950/60 text-rose-200'
-                  }`}
+          /* Active Interactive Controls + Dynamic 1 -> 2 -> 3 -> 4 -> 3 -> 2 -> 1 Multi-Vision Ghosts during Mahmureală */
+          <div className="relative">
+            <div className="relative z-10">{renderActiveControls(false)}</div>
+            {isHungover && (
+              <>
+                <div
+                  aria-hidden="true"
+                  className="drunk-card-ghost-1 pointer-events-none absolute inset-0 z-20 select-none mix-blend-screen"
                 >
-                  <span className={isHungover ? 'blur-[6px] select-none transition-all' : ''}>
-                    {feedback.message}
-                  </span>
-                </motion.div>
-              )}
-            </AnimatePresence>
-
-            <form onSubmit={handleGuessSubmit} className="flex items-center gap-2">
-              {modeHasPowerUps && (
-                <button
-                  type="button"
-                  disabled={!canUsePowerUp}
-                  onClick={() => {
-                    setTargetPickerType(null);
-                    setPowerUpOpen(true);
-                  }}
-                  className={`flex h-14 shrink-0 items-center gap-1 rounded-2xl border px-3.5 text-sm font-extrabold transition-all active:scale-95 ${
-                    canUsePowerUp
-                      ? 'border-[#F5C542]/60 bg-gradient-to-b from-[#F5C542]/25 to-[#B87D14]/20 text-[#FCE38A] shadow-lg shadow-[#F5C542]/15'
-                      : 'border-white/10 bg-black/35 text-[#C8B998]/40'
-                  }`}
-                  title="Power-up-uri"
+                  {renderActiveControls(true)}
+                </div>
+                <div
+                  aria-hidden="true"
+                  className="drunk-card-ghost-2 pointer-events-none absolute inset-0 z-20 select-none mix-blend-screen"
                 >
-                  <Zap className="h-4.5 w-4.5 text-[#F5C542]" />
-                  <span>{self.tokensLeft}</span>
-                </button>
-              )}
-
-              <input
-                ref={inputRef}
-                type={isHungover ? 'password' : 'text'}
-                value={guessText}
-                onChange={(e) => setGuessText(e.target.value)}
-                disabled={isFrozen}
-                autoComplete="off"
-                autoCorrect="off"
-                autoCapitalize="off"
-                spellCheck={false}
-                enterKeyHint="send"
-                placeholder={
-                  isHungover ? '••••••••••••' : challengeMeta.placeholder || 'Numele manelei...'
-                }
-                className="h-14 min-w-0 flex-1 rounded-2xl border border-[#F5C542]/40 bg-[#120920]/95 px-4 text-base font-semibold text-[#FBF7EE] placeholder:text-[#A99B7D]/55 focus:border-[#F5C542] focus:outline-none focus:ring-2 focus:ring-[#F5C542]/25"
-              />
-
-              <button
-                type="submit"
-                disabled={isFrozen || !guessText.trim()}
-                aria-label="Trimite răspuns"
-                className="btn-gold-24k flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl"
-              >
-                <Send className="h-5 w-5" />
-              </button>
-            </form>
-
-            {/* Discreet Give-Up Trigger */}
-            <div className="flex justify-center pt-0.5">
-              <button
-                type="button"
-                disabled={isFrozen}
-                onClick={onGiveUp}
-                className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold text-[#C8B998]/65 transition-colors hover:bg-white/5 hover:text-[#FCE38A] disabled:opacity-40"
-              >
-                <Flag className="h-3.5 w-3.5" />
-                Nu știu
-              </button>
-            </div>
+                  {renderActiveControls(true)}
+                </div>
+                <div
+                  aria-hidden="true"
+                  className="drunk-card-ghost-3 pointer-events-none absolute inset-0 z-20 select-none mix-blend-screen"
+                >
+                  {renderActiveControls(true)}
+                </div>
+              </>
+            )}
           </div>
         )}
       </div>
@@ -1291,11 +1395,42 @@ export function GameScreen({
         )}
       </AnimatePresence>
 
-      {/* Nightclub Color Strobe + 3-Stage Luxury Alcohol Pour (5s Champagne -> 5s Beer -> 5s Shots) + Unblurred Live Timer Pill */}
+      {/* Nightclub Color Strobe + Liquid SVG Wobble Filter + Unblurred Live Timer Pill */}
       {isHungover && (
         <>
+          <svg
+            aria-hidden="true"
+            width="0"
+            height="0"
+            className="pointer-events-none fixed h-0 w-0 overflow-hidden"
+          >
+            <defs>
+              <filter id="drunk-wobble" x="-22%" y="-22%" width="144%" height="144%">
+                <feTurbulence
+                  type="fractalNoise"
+                  baseFrequency="0.014 0.036"
+                  numOctaves="1"
+                  seed="3"
+                  result="noise"
+                >
+                  <animate
+                    attributeName="baseFrequency"
+                    values="0.012 0.032; 0.022 0.052; 0.015 0.04; 0.024 0.03; 0.012 0.032"
+                    dur="2.4s"
+                    repeatCount="indefinite"
+                  />
+                </feTurbulence>
+                <feDisplacementMap
+                  in="SourceGraphic"
+                  in2="noise"
+                  scale="16"
+                  xChannelSelector="R"
+                  yChannelSelector="G"
+                />
+              </filter>
+            </defs>
+          </svg>
           <div className="animate-hangover-strobe pointer-events-none fixed inset-0 z-30" />
-          <HangoverRain active stage={hangoverStage} />
           <div className="pointer-events-none fixed inset-x-0 top-14 z-40 flex justify-center">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-[#F5C542]/55 bg-[#160B29]/92 px-3.5 py-1 text-xs font-extrabold tracking-wide text-[#FCE38A] shadow-[0_6px_24px_rgba(0,0,0,0.75)] backdrop-blur-md tabular-nums">
               <Wine className="h-3.5 w-3.5 text-[#F5C542]" />

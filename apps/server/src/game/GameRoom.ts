@@ -976,7 +976,7 @@ export class GameRoom {
       player.privateState.usedPowerUpThisRound = true;
 
       const existingBursts = target.privateState.spamBursts ?? [];
-      const count = existingBursts.length === 0 ? 7 : 5;
+      const count = existingBursts.length === 0 ? 10 : 6;
       target.privateState.spamBursts = [
         ...existingBursts,
         { id: crypto.randomUUID(), fromName: player.name, count },

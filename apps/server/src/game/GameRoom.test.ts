@@ -655,6 +655,8 @@ describe('GameRoom Engine', () => {
     room.returnToLobby('p1');
     room.updateSettings('p1', { gameMode: 'chaotic', roundsCount: 10 });
     await room.startGame('p1');
+    // Ensure round 1 isn't flash_options (where power-ups are intentionally disabled)
+    (room as unknown as { currentRoundType: string }).currentRoundType = 'song_classic';
     priv.enterPlayingPhase();
 
     assert.equal(room.usePowerUp('p1', 'hint').ok, false);
@@ -667,10 +669,10 @@ describe('GameRoom Engine', () => {
     const p4HangoverMs = (p4.player.hangoverUntil ?? 0) - t1;
     assert.ok(p4HangoverMs >= 29_000 && p4HangoverMs <= 31_500, `Expected ~30s stacked hangover, got ${p4HangoverMs}ms`);
 
-    // p3 casts Fără Număr! on p4 -> 7 pop-ups burst queued on p4's private state
+    // p3 casts Fără Număr! on p4 -> 10 pop-ups burst queued on p4's private state
     assert.equal(room.usePowerUp('p3', 'spam', p4.player.id).ok, true);
     assert.equal(p4.player.privateState.spamBursts?.length, 1);
-    assert.equal(p4.player.privateState.spamBursts?.[0].count, 7);
+    assert.equal(p4.player.privateState.spamBursts?.[0].count, 10);
   });
 
   it('resolves secret Taxă de Rege across direct +, backfire -, equal split, chain C->A->B, and cycles', async () => {
