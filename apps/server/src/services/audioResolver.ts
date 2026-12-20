@@ -25,6 +25,7 @@ interface DeezerFetchOutcome {
 
 export class AudioPreviewResolver {
   private readonly cache = new Map<string, ResolvedAudio>();
+  private readonly inFlight = new Map<string, Promise<ResolvedAudio | null>>();
 
   private pruneExpiredCache(now: number) {
     if (this.cache.size <= MAX_CACHE_ENTRIES / 2) return;
@@ -52,6 +53,19 @@ export class AudioPreviewResolver {
       this.cache.delete(cacheKey);
     }
 
+    const existingPromise = this.inFlight.get(cacheKey);
+    if (existingPromise) {
+      return existingPromise;
+    }
+
+    const promise = this.resolveUncached(song, cacheKey).finally(() => {
+      this.inFlight.delete(cacheKey);
+    });
+    this.inFlight.set(cacheKey, promise);
+    return promise;
+  }
+
+  private async resolveUncached(song: CatalogSong, cacheKey: string): Promise<ResolvedAudio | null> {
     let resolved: ResolvedAudio | null = null;
     let shortDeezerFallback: ResolvedAudio | null = null;
 
@@ -120,7 +134,8 @@ export class AudioPreviewResolver {
   private async fetchDeezerTrack(
     trackId: string,
     defaultExternalUrl: string,
-    defaultCover: string | null
+    defaultCover: string | null,
+    attempt = 0
   ): Promise<DeezerFetchOutcome | null> {
     try {
       const controller = new AbortController();
@@ -129,13 +144,22 @@ export class AudioPreviewResolver {
         signal: controller.signal,
       });
       clearTimeout(timeout);
+      if (resp.status === 429 && attempt < 1) {
+        await new Promise((r) => setTimeout(r, 400 + Math.floor(Math.random() * 250)));
+        return this.fetchDeezerTrack(trackId, defaultExternalUrl, defaultCover, attempt + 1);
+      }
       if (!resp.ok) return null;
       const data = (await resp.json()) as {
         preview?: string;
         link?: string;
         album?: { cover_big?: string; cover_medium?: string };
-        error?: unknown;
+        error?: { code?: number; message?: string };
       };
+      if (data.error?.code === 4 && attempt < 1) {
+        // Deezer Quota limit exceeded (50 req / 5s) — brief jittered retry once before falling back to iTunes
+        await new Promise((r) => setTimeout(r, 450 + Math.floor(Math.random() * 250)));
+        return this.fetchDeezerTrack(trackId, defaultExternalUrl, defaultCover, attempt + 1);
+      }
       if (data.error || !data.preview) return null;
 
       // Guard against corrupt/truncated Deezer tail stubs (e.g. Antalya 1s/16KB, Bambolera 8s/127KB, Formula 1 9s/144KB)

@@ -7,22 +7,13 @@ import {
   Crown,
   Flag,
   Headphones,
-  Lightbulb,
-  ListChecks,
   Lock,
-  Megaphone,
-  Mic,
   Minus,
-  Music,
   Plus,
-  Scale,
   Send,
   Smartphone,
-  Sparkles,
   Square,
   Volume2,
-  Wine,
-  X,
   XCircle,
   Zap,
 } from 'lucide-react';
@@ -35,132 +26,16 @@ import {
   type RoundType,
 } from '@regele/shared';
 import { sfx } from '../lib/sfx.js';
-import { MoneyRain } from './MoneyRain.js';
 import { PlayerAvatar } from './PlayerAvatar.js';
-
-type SabotageType = 'freeze' | 'hangover' | 'tax' | 'spam';
-
-interface ActiveSpamPopup {
-  id: string;
-  headline: string;
-  subtitle: string;
-  topPct: number;
-  leftPct: number;
-  rotateDeg: number;
-  closeSide: 'left' | 'right';
-}
-
-const SPAM_SLOTS: Array<{ topPct: number; leftPct: number; rotateDeg: number; closeSide: 'left' | 'right' }> = [
-  { topPct: 12, leftPct: 5, rotateDeg: -3.5, closeSide: 'right' },
-  { topPct: 52, leftPct: 13, rotateDeg: 3, closeSide: 'left' },
-  { topPct: 28, leftPct: 16, rotateDeg: -2.5, closeSide: 'right' },
-  { topPct: 68, leftPct: 4, rotateDeg: 4, closeSide: 'left' },
-  { topPct: 20, leftPct: 7, rotateDeg: 2.5, closeSide: 'left' },
-  { topPct: 42, leftPct: 4, rotateDeg: -4, closeSide: 'right' },
-  { topPct: 60, leftPct: 15, rotateDeg: -2, closeSide: 'right' },
-  { topPct: 16, leftPct: 14, rotateDeg: 3.5, closeSide: 'left' },
-  { topPct: 36, leftPct: 10, rotateDeg: 2, closeSide: 'left' },
-  { topPct: 64, leftPct: 9, rotateDeg: -3, closeSide: 'right' },
-];
-
-const SPAM_HEADLINES = [
-  'FĂRĂ NUMĂR!',
-  'SĂ MOARĂ DUȘMANII!',
-  'PENTRU ȘEFU’ BANILOR!',
-  'DIN PARTEA NAȘULUI!',
-  'SE ȘTIE VALOAREA!',
-  'ARUNCĂ CU BANI!',
-  'DEDICAȚIE SPECIALĂ!',
-  'SĂ CÂNTE FORMAȚIA!',
-  'DIN SUFLET ȘI VALOARE!',
-  'LA MULTI ANI, BOSS!',
-];
-
-const SABOTAGE_META: Record<
-  SabotageType,
-  { title: string; pickerTitle: string; ctaLabel: string; accentBorder: string; accentBg: string; accentPill: string }
-> = {
-  freeze: {
-    title: 'Sechestru',
-    pickerTitle: 'SECHESTRU · ALEGE ȚINTA',
-    ctaLabel: 'Sechestru',
-    accentBorder: 'border-slate-400/40 hover:border-slate-300',
-    accentBg: 'bg-slate-900/55',
-    accentPill: 'bg-slate-400/20 text-slate-100',
-  },
-  hangover: {
-    title: 'Mahmureală',
-    pickerTitle: 'MAHMUREALĂ · ALEGE ȚINTA',
-    ctaLabel: 'Mahmureală',
-    accentBorder: 'border-purple-400/35 hover:border-purple-300',
-    accentBg: 'bg-purple-950/40',
-    accentPill: 'bg-purple-400/20 text-purple-200',
-  },
-  tax: {
-    title: 'Taxă de Rege',
-    pickerTitle: 'TAXĂ DE REGE · ALEGE ȚINTA',
-    ctaLabel: 'Taxează',
-    accentBorder: 'border-[#F5C542]/40 hover:border-[#F5C542]',
-    accentBg: 'bg-[#F5C542]/12',
-    accentPill: 'bg-[#F5C542]/25 text-[#FCE38A]',
-  },
-  spam: {
-    title: 'Fără Număr!',
-    pickerTitle: 'FĂRĂ NUMĂR! · ALEGE ȚINTA',
-    ctaLabel: 'Trimite',
-    accentBorder: 'border-rose-400/40 hover:border-rose-300',
-    accentBg: 'bg-rose-950/40',
-    accentPill: 'bg-rose-400/20 text-rose-200',
-  },
-};
-
-function getRoundChallengeMeta(roundType: RoundType) {
-  switch (roundType) {
-    case 'song_options':
-      return {
-        title: 'Ghicește Piesa',
-        placeholder: '',
-        Icon: ListChecks,
-      };
-    case 'artist_classic':
-      return {
-        title: 'Ghicește Artistul',
-        placeholder: 'Numele artistului...',
-        Icon: Mic,
-      };
-    case 'artist_options':
-      return {
-        title: 'Ghicește Artistul',
-        placeholder: '',
-        Icon: Mic,
-      };
-    case 'true_false':
-      return {
-        title: 'Adevărat sau Fals',
-        placeholder: '',
-        Icon: Scale,
-      };
-    case 'year_slider':
-      return {
-        title: 'Ghicește Anul',
-        placeholder: '',
-        Icon: Calendar,
-      };
-    case 'flash_options':
-      return {
-        title: 'Rundă Fulger',
-        placeholder: '',
-        Icon: Zap,
-      };
-    case 'song_classic':
-    default:
-      return {
-        title: 'Ghicește Piesa',
-        placeholder: 'Numele manelei...',
-        Icon: Music,
-      };
-  }
-}
+import {
+  getRoundChallengeMeta,
+  SPAM_HEADLINES,
+  SPAM_SLOTS,
+  type ActiveSpamPopup,
+  type SabotageType,
+} from './game/gameConstants.js';
+import { SabotageOverlays } from './game/SabotageOverlays.js';
+import { PowerUpSheet } from './game/PowerUpSheet.js';
 
 interface GameScreenProps {
   room: PublicRoomSnapshot;
@@ -565,18 +440,20 @@ export function GameScreen({
               <Minus className="h-4 w-4" />
             </button>
 
-            <input
-              type="range"
-              tabIndex={isGhost ? -1 : undefined}
-              min={yearMin}
-              max={yearMax}
-              step={1}
-              value={selectedYear}
-              readOnly={isGhost}
-              disabled={!isGhost && isFrozen}
-              onChange={isGhost ? undefined : (e) => setSelectedYear(Number(e.target.value))}
-              className="slider-royal min-w-0 flex-1"
-            />
+            {isGhost ? (
+              <div className="slider-royal min-w-0 flex-1" aria-hidden="true" />
+            ) : (
+              <input
+                type="range"
+                min={yearMin}
+                max={yearMax}
+                step={1}
+                value={selectedYear}
+                disabled={isFrozen}
+                onChange={(e) => setSelectedYear(Number(e.target.value))}
+                className="slider-royal min-w-0 flex-1"
+              />
+            )}
 
             <button
               type="button"
@@ -750,7 +627,7 @@ export function GameScreen({
                   {String.fromCharCode(65 + idx)}
                 </span>
                 <span
-                  className={`line-clamp-1 leading-tight transition-all ${
+                  className={`line-clamp-2 leading-tight transition-all ${
                     isHungover ? 'blur-[8.5px] select-none' : ''
                   }`}
                 >
@@ -810,61 +687,82 @@ export function GameScreen({
           </AnimatePresence>
         )}
 
-        <form onSubmit={isGhost ? undefined : handleGuessSubmit} className="flex items-center gap-2">
-          {modeHasPowerUps && (
-            <button
-              type="button"
-              tabIndex={isGhost ? -1 : undefined}
-              disabled={isGhost || !canUsePowerUp}
-              onClick={
-                isGhost
-                  ? undefined
-                  : () => {
-                      setTargetPickerType(null);
-                      setPowerUpOpen(true);
-                    }
+        {isGhost ? (
+          <div className="flex items-center gap-2" aria-hidden="true">
+            {modeHasPowerUps && (
+              <div
+                className={`flex h-14 shrink-0 items-center gap-1 rounded-2xl border px-3.5 text-sm font-extrabold ${
+                  canUsePowerUp
+                    ? 'border-[#F5C542]/60 bg-gradient-to-b from-[#F5C542]/25 to-[#B87D14]/20 text-[#FCE38A]'
+                    : 'border-white/10 bg-black/35 text-[#C8B998]/40'
+                }`}
+              >
+                <Zap className="h-4.5 w-4.5 text-[#F5C542]" />
+                <span>{self.tokensLeft}</span>
+              </div>
+            )}
+
+            <div className="flex h-14 min-w-0 flex-1 items-center overflow-hidden rounded-2xl border border-[#F5C542]/40 bg-[#120920]/95 px-4 text-base font-semibold text-[#FBF7EE]/65">
+              <span className="truncate blur-[4px] select-none">
+                {guessText ? '•'.repeat(Math.min(18, guessText.length)) : '••••••••••••'}
+              </span>
+            </div>
+
+            <div className="btn-gold-24k flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl">
+              <Send className="h-5 w-5" />
+            </div>
+          </div>
+        ) : (
+          <form onSubmit={handleGuessSubmit} className="flex items-center gap-2">
+            {modeHasPowerUps && (
+              <button
+                type="button"
+                disabled={!canUsePowerUp}
+                onClick={() => {
+                  setTargetPickerType(null);
+                  setPowerUpOpen(true);
+                }}
+                className={`flex h-14 shrink-0 items-center gap-1 rounded-2xl border px-3.5 text-sm font-extrabold transition-all active:scale-95 ${
+                  canUsePowerUp
+                    ? 'border-[#F5C542]/60 bg-gradient-to-b from-[#F5C542]/25 to-[#B87D14]/20 text-[#FCE38A] shadow-lg shadow-[#F5C542]/15'
+                    : 'border-white/10 bg-black/35 text-[#C8B998]/40'
+                }`}
+                title="Power-up-uri"
+              >
+                <Zap className="h-4.5 w-4.5 text-[#F5C542]" />
+                <span>{self.tokensLeft}</span>
+              </button>
+            )}
+
+            <input
+              ref={inputRef}
+              type="text"
+              value={guessText}
+              onChange={(e) => setGuessText(e.target.value)}
+              disabled={isFrozen}
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              enterKeyHint="send"
+              placeholder={
+                isHungover ? '••••••••••••' : challengeMeta.placeholder || 'Numele manelei...'
               }
-              className={`flex h-14 shrink-0 items-center gap-1 rounded-2xl border px-3.5 text-sm font-extrabold transition-all active:scale-95 ${
-                canUsePowerUp
-                  ? 'border-[#F5C542]/60 bg-gradient-to-b from-[#F5C542]/25 to-[#B87D14]/20 text-[#FCE38A] shadow-lg shadow-[#F5C542]/15'
-                  : 'border-white/10 bg-black/35 text-[#C8B998]/40'
+              className={`h-14 min-w-0 flex-1 rounded-2xl border border-[#F5C542]/40 bg-[#120920]/95 px-4 text-base font-semibold text-[#FBF7EE] placeholder:text-[#A99B7D]/55 focus:border-[#F5C542] focus:outline-none focus:ring-2 focus:ring-[#F5C542]/25 ${
+                isHungover ? 'hangover-input-mask' : ''
               }`}
-              title={isGhost ? undefined : 'Power-up-uri'}
+            />
+
+            <button
+              type="submit"
+              disabled={isFrozen || !guessText.trim()}
+              aria-label="Trimite răspuns"
+              className="btn-gold-24k flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl"
             >
-              <Zap className="h-4.5 w-4.5 text-[#F5C542]" />
-              <span>{self.tokensLeft}</span>
+              <Send className="h-5 w-5" />
             </button>
-          )}
-
-          <input
-            ref={isGhost ? undefined : inputRef}
-            type={isHungover ? 'password' : 'text'}
-            tabIndex={isGhost ? -1 : undefined}
-            value={guessText}
-            readOnly={isGhost}
-            onChange={isGhost ? undefined : (e) => setGuessText(e.target.value)}
-            disabled={!isGhost && isFrozen}
-            autoComplete="off"
-            autoCorrect="off"
-            autoCapitalize="off"
-            spellCheck={false}
-            enterKeyHint="send"
-            placeholder={
-              isHungover ? '••••••••••••' : challengeMeta.placeholder || 'Numele manelei...'
-            }
-            className="h-14 min-w-0 flex-1 rounded-2xl border border-[#F5C542]/40 bg-[#120920]/95 px-4 text-base font-semibold text-[#FBF7EE] placeholder:text-[#A99B7D]/55 focus:border-[#F5C542] focus:outline-none focus:ring-2 focus:ring-[#F5C542]/25"
-          />
-
-          <button
-            type={isGhost ? 'button' : 'submit'}
-            tabIndex={isGhost ? -1 : undefined}
-            disabled={!isGhost && (isFrozen || !guessText.trim())}
-            aria-label={isGhost ? undefined : 'Trimite răspuns'}
-            className="btn-gold-24k flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl"
-          >
-            <Send className="h-5 w-5" />
-          </button>
-        </form>
+          </form>
+        )}
 
         {/* Discreet Give-Up Trigger */}
         <div className="flex justify-center pt-0.5">
@@ -892,10 +790,10 @@ export function GameScreen({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0, scale: 1.03 }}
           transition={{ duration: 0.16, ease: 'easeOut' }}
-          className="relative flex h-[100dvh] flex-col items-center justify-center px-6 text-center"
+          className="relative flex min-h-vvh flex-col items-center justify-center px-6 text-center"
         >
           {isHost && (
-            <div className="fixed top-safe-3 left-3.5 z-40">
+            <div className="absolute top-safe-3 left-3.5 z-40">
               <button
                 type="button"
                 onClick={handleEndClick}
@@ -969,13 +867,13 @@ export function GameScreen({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.16, ease: 'easeOut' }}
-          className={`relative h-[100dvh] w-full overflow-hidden ${
+          className={`relative h-vvh w-full overflow-y-auto overflow-x-hidden ${
             isHungover
               ? 'shadow-[inset_0_0_80px_rgba(168,85,247,0.36),inset_0_0_36px_rgba(245,197,66,0.22)]'
               : ''
           }`}
         >
-        <div className="mx-auto flex h-full max-w-xl flex-col justify-between px-3.5 pb-safe-3 pt-safe-3">
+        <div className="mx-auto flex min-h-full max-w-xl flex-col justify-between px-3.5 pb-safe-3 pt-safe-3">
       {/* Top Status Strip (volume + report buttons live fixed top-right) */}
       <div
         className={`flex shrink-0 items-center justify-between gap-2 ${
@@ -1313,426 +1211,33 @@ export function GameScreen({
       </div>
       </div>
 
-      {/* Full-Screen Royal Wrought-Iron Prison Bars Slamming Down during Sechestru (brushed gunmetal grey + subtle 24K gold forged collars) */}
-      <AnimatePresence>
-        {isFrozen && !self.hasGuessedCurrent && !self.lockedOutCurrent && (
-          <motion.div
-            initial={{ y: '-100%', opacity: 0.6 }}
-            animate={{ y: 0, opacity: 1 }}
-            exit={{ y: '-100%', opacity: 0 }}
-            transition={{ type: 'spring', stiffness: 250, damping: 24 }}
-            className="fixed inset-0 z-45 flex items-center justify-center overflow-hidden bg-[#090512]/62 backdrop-blur-[1.5px] select-none"
-          >
-            {/* Vertical Forged Gunmetal-Grey Iron Bars with Subtle Collar Rings */}
-            <div className="pointer-events-none absolute inset-0 flex justify-evenly px-2">
-              {[0, 1, 2, 3, 4, 5, 6].map((barIdx) => (
-                <div
-                  key={barIdx}
-                  className="relative h-full w-3.5 sm:w-4.5 shadow-[5px_0_18px_rgba(0,0,0,0.9),-2px_0_10px_rgba(0,0,0,0.7)]"
-                  style={{
-                    background:
-                      'linear-gradient(90deg, #0b0d12 0%, #2d3340 24%, #8d97a8 46%, #454d5e 68%, #090b10 100%)',
-                  }}
-                >
-                  {/* Brushed steel specular line */}
-                  <div className="absolute inset-y-0 left-[42%] w-[1.5px] bg-white/32" />
-                  {/* Subtle forged gunmetal + hairline gold collar rings */}
-                  <div className="absolute top-[15.2%] -inset-x-[2px] h-1.5 rounded-sm border-y border-[#F5C542]/45 bg-gradient-to-r from-[#1f242e] via-[#6b7280] to-[#11141a]" />
-                  <div className="absolute top-[19.4%] -inset-x-[2px] h-1.5 rounded-sm border-y border-[#F5C542]/45 bg-gradient-to-r from-[#1f242e] via-[#6b7280] to-[#11141a]" />
-                  <div className="absolute top-[81.2%] -inset-x-[2px] h-1.5 rounded-sm border-y border-[#F5C542]/45 bg-gradient-to-r from-[#1f242e] via-[#6b7280] to-[#11141a]" />
-                  <div className="absolute top-[85.4%] -inset-x-[2px] h-1.5 rounded-sm border-y border-[#F5C542]/45 bg-gradient-to-r from-[#1f242e] via-[#6b7280] to-[#11141a]" />
-                </div>
-              ))}
-            </div>
+      <SabotageOverlays
+        isFrozen={isFrozen}
+        frozenByName={self.frozenByName}
+        frozenDurationMs={self.frozenDurationMs}
+        freezeRemainingSec={freezeRemainingSec}
+        isHungover={isHungover}
+        hangoverRemainingSec={hangoverRemainingSec}
+        isRoundFinishedForSelf={isRoundFinishedForSelf}
+        spamMoneyBurstKey={spamMoneyBurstKey}
+        activeSpamPopups={activeSpamPopups}
+        onDismissSpamPopup={(id) =>
+          setActiveSpamPopups((prev) => prev.filter((item) => item.id !== id))
+        }
+      />
 
-            {/* Top & Bottom Heavy Forged Grey Steel Cross-Beams with Fine Gold Etched Seam + Rivets */}
-            {[16, 82].map((topPct) => (
-              <div
-                key={topPct}
-                style={{
-                  top: `${topPct}%`,
-                  background:
-                    'linear-gradient(180deg, #0e1118 0%, #3d4554 32%, #8690a0 50%, #323946 74%, #0b0d13 100%)',
-                }}
-                className="pointer-events-none absolute inset-x-0 flex h-6 sm:h-7 items-center justify-evenly border-y border-[#F5C542]/30 px-2 shadow-[0_10px_24px_rgba(0,0,0,0.85)]"
-              >
-                {[0, 1, 2, 3, 4, 5, 6].map((rIdx) => (
-                  <span
-                    key={rIdx}
-                    className="h-3 w-3 rounded-full border border-black/80 bg-gradient-to-br from-slate-200 via-slate-400 to-slate-800 shadow-[0_0_0_1px_rgba(245,197,66,0.28)]"
-                  />
-                ))}
-              </div>
-            ))}
-
-            {/* Central Royal Vault / Jail Placard matching dark-velvet & 24K gold aesthetic */}
-            <div className="card-royal-glow relative z-10 mx-4 w-full max-w-xs rounded-3xl border border-[#F5C542]/45 px-5 py-4 text-center shadow-[0_22px_55px_rgba(0,0,0,0.92)]">
-              <div className="mx-auto mb-2.5 flex h-12 w-12 items-center justify-center rounded-2xl border border-[#F5C542]/45 bg-gradient-to-b from-slate-700/80 to-slate-900/95 shadow-[inset_0_1px_1px_rgba(255,255,255,0.25),0_0_18px_rgba(245,197,66,0.22)]">
-                <Lock className="h-5.5 w-5.5 text-[#FCE38A]" />
-              </div>
-              <div className="font-royal text-base sm:text-lg font-black tracking-wider text-gold-24k">
-                SECHESTRU DE LA {self.frozenByName?.toUpperCase()}!
-              </div>
-              <p className="mt-1 text-xs font-extrabold text-[#E6D5A9]/90 tabular-nums">
-                După gratii încă {freezeRemainingSec.toFixed(1)}s
-              </p>
-              <div className="mx-auto mt-3 h-2 w-44 overflow-hidden rounded-full border border-white/10 bg-black/60">
-                <div
-                  className="h-full bg-gradient-to-r from-slate-400 via-[#F5C542] to-[#FCE38A] transition-all duration-75"
-                  style={{
-                    width: `${Math.min(
-                      100,
-                      (freezeRemainingSec /
-                        Math.max(10, (self?.frozenDurationMs ?? 10_000) / 1000)) *
-                        100
-                    )}%`,
-                  }}
-                />
-              </div>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Nightclub Color Strobe + Liquid SVG Wobble Filter + Unblurred Live Timer Pill */}
-      {isHungover && (
-        <>
-          <svg
-            aria-hidden="true"
-            width="0"
-            height="0"
-            className="pointer-events-none fixed h-0 w-0 overflow-hidden"
-          >
-            <defs>
-              <filter id="drunk-wobble" x="-22%" y="-22%" width="144%" height="144%">
-                <feTurbulence
-                  type="fractalNoise"
-                  baseFrequency="0.014 0.036"
-                  numOctaves="1"
-                  seed="3"
-                  result="noise"
-                >
-                  <animate
-                    attributeName="baseFrequency"
-                    values="0.012 0.032; 0.022 0.052; 0.015 0.04; 0.024 0.03; 0.012 0.032"
-                    dur="2.4s"
-                    repeatCount="indefinite"
-                  />
-                </feTurbulence>
-                <feDisplacementMap
-                  in="SourceGraphic"
-                  in2="noise"
-                  scale="16"
-                  xChannelSelector="R"
-                  yChannelSelector="G"
-                />
-              </filter>
-            </defs>
-          </svg>
-          <div className="animate-hangover-strobe pointer-events-none fixed inset-0 z-30" />
-          <div className="pointer-events-none fixed inset-x-0 top-safe-14 z-40 flex justify-center">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#F5C542]/55 bg-[#160B29]/92 px-3.5 py-1 text-xs font-extrabold tracking-wide text-[#FCE38A] shadow-[0_6px_24px_rgba(0,0,0,0.75)] backdrop-blur-md tabular-nums">
-              <Wine className="h-3.5 w-3.5 text-[#F5C542]" />
-              Mahmureală · {hangoverRemainingSec.toFixed(1)}s
-            </span>
-          </div>
-        </>
-      )}
-
-      {/* Brief intense money-rain burst right when hit by "Fără Număr!" */}
-      {spamMoneyBurstKey > 0 && !isRoundFinishedForSelf && (
-        <MoneyRain key={`spam-rain-${spamMoneyBurstKey}`} active burst zIndexClass="z-[43]" />
-      )}
-
-      {/* "Fără Număr!" Pop-up Storm Overlay — victim must dismiss every dedication to continue! */}
-      <AnimatePresence>
-        {activeSpamPopups.length > 0 && !self.hasGuessedCurrent && !self.lockedOutCurrent && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-30 bg-black/30 backdrop-blur-[2px]"
-          >
-            <div className="pointer-events-none flex justify-center pt-safe-14">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#F5C542]/65 bg-[#190D2E]/95 px-3.5 py-1 text-xs font-extrabold text-[#FCE38A] shadow-xl">
-                <Megaphone className="h-3.5 w-3.5 text-[#F5C542]" />
-                Închide dedicațiile ({activeSpamPopups.length})
-              </span>
-            </div>
-
-            {activeSpamPopups.map((popup, idx) => (
-              <motion.div
-                key={popup.id}
-                initial={{ scale: 0.65, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1, rotate: popup.rotateDeg }}
-                exit={{ scale: 0.5, opacity: 0 }}
-                transition={{ duration: 0.16 }}
-                style={{
-                  top: `${popup.topPct}%`,
-                  left: `${popup.leftPct}%`,
-                  zIndex: 31 + Math.min(idx, 11),
-                }}
-                className="fixed w-[min(80vw,285px)] rounded-2xl border-2 border-[#F5C542] bg-gradient-to-br from-[#2B144A]/98 via-[#1A0B30]/98 to-[#2F1A06]/98 p-3.5 shadow-[0_12px_36px_rgba(0,0,0,0.8),0_0_25px_rgba(245,197,66,0.35)]"
-              >
-                <div
-                  className={`flex items-start justify-between gap-2 ${
-                    popup.closeSide === 'left' ? 'flex-row-reverse' : ''
-                  }`}
-                >
-                  <div className={popup.closeSide === 'left' ? 'text-right' : 'text-left'}>
-                    <div className="font-royal text-sm sm:text-base font-black tracking-wide text-gold-24k">
-                      {popup.headline}
-                    </div>
-                    <div className="mt-0.5 text-[11px] font-bold text-[#E6D5A9]/90">
-                      {popup.subtitle}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setActiveSpamPopups((prev) => prev.filter((item) => item.id !== popup.id))
-                    }
-                    aria-label="Închide dedicația"
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#F5C542]/60 bg-[#F5C542]/20 text-[#FFF4C2] transition-all hover:bg-[#F5C542]/35 active:scale-90"
-                  >
-                    <X className="h-4.5 w-4.5" />
-                  </button>
-                </div>
-              </motion.div>
-            ))}
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Power-Up Selection Bottom Sheet (Clasic: 2 helper + 2 sabotage · Haotic: 4 sabotage) */}
-      <AnimatePresence>
-        {powerUpOpen && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={() => setPowerUpOpen(false)}
-            className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-3 backdrop-blur-sm"
-          >
-            <motion.div
-              initial={{ y: 80, opacity: 0 }}
-              animate={{ y: 0, opacity: 1 }}
-              exit={{ y: 80, opacity: 0 }}
-              onClick={(e) => e.stopPropagation()}
-              className="card-royal-glow w-full max-w-md rounded-3xl p-4"
-            >
-              <div className="mb-3 flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Sparkles className="h-4 w-4 text-[#F5C542]" />
-                  <h3 className="font-royal text-sm font-extrabold tracking-wider text-gold-24k">
-                    {targetPickerType
-                      ? SABOTAGE_META[targetPickerType].pickerTitle
-                      : `POWER-UP-URI (${self.tokensLeft} ${self.tokensLeft === 1 ? 'JETON' : 'JETOANE'})`}
-                  </h3>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setPowerUpOpen(false)}
-                  className="rounded-lg p-1 text-[#C8B998] hover:text-white"
-                >
-                  <X className="h-5 w-5" />
-                </button>
-              </div>
-
-              {targetPickerType ? (
-                <div className="space-y-2">
-                  {targetableRivals.length === 0 ? (
-                    <p className="py-4 text-center text-xs text-[#C8B998]">
-                      Nu există adversari eligibili în acest moment.
-                    </p>
-                  ) : (
-                    targetableRivals.map((rival) => {
-                      const meta = SABOTAGE_META[targetPickerType];
-                      const rivalFrozenSec =
-                        rival.frozenUntil && rival.frozenUntil > nowMs
-                          ? Math.ceil((rival.frozenUntil - nowMs) / 1000)
-                          : 0;
-                      const rivalHungoverSec =
-                        rival.hangoverUntil && rival.hangoverUntil > nowMs
-                          ? Math.ceil((rival.hangoverUntil - nowMs) / 1000)
-                          : 0;
-                      return (
-                        <button
-                          key={rival.id}
-                          type="button"
-                          onClick={() => {
-                            onUsePowerUp(targetPickerType, rival.id);
-                            setPowerUpOpen(false);
-                            setTargetPickerType(null);
-                          }}
-                          className={`flex w-full items-center justify-between rounded-2xl border px-4 py-3 text-left transition-all active:scale-98 ${meta.accentBorder} ${meta.accentBg}`}
-                        >
-                          <div className="flex items-center gap-2.5">
-                            <PlayerAvatar
-                              avatar={rival.avatar}
-                              size={36}
-                              crown={leaderScore > 0 && rival.score === leaderScore}
-                            />
-                            <div>
-                              <div className="flex items-center gap-1.5">
-                                <span className="text-sm font-bold text-[#FBF7EE]">{rival.name}</span>
-                                {leaderScore > 0 && rival.score === leaderScore && (
-                                  <span className="inline-flex items-center gap-0.5 rounded-full bg-[#F5C542]/25 px-1.5 py-0.5 text-[10px] font-extrabold text-[#FCE38A]">
-                                    <Crown className="h-2.5 w-2.5 text-[#F5C542]" /> #1
-                                  </span>
-                                )}
-                              </div>
-                              <div className="flex items-center gap-2 text-[11px] text-[#D8C9A4]/80">
-                                <span>{rival.score.toLocaleString('ro-RO')} pct</span>
-                                {rivalFrozenSec > 0 && (
-                                  <span className="text-cyan-300 font-bold">
-                                    · Sechestru {rivalFrozenSec}s
-                                  </span>
-                                )}
-                                {rivalHungoverSec > 0 && (
-                                  <span className="text-purple-300 font-bold">
-                                    · Mahmur {rivalHungoverSec}s
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-                          <span
-                            className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1 text-xs font-extrabold ${meta.accentPill}`}
-                          >
-                            {meta.ctaLabel}
-                          </span>
-                        </button>
-                      );
-                    })
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setTargetPickerType(null)}
-                    className="mt-1 w-full rounded-xl border border-white/10 py-2 text-xs font-bold text-[#C8B998]"
-                  >
-                    ← Înapoi
-                  </button>
-                </div>
-              ) : isChaoticMode ? (
-                /* HAOTIC: 4 Sabotage Power-Ups */
-                <div className="grid grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    disabled={targetableRivals.length === 0}
-                    onClick={() => setTargetPickerType('freeze')}
-                    className="flex flex-col items-start rounded-2xl border border-slate-400/40 bg-slate-900/55 p-3.5 text-left transition-all hover:border-slate-300 disabled:opacity-40 active:scale-95"
-                  >
-                    <Lock className="mb-1.5 h-5 w-5 text-slate-200" />
-                    <span className="text-sm font-extrabold text-[#FBF7EE]">Sechestru</span>
-                    <span className="mt-0.5 text-[11px] text-[#C8B998]">
-                      Blochează un rival 10s
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={targetableRivals.length === 0}
-                    onClick={() => setTargetPickerType('hangover')}
-                    className="flex flex-col items-start rounded-2xl border border-purple-400/35 bg-purple-950/35 p-3.5 text-left transition-all hover:border-purple-300 disabled:opacity-40 active:scale-95"
-                  >
-                    <Wine className="mb-1.5 h-5 w-5 text-purple-300" />
-                    <span className="text-sm font-extrabold text-[#FBF7EE]">Mahmureală</span>
-                    <span className="mt-0.5 text-[11px] text-[#C8B998]">
-                      Încețoșează ecranul 15s
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={targetableRivals.length === 0}
-                    onClick={() => setTargetPickerType('tax')}
-                    className="flex flex-col items-start rounded-2xl border border-[#F5C542]/40 bg-[#F5C542]/12 p-3.5 text-left transition-all hover:border-[#F5C542] disabled:opacity-40 active:scale-95"
-                  >
-                    <Coins className="mb-1.5 h-5 w-5 text-[#F5C542]" />
-                    <span className="text-sm font-extrabold text-[#FBF7EE]">Taxă de Rege</span>
-                    <span className="mt-0.5 text-[11px] text-[#C8B998]">
-                      Iei punctele rivalului
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={targetableRivals.length === 0}
-                    onClick={() => setTargetPickerType('spam')}
-                    className="flex flex-col items-start rounded-2xl border border-rose-400/40 bg-rose-950/35 p-3.5 text-left transition-all hover:border-rose-300 disabled:opacity-40 active:scale-95"
-                  >
-                    <Megaphone className="mb-1.5 h-5 w-5 text-rose-300" />
-                    <span className="text-sm font-extrabold text-[#FBF7EE]">Fără Număr!</span>
-                    <span className="mt-0.5 text-[11px] text-[#C8B998]">
-                      Dedicații spam pe ecran
-                    </span>
-                  </button>
-                </div>
-              ) : (
-                /* CLASIC: 2 Helper + 2 Sabotage Power-Ups */
-                <div className="grid grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onUsePowerUp('options');
-                      setPowerUpOpen(false);
-                    }}
-                    className="flex flex-col items-start rounded-2xl border border-fuchsia-400/35 bg-fuchsia-950/35 p-3.5 text-left transition-all hover:border-fuchsia-300 active:scale-95"
-                  >
-                    <ListChecks className="mb-1.5 h-5 w-5 text-fuchsia-300" />
-                    <span className="text-sm font-extrabold text-[#FBF7EE]">Patru Ași</span>
-                    <span className="mt-0.5 text-[11px] text-[#C8B998]">
-                      Alegi din 4 titluri
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onUsePowerUp('hint');
-                      setPowerUpOpen(false);
-                    }}
-                    className="flex flex-col items-start rounded-2xl border border-amber-400/35 bg-amber-950/35 p-3.5 text-left transition-all hover:border-amber-300 active:scale-95"
-                  >
-                    <Lightbulb className="mb-1.5 h-5 w-5 text-amber-300" />
-                    <span className="text-sm font-extrabold text-[#FBF7EE]">La Ureche</span>
-                    <span className="mt-0.5 text-[11px] text-[#C8B998]">
-                      Șoptește litere din titlu
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={targetableRivals.length === 0}
-                    onClick={() => setTargetPickerType('freeze')}
-                    className="flex flex-col items-start rounded-2xl border border-slate-400/40 bg-slate-900/55 p-3.5 text-left transition-all hover:border-slate-300 disabled:opacity-40 active:scale-95"
-                  >
-                    <Lock className="mb-1.5 h-5 w-5 text-slate-200" />
-                    <span className="text-sm font-extrabold text-[#FBF7EE]">Sechestru</span>
-                    <span className="mt-0.5 text-[11px] text-[#C8B998]">
-                      Blochează un rival 10s
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={targetableRivals.length === 0}
-                    onClick={() => setTargetPickerType('tax')}
-                    className="flex flex-col items-start rounded-2xl border border-[#F5C542]/40 bg-[#F5C542]/12 p-3.5 text-left transition-all hover:border-[#F5C542] disabled:opacity-40 active:scale-95"
-                  >
-                    <Coins className="mb-1.5 h-5 w-5 text-[#F5C542]" />
-                    <span className="text-sm font-extrabold text-[#FBF7EE]">Taxă de Rege</span>
-                    <span className="mt-0.5 text-[11px] text-[#C8B998]">
-                      Iei punctele rivalului
-                    </span>
-                  </button>
-                </div>
-              )}
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <PowerUpSheet
+        open={powerUpOpen}
+        tokensLeft={self.tokensLeft}
+        isChaoticMode={isChaoticMode}
+        targetPickerType={targetPickerType}
+        targetableRivals={targetableRivals}
+        leaderScore={leaderScore}
+        nowMs={nowMs}
+        onClose={() => setPowerUpOpen(false)}
+        onSelectTargetPicker={setTargetPickerType}
+        onUsePowerUp={onUsePowerUp}
+      />
         </motion.div>
       )}
     </AnimatePresence>

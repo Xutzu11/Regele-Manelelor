@@ -1,29 +1,31 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { motion } from 'framer-motion';
 import {
   ArrowLeft,
   Check,
   Clock,
-  Copy,
   Crown,
   Disc3,
-  Download,
-  Eye,
-  EyeOff,
   Flame,
   Loader2,
   Share2,
   Trophy,
   Users,
-  Volume2,
-  VolumeX,
-  X,
   Zap,
 } from 'lucide-react';
 import type { DailyResultPayload } from '@regele/shared';
 import { PlayerAvatar } from './PlayerAvatar.js';
-import { getSharedAudio } from '../lib/audioUnlock.js';
-import { hangoverAudio } from '../lib/hangoverAudio.js';
+import { MuteToggleButton } from './MuteToggleButton.js';
+import { DailyShareModal } from './daily/DailyShareModal.js';
+import { isIOSDevice } from '../lib/audioUnlock.js';
+import {
+  copyTextToClipboard,
+  formatAvgSeconds,
+  formatCountdown,
+  formatRoDate,
+  formatSeconds,
+} from '../lib/formatters.js';
+import { useDailyLoopAudio } from '../hooks/useDailyLoopAudio.js';
 import {
   formatStreakDays,
   recordDailyOutcome,
@@ -37,35 +39,9 @@ import {
 
 interface DailyResultViewProps {
   result: DailyResultPayload;
+  initialMuted?: boolean;
   onBack: () => void;
-}
-
-function formatSeconds(ms: number): string {
-  return `${(ms / 1000).toFixed(2)}s`;
-}
-
-function formatAvgSeconds(ms: number | null): string {
-  if (ms === null) return '—';
-  return `${(ms / 1000).toFixed(1)}s`;
-}
-
-function formatCountdown(remainingMs: number): string {
-  const totalSec = Math.max(0, Math.floor(remainingMs / 1000));
-  const h = Math.floor(totalSec / 3600);
-  const m = Math.floor((totalSec % 3600) / 60);
-  const s = totalSec % 60;
-  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-}
-
-function formatRoDate(dateKey: string): string {
-  const [y, m, d] = dateKey.split('-').map(Number);
-  if (!y || !m || !d) return dateKey;
-  const dt = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
-  return new Intl.DateTimeFormat('ro-RO', {
-    day: 'numeric',
-    month: 'long',
-    timeZone: 'UTC',
-  }).format(dt);
+  onPlayToday?: () => void;
 }
 
 /**
@@ -139,18 +115,17 @@ function FallenRoyalCrown() {
   );
 }
 
-function safeSetAudioVolume(audio: HTMLAudioElement, v: number) {
-  try {
-    audio.volume = Math.max(0, Math.min(1, v));
-  } catch {}
-}
-
-export function DailyResultView({ result, onBack }: DailyResultViewProps) {
+export function DailyResultView({
+  result,
+  initialMuted = false,
+  onBack,
+  onPlayToday,
+}: DailyResultViewProps) {
   const [streak, setStreak] = useState<DailyStreakState>(() =>
     recordDailyOutcome(result.dateKey, result.attempt.guessed)
   );
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const [muted, setMuted] = useState(false);
+  const [muted, setMuted] = useState(initialMuted);
   const [shareOpen, setShareOpen] = useState(false);
   const [showSongOnCard, setShowSongOnCard] = useState(false);
   const [generatingCard, setGeneratingCard] = useState(false);
@@ -184,142 +159,12 @@ export function DailyResultView({ result, onBack }: DailyResultViewProps) {
     };
   }, []);
 
-  // Mute sync for the looping 30s song preview
-  useEffect(() => {
-    getSharedAudio().muted = muted;
-  }, [muted]);
-
-  // Smooth infinite 30s loop with gentle fade-in (1.4s) & fade-out (2.6s) on every cycle
-  useEffect(() => {
-    const url = result.song.audioUrl;
-    if (!url) return;
-
-    const audio = getSharedAudio();
-    hangoverAudio.setEnabled(false);
-
-    let cancelled = false;
-    let retries = 0;
-    let needsGesture = false;
-    const FADE_IN_SEC = 1.4;
-    const FADE_OUT_SEC = 2.6;
-
-    const applyEnvelope = () => {
-      if (!Number.isFinite(audio.duration) || audio.duration <= 4) {
-        safeSetAudioVolume(audio, 1);
-        return;
-      }
-      const t = audio.currentTime;
-      const rem = Math.max(0, audio.duration - t);
-      if (t < FADE_IN_SEC) {
-        const p = Math.max(0, Math.min(1, t / FADE_IN_SEC));
-        safeSetAudioVolume(audio, p * p);
-      } else if (rem < FADE_OUT_SEC) {
-        const p = Math.max(0, Math.min(1, rem / FADE_OUT_SEC));
-        safeSetAudioVolume(audio, Math.pow(p, 1.5));
-      } else {
-        safeSetAudioVolume(audio, 1);
-      }
-    };
-
-    const startCycle = (fromBeginning: boolean) => {
-      if (cancelled || audio.muted) return;
-      hangoverAudio.resumeIfNeeded();
-      if (fromBeginning) {
-        try {
-          audio.currentTime = 0;
-        } catch {}
-        safeSetAudioVolume(audio, 0.02);
-      } else {
-        applyEnvelope();
-      }
-      audio
-        .play()
-        .then(() => {
-          needsGesture = false;
-        })
-        .catch(() => {
-          needsGesture = true;
-        });
-    };
-
-    // Always start cleanly with fade-in (both right after finishing AND when reopening Daily!)
-    audio.pause();
-    audio.preload = 'auto';
-    audio.src = url;
-    audio.load();
-    safeSetAudioVolume(audio, 0.02);
-
-    const onCanPlay = () => {
-      audio.removeEventListener('canplay', onCanPlay);
-      startCycle(true);
-    };
-
-    const onEnded = () => {
-      if (cancelled) return;
-      startCycle(true);
-    };
-
-    const onError = () => {
-      if (cancelled) return;
-      if (retries < 2) {
-        retries += 1;
-        if (retries === 2 && !hangoverAudio.isGraphAttached()) {
-          try {
-            audio.removeAttribute('crossorigin');
-          } catch {}
-        }
-        const sep = url.includes('?') ? '&' : '?';
-        audio.src = `${url}${sep}rl=${retries}`;
-        audio.load();
-        audio.addEventListener('canplay', onCanPlay);
-      }
-    };
-
-    const onFirstGesture = () => {
-      hangoverAudio.resumeIfNeeded();
-      if (needsGesture && audio.paused) {
-        startCycle(false);
-      }
-    };
-
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible' && !cancelled && audio.paused && !audio.muted) {
-        startCycle(false);
-      }
-    };
-
-    // High-frequency envelope tick for buttery-smooth fade-in / fade-out
-    const envTimer = setInterval(() => {
-      if (!cancelled && !audio.paused) applyEnvelope();
-    }, 50);
-
-    audio.addEventListener('canplay', onCanPlay);
-    audio.addEventListener('ended', onEnded);
-    audio.addEventListener('error', onError);
-    document.addEventListener('visibilitychange', onVisibility);
-    window.addEventListener('pointerdown', onFirstGesture, { capture: true, passive: true });
-    window.addEventListener('keydown', onFirstGesture, { capture: true, passive: true });
-
-    if (audio.readyState >= 2) {
-      startCycle(true);
-    }
-
-    return () => {
-      cancelled = true;
-      clearInterval(envTimer);
-      audio.removeEventListener('canplay', onCanPlay);
-      audio.removeEventListener('ended', onEnded);
-      audio.removeEventListener('error', onError);
-      document.removeEventListener('visibilitychange', onVisibility);
-      window.removeEventListener('pointerdown', onFirstGesture, true);
-      window.removeEventListener('keydown', onFirstGesture, true);
-      audio.pause();
-      safeSetAudioVolume(audio, 1);
-    };
-  }, [result.song.audioUrl]);
+  useDailyLoopAudio(result.song.audioUrl, muted);
 
   const { attempt, song, stats, top5, dayNumber, dateKey, nextResetAt } = result;
   const remainingUntilNext = Math.max(0, nextResetAt - nowMs);
+  const isNewDayAvailable = remainingUntilNext === 0;
+  const isIos = isIOSDevice();
   const isOutsideTop5 = Boolean(attempt.guessed && attempt.rank && attempt.rank > 5);
   const activeShareCard = showSongOnCard ? shareCards.revealed : shareCards.hidden;
 
@@ -422,17 +267,21 @@ export function DailyResultView({ result, onBack }: DailyResultViewProps) {
 
   const handleCopyText = async () => {
     const text = activeShareCard?.text ?? buildDailyShareText(result, streak.currentStreak);
-    try {
-      await navigator.clipboard.writeText(text);
+    if (await copyTextToClipboard(text)) {
       setCopiedText(true);
       setTimeout(() => setCopiedText(false), 2000);
-    } catch {}
+    }
   };
 
   return (
-    <div className="mx-auto flex min-h-[100dvh] max-w-xl flex-col px-4 pb-8 pt-safe-3">
-      {/* Top Bar (Report button sits absolute top-right) */}
-      <div className="mb-4 flex items-center justify-between gap-2 pr-12">
+    <div className="relative min-h-[100dvh] w-full">
+      {song.audioUrl && (
+        <MuteToggleButton muted={muted} onToggle={() => setMuted((m) => !m)} />
+      )}
+
+      <div className="mx-auto flex min-h-[100dvh] max-w-xl flex-col px-4 pb-safe-6 pt-safe-3">
+      {/* Top Bar (Mute + Report sit absolute top-right) */}
+      <div className={`mb-4 flex items-center justify-between gap-2 ${song.audioUrl ? 'pr-24' : 'pr-12'}`}>
         <button
           type="button"
           onClick={onBack}
@@ -442,28 +291,11 @@ export function DailyResultView({ result, onBack }: DailyResultViewProps) {
           Înapoi
         </button>
 
-        <div className="flex items-center gap-2">
-          <div className="flex items-center gap-2 rounded-full border border-[#F5C542]/40 bg-[#F5C542]/12 px-3 py-1.5">
-            <Crown className="h-3.5 w-3.5 text-[#F5C542]" />
-            <span className="font-royal text-[11px] font-extrabold tracking-[0.12em] text-[#FCE38A]">
-              MANEAUA ZILEI #{dayNumber}
-            </span>
-          </div>
-
-          {song.audioUrl && (
-            <button
-              type="button"
-              onClick={() => setMuted((m) => !m)}
-              aria-label={muted ? 'Pornește sunetul' : 'Oprește sunetul'}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#F5C542]/35 bg-[#160D28]/90 text-[#FCE38A] shadow-lg active:scale-95"
-            >
-              {muted ? (
-                <VolumeX className="h-4 w-4 text-rose-400" />
-              ) : (
-                <Volume2 className="h-4 w-4 text-[#F5C542]" />
-              )}
-            </button>
-          )}
+        <div className="flex items-center gap-2 rounded-full border border-[#F5C542]/40 bg-[#F5C542]/12 px-3 py-1.5">
+          <Crown className="h-3.5 w-3.5 text-[#F5C542]" />
+          <span className="font-royal text-[11px] font-extrabold tracking-[0.12em] text-[#FCE38A]">
+            MANEAUA ZILEI #{dayNumber}
+          </span>
         </div>
       </div>
 
@@ -597,11 +429,33 @@ export function DailyResultView({ result, onBack }: DailyResultViewProps) {
             <Clock className="h-3 w-3 text-[#F5C542]" />
             Următoarea
           </div>
-          <div className="mt-1 text-sm sm:text-base font-black text-[#FBF7EE] tabular-nums">
-            {formatCountdown(remainingUntilNext)}
-          </div>
+          {isNewDayAvailable ? (
+            <button
+              type="button"
+              onClick={() => (onPlayToday ? onPlayToday() : onBack())}
+              className="mt-1 rounded-lg bg-[#F5C542]/22 px-2.5 py-0.5 text-xs font-extrabold text-[#FCE38A] transition-colors hover:bg-[#F5C542]/35 active:scale-95"
+            >
+              Joacă azi!
+            </button>
+          ) : (
+            <div className="mt-1 text-sm sm:text-base font-black text-[#FBF7EE] tabular-nums">
+              {formatCountdown(remainingUntilNext)}
+            </div>
+          )}
         </div>
       </motion.div>
+
+      {/* Midnight rollover banner when a fresh Maneaua Zilei is ready */}
+      {isNewDayAvailable && (
+        <button
+          type="button"
+          onClick={() => (onPlayToday ? onPlayToday() : onBack())}
+          className="btn-gold-24k mb-4 flex w-full items-center justify-center gap-2 rounded-2xl py-3.5 text-xs sm:text-sm font-extrabold uppercase tracking-wider"
+        >
+          <Crown className="h-4 w-4" />
+          A apărut Maneaua Zilei de azi! Joacă acum
+        </button>
+      )}
 
       {/* Top 5 Global Daily Leaderboard */}
       <motion.div
@@ -775,152 +629,24 @@ export function DailyResultView({ result, onBack }: DailyResultViewProps) {
         </button>
       </div>
 
-      {/* Share Card Image Preview Modal */}
-      <AnimatePresence>
-        {shareOpen && (activeShareCard || generatingCard) && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={() => setShareOpen(false)}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 px-4 py-5 backdrop-blur-md"
-          >
-            <motion.div
-              initial={{ opacity: 0, scale: 0.94, y: 12 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.94, y: 12 }}
-              transition={{ duration: 0.18 }}
-              onClick={(e) => e.stopPropagation()}
-              className="relative flex w-full max-w-sm flex-col items-center gap-3"
-            >
-              {/* Minimalist Spoiler Toggle + Close Button */}
-              <div className="flex w-full items-center justify-between gap-2">
-                <div className="inline-flex items-center rounded-full border border-[#F5C542]/30 bg-[#120822]/95 p-0.5">
-                  <button
-                    type="button"
-                    onClick={() => void handleToggleSpoilerMode(false)}
-                    className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-bold transition-colors ${
-                      !showSongOnCard
-                        ? 'bg-[#F5C542]/22 text-[#FCE38A]'
-                        : 'text-[#C8B998]/70 hover:text-[#FBF7EE]'
-                    }`}
-                  >
-                    <EyeOff className="h-3.5 w-3.5" />
-                    Fără spoiler
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleToggleSpoilerMode(true)}
-                    className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-bold transition-colors ${
-                      showSongOnCard
-                        ? 'bg-[#F5C542]/22 text-[#FCE38A]'
-                        : 'text-[#C8B998]/70 hover:text-[#FBF7EE]'
-                    }`}
-                  >
-                    <Eye className="h-3.5 w-3.5" />
-                    Arată piesa
-                  </button>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setShareOpen(false)}
-                  aria-label="Închide"
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#F5C542]/45 bg-[#120822]/95 text-[#FCE38A] shadow-lg transition-transform hover:scale-105 active:scale-95"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-
-              <div className="relative flex items-center justify-center">
-                {shareCards.hidden || shareCards.revealed ? (
-                  <div className="relative grid place-items-center">
-                    {shareCards.hidden && (
-                      <img
-                        src={shareCards.hidden.objectUrl}
-                        alt={`Maneaua Zilei #${dayNumber}`}
-                        className={`col-start-1 row-start-1 max-h-[62dvh] w-auto rounded-2xl border border-[#F5C542]/45 shadow-[0_24px_60px_rgba(0,0,0,0.85)] transition-opacity duration-150 ${
-                          !showSongOnCard ? 'opacity-100' : 'pointer-events-none opacity-0'
-                        }`}
-                      />
-                    )}
-                    {shareCards.revealed && (
-                      <img
-                        src={shareCards.revealed.objectUrl}
-                        alt={`Maneaua Zilei #${dayNumber}`}
-                        className={`col-start-1 row-start-1 max-h-[62dvh] w-auto rounded-2xl border border-[#F5C542]/45 shadow-[0_24px_60px_rgba(0,0,0,0.85)] transition-opacity duration-150 ${
-                          showSongOnCard ? 'opacity-100' : 'pointer-events-none opacity-0'
-                        }`}
-                      />
-                    )}
-                  </div>
-                ) : (
-                  <div className="flex h-[56dvh] w-64 items-center justify-center rounded-2xl border border-[#F5C542]/35 bg-[#120822]/90">
-                    <Loader2 className="h-7 w-7 animate-spin text-[#F5C542]" />
-                  </div>
-                )}
-              </div>
-
-              <div className="grid w-full grid-cols-2 gap-2.5">
-                {canNativeShareFile ? (
-                  <>
-                    <button
-                      type="button"
-                      disabled={!activeShareCard || generatingCard}
-                      onClick={() => void handleNativeShareCard()}
-                      className="btn-gold-24k flex items-center justify-center gap-1.5 rounded-2xl py-3.5 text-xs font-extrabold uppercase tracking-wider"
-                    >
-                      <Share2 className="h-4 w-4" />
-                      Distribuie
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!activeShareCard || generatingCard}
-                      onClick={handleDownloadCard}
-                      className="flex items-center justify-center gap-1.5 rounded-2xl border border-[#F5C542]/40 bg-[#140B24]/90 py-3.5 text-xs font-bold uppercase tracking-wider text-[#FCE38A] transition-colors hover:bg-[#F5C542]/16 active:scale-98"
-                    >
-                      {downloaded ? (
-                        <Check className="h-4 w-4 text-emerald-300" />
-                      ) : (
-                        <Download className="h-4 w-4" />
-                      )}
-                      {downloaded ? 'Salvată!' : 'Descarcă'}
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      disabled={!activeShareCard || generatingCard}
-                      onClick={handleDownloadCard}
-                      className="btn-gold-24k flex items-center justify-center gap-1.5 rounded-2xl py-3.5 text-xs font-extrabold uppercase tracking-wider"
-                    >
-                      {downloaded ? (
-                        <Check className="h-4 w-4" />
-                      ) : (
-                        <Download className="h-4 w-4" />
-                      )}
-                      {downloaded ? 'Salvată!' : 'Descarcă poza'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleCopyText()}
-                      className="flex items-center justify-center gap-1.5 rounded-2xl border border-[#F5C542]/40 bg-[#140B24]/90 py-3.5 text-xs font-bold uppercase tracking-wider text-[#FCE38A] transition-colors hover:bg-[#F5C542]/16 active:scale-98"
-                    >
-                      {copiedText ? (
-                        <Check className="h-4 w-4 text-emerald-300" />
-                      ) : (
-                        <Copy className="h-4 w-4" />
-                      )}
-                      {copiedText ? 'Copiat!' : 'Copiază text'}
-                    </button>
-                  </>
-                )}
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <DailyShareModal
+        open={shareOpen}
+        dayNumber={dayNumber}
+        showSongOnCard={showSongOnCard}
+        generatingCard={generatingCard}
+        shareCards={shareCards}
+        activeShareCard={activeShareCard}
+        canNativeShareFile={canNativeShareFile}
+        isIos={isIos}
+        downloaded={downloaded}
+        copiedText={copiedText}
+        onClose={() => setShareOpen(false)}
+        onToggleSpoilerMode={(withSong) => void handleToggleSpoilerMode(withSong)}
+        onNativeShare={() => void handleNativeShareCard()}
+        onDownload={handleDownloadCard}
+        onCopyText={() => void handleCopyText()}
+      />
+      </div>
     </div>
   );
 }

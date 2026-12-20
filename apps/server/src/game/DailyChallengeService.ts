@@ -143,6 +143,7 @@ export class DailyChallengeService {
   // Keyed by playerKey (device cookie hash — safe across shared Wi-Fi/CG-NAT and midnight rollover!)
   private readonly activeSessions = new Map<string, ActiveDailySession>();
   private readonly cachedTracks = new Map<string, ResolvedDailyTrack>();
+  private readonly persistedSongIds = new Map<string, number>();
   private readonly inFlightTracks = new Map<string, Promise<ResolvedDailyTrack>>();
   private shuffledPool: CatalogSong[] | null = null;
   private readonly countdownMs: number;
@@ -230,6 +231,7 @@ export class DailyChallengeService {
     // 2. Check persisted daily_songs table so Fly.io restarts & catalog updates NEVER change today's song!
     const persistedSongId = await this.store.getDailySongId(dateKey);
     if (persistedSongId !== null) {
+      this.persistedSongIds.set(dateKey, persistedSongId);
       const persistedSong = this.catalog.getSongById(persistedSongId);
       if (persistedSong) {
         const resolved = await this.resolver.resolve(persistedSong);
@@ -256,6 +258,7 @@ export class DailyChallengeService {
       const resolved = await this.resolver.resolve(candidate);
       if (resolved) {
         const canonicalId = await this.store.saveDailySongId(dateKey, candidate.id);
+        this.persistedSongIds.set(dateKey, canonicalId);
         let finalSong = candidate;
         let finalResolved = resolved;
         if (canonicalId !== candidate.id) {
@@ -620,8 +623,24 @@ export class DailyChallengeService {
   }
 
   /**
+   * Warm up today's persisted daily song ID from DB on startup so synchronous lookups
+   * (e.g. report tagging or Admin Panel before anyone plays Daily) stay 100% accurate.
+   */
+  public async warmupPersistedTodaySong(): Promise<void> {
+    const dateKey = getBucharestDateKey();
+    try {
+      const persistedSongId = await this.store.getDailySongId(dateKey);
+      if (persistedSongId !== null) {
+        this.persistedSongIds.set(dateKey, persistedSongId);
+      }
+    } catch {
+      // Non-fatal on startup
+    }
+  }
+
+  /**
    * Synchronous song metadata lookup for today's Maneaua Zilei (used for server-side report tagging
-   * and Admin Panel overview without leaking titles to active players).
+   * without leaking titles to active players).
    */
   public getTodaySongInfo(): { songId: number; songTitle: string; songArtist: string } | null {
     const dateKey = getBucharestDateKey();
@@ -632,6 +651,17 @@ export class DailyChallengeService {
         songTitle: cached.song.title,
         songArtist: cached.song.artistDisplay,
       };
+    }
+    const persistedId = this.persistedSongIds.get(dateKey);
+    if (persistedId !== undefined) {
+      const persistedSong = this.catalog.getSongById(persistedId);
+      if (persistedSong) {
+        return {
+          songId: persistedSong.id,
+          songTitle: persistedSong.title,
+          songArtist: persistedSong.artistDisplay,
+        };
+      }
     }
     const pool = this.getShuffledHitsPool();
     if (pool.length === 0) return null;
@@ -644,6 +674,9 @@ export class DailyChallengeService {
 
   public async getAdminTodaySummary() {
     const dateKey = getBucharestDateKey();
+    if (!this.cachedTracks.has(dateKey) && !this.persistedSongIds.has(dateKey)) {
+      await this.warmupPersistedTodaySong();
+    }
     const song = this.getTodaySongInfo();
     const board = await this.store.getBoardSnapshot(dateKey);
     return {

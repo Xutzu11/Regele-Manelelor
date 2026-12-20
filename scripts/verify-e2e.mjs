@@ -105,14 +105,14 @@ async function main() {
     assert.equal(latestHostState.phase, 'playing');
     console.log('✔ Round transitioned cleanly to PLAYING');
 
-    // Test power-up: Guest reveals artist + Host uses 4-options
-    const artistPu = await new Promise((res) =>
-      guest.emit('game:powerup', { type: 'artist' }, res)
+    // Test power-up: Guest reveals partial letters ("La Ureche") + Host uses 4-options ("Patru Ași")
+    const hintPu = await new Promise((res) =>
+      guest.emit('game:powerup', { type: 'hint' }, res)
     );
-    assert.equal(artistPu.ok, true);
+    assert.equal(hintPu.ok, true);
     await sleep(150);
-    assert.ok(latestGuestState.privateState.revealedArtist, 'Artist hint revealed privately');
-    console.log(`✔ Artist power-up revealed: ${latestGuestState.privateState.revealedArtist}`);
+    assert.ok(latestGuestState.privateState.revealedHint, 'Partial title hint revealed privately');
+    console.log(`✔ Hint power-up revealed: ${latestGuestState.privateState.revealedHint}`);
 
     const optsPu = await new Promise((res) =>
       host.emit('game:powerup', { type: 'options' }, res)

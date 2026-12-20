@@ -1,23 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import type {
-  DailyStatusResponse,
-  GuessEvaluation,
-  JoinSuccessData,
-  PlaylistSummary,
-  PowerUpType,
-  PublicRoomSnapshot,
-  RoomActionAck,
-  RoomSettings,
-} from '@regele/shared';
-import {
-  clearSession,
-  getSocket,
-  loadSavedProfile,
-  loadSession,
-  saveProfile,
-  saveSession,
-} from './lib/socket.js';
 import { PersistentAudio } from './components/PersistentAudio.js';
 import { HomeScreen } from './components/HomeScreen.js';
 import { LobbyScreen } from './components/LobbyScreen.js';
@@ -27,17 +9,8 @@ import { PodiumScreen } from './components/PodiumScreen.js';
 import { DailyChallengeScreen } from './components/DailyChallengeScreen.js';
 import { ReportProblemButton, type ReportContextSnapshot } from './components/ReportProblemButton.js';
 import { AdminPanel } from './components/AdminPanel.js';
-import { podiumAudio } from './lib/podiumAudio.js';
-import { unlockMobileAudio } from './lib/audioUnlock.js';
-import { hangoverAudio } from './lib/hangoverAudio.js';
-import { sfx } from './lib/sfx.js';
-import { getActiveDailyStreak, recordDailyOutcome } from './lib/dailyStreak.js';
-
-interface RoomToast {
-  id: number;
-  type: 'info' | 'freeze' | 'guess' | 'error';
-  text: string;
-}
+import { useVisualViewport } from './hooks/useVisualViewport.js';
+import { useGameSession } from './hooks/useGameSession.js';
 
 export default function App() {
   const isAdminRoute =
@@ -52,469 +25,12 @@ export default function App() {
 }
 
 function GameApp() {
-  const [room, setRoom] = useState<PublicRoomSnapshot | null>(null);
-  const [playlists, setPlaylists] = useState<PlaylistSummary[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [starting, setStarting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<GuessEvaluation | null>(null);
-  const [toasts, setToasts] = useState<RoomToast[]>([]);
-  const [clockOffsetMs, setClockOffsetMs] = useState(0);
-  const [socketConnected, setSocketConnected] = useState(() => getSocket().connected);
-  const [showWakeBanner, setShowWakeBanner] = useState(false);
-  const [sessionReplaced, setSessionReplaced] = useState(false);
-  const sessionReplacedRef = useRef(false);
-  const pendingSettingsPatchRef = useRef<Partial<RoomSettings>>({});
-  const optimisticSettingsRef = useRef<Partial<RoomSettings> | null>(null);
-  const settingsFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const inFlightSettingsRef = useRef(0);
+  useVisualViewport();
   const [homeView, setHomeView] = useState<'home' | 'daily'>('home');
-  const [dailyAlreadyPlayed, setDailyAlreadyPlayed] = useState(false);
-  const [dailyStreak, setDailyStreak] = useState(() => getActiveDailyStreak().currentStreak);
-  const [profile, setProfile] = useState(() => loadSavedProfile());
+  const game = useGameSession();
+  const { room, profile } = game;
 
-  const urlRoomCode =
-    typeof window !== 'undefined'
-      ? new URLSearchParams(window.location.search).get('room')?.toUpperCase() || ''
-      : '';
-
-  const pushToast = useCallback((type: RoomToast['type'], text: string) => {
-    const id = Date.now() + Math.random();
-    setToasts((prev) => [...prev.slice(-2), { id, type, text }]);
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3400);
-  }, []);
-
-  // Load available playlists + check if today's Maneaua Zilei was already played from this IP
-  const refreshDailyBadge = useCallback(() => {
-    setDailyStreak(getActiveDailyStreak().currentStreak);
-    fetch('/api/daily/status')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data: DailyStatusResponse | null) => {
-        if (data) {
-          setDailyAlreadyPlayed(Boolean(data.alreadyPlayed));
-          if (data.alreadyPlayed && data.result) {
-            const updated = recordDailyOutcome(
-              data.result.dateKey,
-              data.result.attempt.guessed
-            );
-            setDailyStreak(updated.currentStreak);
-          } else {
-            setDailyStreak(getActiveDailyStreak(data.dateKey).currentStreak);
-          }
-        }
-      })
-      .catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    fetch('/api/playlists')
-      .then((r) => r.json())
-      .then((data: { playlists?: PlaylistSummary[] }) => {
-        if (data.playlists) setPlaylists(data.playlists);
-      })
-      .catch(() => {});
-    refreshDailyBadge();
-  }, [refreshDailyBadge]);
-
-  // Unlock mobile <audio> + Web Audio contexts on user gestures anywhere in the app
-  // (iOS Safari/PWA requires touchend/click in addition to pointerdown to reliably unlock AudioContext!)
-  useEffect(() => {
-    const unlockAll = () => {
-      unlockMobileAudio();
-      sfx.unlock();
-      podiumAudio.unlock();
-      hangoverAudio.unlockContext();
-    };
-    window.addEventListener('pointerdown', unlockAll, { capture: true, passive: true });
-    window.addEventListener('touchend', unlockAll, { capture: true, passive: true });
-    window.addEventListener('click', unlockAll, { capture: true, passive: true });
-    window.addEventListener('keydown', unlockAll, { capture: true, passive: true });
-    return () => {
-      window.removeEventListener('pointerdown', unlockAll, true);
-      window.removeEventListener('touchend', unlockAll, true);
-      window.removeEventListener('click', unlockAll, true);
-      window.removeEventListener('keydown', unlockAll, true);
-    };
-  }, []);
-
-  // Delay showing cold-start connecting banner by 1.2s so fast connections never flash
-  useEffect(() => {
-    if (socketConnected) {
-      setShowWakeBanner(false);
-      return;
-    }
-    const timer = setTimeout(() => setShowWakeBanner(true), 1200);
-    return () => clearTimeout(timer);
-  }, [socketConnected]);
-
-  // Socket.IO connection & live event listeners
-  useEffect(() => {
-    const socket = getSocket();
-
-    const onRoomState = (snapshot: PublicRoomSnapshot) => {
-      setClockOffsetMs(snapshot.serverNow - Date.now());
-      sessionReplacedRef.current = false;
-      setSessionReplaced(false);
-
-      // Protect Host's rapid consecutive clicks from being overwritten by stale earlier server broadcasts
-      const hasPendingOptimistic =
-        snapshot.phase === 'lobby' &&
-        optimisticSettingsRef.current !== null &&
-        (inFlightSettingsRef.current > 0 || settingsFlushTimerRef.current !== null);
-
-      const mergedSnapshot = hasPendingOptimistic
-        ? {
-            ...snapshot,
-            settings: { ...snapshot.settings, ...optimisticSettingsRef.current },
-          }
-        : snapshot;
-
-      if (!hasPendingOptimistic) {
-        optimisticSettingsRef.current = null;
-      }
-
-      setRoom(mergedSnapshot);
-      setStarting(false);
-      setError(null);
-      if (snapshot.phase !== 'playing') {
-        setFeedback(null);
-      }
-    };
-
-    const onToast = (payload: { type: RoomToast['type']; text: string }) => {
-      pushToast(payload.type, payload.text);
-    };
-
-    const onFeedback = (evaluation: GuessEvaluation) => {
-      setFeedback(evaluation);
-    };
-
-    const onKicked = (payload: { reason?: string }) => {
-      clearSession();
-      podiumAudio.stopAll();
-      sessionReplacedRef.current = false;
-      setSessionReplaced(false);
-      setRoom(null);
-      setFeedback(null);
-      window.history.replaceState({}, '', '/');
-      pushToast('error', payload?.reason || 'Ai fost scos din cameră.');
-    };
-
-    const onSessionReplaced = () => {
-      // Another tab took over this player's session — detach cleanly without clearing localStorage
-      podiumAudio.stopAll();
-      sessionReplacedRef.current = true;
-      setRoom(null);
-      setFeedback(null);
-      setStarting(false);
-      setLoading(false);
-      setSessionReplaced(true);
-    };
-
-    const onDisconnect = () => {
-      setSocketConnected(false);
-      setStarting(false);
-      setLoading(false);
-    };
-
-    const attemptAutoReconnect = () => {
-      setSocketConnected(true);
-      // Never auto-steal the session back from another active tab on background Wi-Fi reconnect!
-      if (sessionReplacedRef.current) return;
-      const saved = loadSession();
-      if (!saved) return;
-      // If user clicked a DIFFERENT invite link, don't force them back into an old room
-      if (urlRoomCode && urlRoomCode !== saved.roomCode) return;
-
-      socket.timeout(10_000).emit(
-        'room:reconnect',
-        { roomCode: saved.roomCode, sessionToken: saved.sessionToken },
-        (err: Error | null, res?: RoomActionAck<JoinSuccessData>) => {
-          if (err) return; // Network timeout — Socket.IO will retry on next reconnect
-          if (!res?.ok) {
-            clearSession();
-            if (urlRoomCode === saved.roomCode) {
-              window.history.replaceState({}, '', '/');
-            }
-          }
-        }
-      );
-    };
-
-    const onStorageSync = (e: StorageEvent) => {
-      // If another tab explicitly left the room and cleared the session, dismiss stale "SESIUNE MUTATĂ"
-      if (e.key === 'regele_manelelor_session_v1' && !e.newValue && sessionReplacedRef.current) {
-        sessionReplacedRef.current = false;
-        setSessionReplaced(false);
-        window.history.replaceState({}, '', '/');
-      }
-    };
-    window.addEventListener('storage', onStorageSync);
-
-    socket.on('room:state', onRoomState);
-    socket.on('room:toast', onToast);
-    socket.on('guess:feedback', onFeedback);
-    socket.on('room:kicked', onKicked);
-    socket.on('room:session-replaced', onSessionReplaced);
-    socket.on('disconnect', onDisconnect);
-    socket.on('connect', attemptAutoReconnect);
-
-    if (socket.connected) {
-      attemptAutoReconnect();
-    }
-
-    return () => {
-      window.removeEventListener('storage', onStorageSync);
-      socket.off('room:state', onRoomState);
-      socket.off('room:toast', onToast);
-      socket.off('guess:feedback', onFeedback);
-      socket.off('room:kicked', onKicked);
-      socket.off('room:session-replaced', onSessionReplaced);
-      socket.off('disconnect', onDisconnect);
-      socket.off('connect', attemptAutoReconnect);
-    };
-  }, [pushToast, urlRoomCode]);
-
-  const handleCreateRoom = (playerName: string, avatar: string) => {
-    setLoading(true);
-    setError(null);
-    getSocket()
-      .timeout(10_000)
-      .emit(
-        'room:create',
-        { playerName, avatar },
-        (err: Error | null, res?: RoomActionAck<JoinSuccessData>) => {
-          setLoading(false);
-          if (err || !res?.ok || !res.data) {
-            setError(
-              err
-                ? 'Conexiunea a durat prea mult. Încearcă din nou.'
-                : res?.error || 'Nu s-a putut crea camera.'
-            );
-            return;
-          }
-          saveSession({
-            roomCode: res.data.roomCode,
-            playerId: res.data.playerId,
-            sessionToken: res.data.sessionToken,
-            playerName,
-            avatar,
-          });
-          setProfile({ playerName, avatar });
-          window.history.replaceState({}, '', `/?room=${res.data.roomCode}`);
-        }
-      );
-  };
-
-  const handleJoinRoom = (roomCode: string, playerName: string, avatar: string) => {
-    setLoading(true);
-    setError(null);
-    const saved = loadSession();
-    const sessionToken = saved?.roomCode === roomCode ? saved.sessionToken : undefined;
-
-    getSocket()
-      .timeout(10_000)
-      .emit(
-        'room:join',
-        { roomCode, playerName, avatar, sessionToken },
-        (err: Error | null, res?: RoomActionAck<JoinSuccessData>) => {
-          setLoading(false);
-          if (err || !res?.ok || !res.data) {
-            setError(
-              err
-                ? 'Conexiunea a durat prea mult. Încearcă din nou.'
-                : res?.error || 'Nu s-a putut intra în cameră.'
-            );
-            return;
-          }
-          saveSession({
-            roomCode: res.data.roomCode,
-            playerId: res.data.playerId,
-            sessionToken: res.data.sessionToken,
-            playerName,
-            avatar,
-          });
-          setProfile({ playerName, avatar });
-          window.history.replaceState({}, '', `/?room=${res.data.roomCode}`);
-        }
-      );
-  };
-
-  const handleLeaveRoom = () => {
-    if (settingsFlushTimerRef.current) {
-      clearTimeout(settingsFlushTimerRef.current);
-      settingsFlushTimerRef.current = null;
-    }
-    pendingSettingsPatchRef.current = {};
-    optimisticSettingsRef.current = null;
-    inFlightSettingsRef.current = 0;
-    getSocket().emit('room:leave');
-    clearSession();
-    podiumAudio.stopAll();
-    sessionReplacedRef.current = false;
-    setSessionReplaced(false);
-    setRoom(null);
-    setFeedback(null);
-    window.history.replaceState({}, '', '/');
-  };
-
-  const flushPendingSettings = useCallback(
-    (onDone?: () => void) => {
-      if (settingsFlushTimerRef.current) {
-        clearTimeout(settingsFlushTimerRef.current);
-        settingsFlushTimerRef.current = null;
-      }
-      const patchToSend = pendingSettingsPatchRef.current;
-      if (Object.keys(patchToSend).length === 0) {
-        onDone?.();
-        return;
-      }
-      pendingSettingsPatchRef.current = {};
-      inFlightSettingsRef.current += 1;
-
-      getSocket().emit('room:settings', patchToSend, (res: RoomActionAck) => {
-        inFlightSettingsRef.current = Math.max(0, inFlightSettingsRef.current - 1);
-        if (inFlightSettingsRef.current === 0 && !settingsFlushTimerRef.current) {
-          optimisticSettingsRef.current = null;
-        }
-        if (!res.ok && res.error) pushToast('error', res.error);
-        onDone?.();
-      });
-    },
-    [pushToast]
-  );
-
-  const handleUpdateSettings = (patch: Partial<RoomSettings>) => {
-    // Accumulate rapid clicks cleanly so UI updates in 0ms and never flickers back to stale broadcasts
-    optimisticSettingsRef.current = {
-      ...(optimisticSettingsRef.current ?? {}),
-      ...patch,
-    };
-    pendingSettingsPatchRef.current = {
-      ...pendingSettingsPatchRef.current,
-      ...patch,
-    };
-
-    setRoom((prev) => {
-      if (!prev) return prev;
-      return {
-        ...prev,
-        settings: { ...prev.settings, ...patch },
-      };
-    });
-
-    if (settingsFlushTimerRef.current) {
-      clearTimeout(settingsFlushTimerRef.current);
-    }
-    settingsFlushTimerRef.current = setTimeout(() => {
-      settingsFlushTimerRef.current = null;
-      flushPendingSettings();
-    }, 45);
-  };
-
-  const handleStartGame = () => {
-    setStarting(true);
-    setError(null);
-    const emitStart = () => {
-      getSocket()
-        .timeout(15_000)
-        .emit('room:start', (err: Error | null, res?: RoomActionAck) => {
-          if (err || !res?.ok) {
-            setStarting(false);
-            setError(
-              err
-                ? 'Serverul nu a răspuns la timp. Încearcă din nou.'
-                : res?.error || 'Nu s-a putut porni jocul.'
-            );
-          }
-        });
-    };
-
-    // Ensure any coalesced rapid click is applied on the server BEFORE starting the match
-    flushPendingSettings(emitStart);
-  };
-
-  const handleSubmitGuess = (guess: string) => {
-    getSocket().emit('game:guess', { guess }, (res: RoomActionAck) => {
-      if (!res.ok && res.error) pushToast('error', res.error);
-    });
-  };
-
-  const handleUsePowerUp = (type: PowerUpType, targetPlayerId?: string) => {
-    getSocket().emit('game:powerup', { type, targetPlayerId }, (res: RoomActionAck) => {
-      if (!res.ok && res.error) pushToast('error', res.error);
-    });
-  };
-
-  const handleSubmitOption = (option: string) => {
-    getSocket().emit('game:option', { option }, (res: RoomActionAck) => {
-      if (!res.ok && res.error) pushToast('error', res.error);
-    });
-  };
-
-  const handleSubmitYear = (year: number) => {
-    getSocket().emit('game:year', { year }, (res: RoomActionAck) => {
-      if (!res.ok && res.error) pushToast('error', res.error);
-    });
-  };
-
-  const handleNextRound = () => {
-    getSocket().emit('room:next-round', (res: RoomActionAck) => {
-      if (!res?.ok && res?.error) pushToast('error', res.error);
-    });
-  };
-
-  const handleReturnLobby = () => {
-    getSocket().emit('room:return-lobby', (res: RoomActionAck) => {
-      if (!res?.ok && res?.error) pushToast('error', res.error);
-    });
-  };
-
-  const handleKickPlayer = (targetPlayerId: string) => {
-    getSocket().emit('room:kick', { targetPlayerId }, (res: RoomActionAck) => {
-      if (!res?.ok && res?.error) pushToast('error', res.error);
-    });
-  };
-
-  const handleGiveUp = () => {
-    getSocket().emit('game:give-up', (res: RoomActionAck) => {
-      if (!res?.ok && res?.error) pushToast('error', res.error);
-    });
-  };
-
-  const handleTakeOverHere = () => {
-    const saved = loadSession();
-    if (!saved) {
-      sessionReplacedRef.current = false;
-      setSessionReplaced(false);
-      return;
-    }
-    setLoading(true);
-    getSocket()
-      .timeout(10_000)
-      .emit(
-        'room:reconnect',
-        { roomCode: saved.roomCode, sessionToken: saved.sessionToken },
-        (err: Error | null, res?: RoomActionAck<JoinSuccessData>) => {
-          setLoading(false);
-          if (err) {
-            pushToast('error', 'Conexiunea a durat prea mult. Încearcă din nou.');
-            return;
-          }
-          if (!res?.ok) {
-            clearSession();
-            sessionReplacedRef.current = false;
-            setSessionReplaced(false);
-            window.history.replaceState({}, '', '/');
-            pushToast('error', res?.error || 'Camera s-a închis.');
-          }
-        }
-      );
-  };
-
-  if (sessionReplaced) {
+  if (game.sessionReplaced) {
     return (
       <div className="bg-royal-velvet flex min-h-[100dvh] flex-col items-center justify-center px-4">
         <div className="card-royal-glow w-full max-w-sm rounded-3xl p-6 text-center">
@@ -527,19 +43,15 @@ function GameApp() {
           <div className="mt-5 space-y-2.5">
             <button
               type="button"
-              disabled={loading}
-              onClick={handleTakeOverHere}
+              disabled={game.loading}
+              onClick={game.handleTakeOverHere}
               className="btn-gold-24k w-full rounded-2xl py-3.5 text-sm font-extrabold uppercase tracking-widest"
             >
-              {loading ? 'Se reconectează...' : 'Preia aici'}
+              {game.loading ? 'Se reconectează...' : 'Preia aici'}
             </button>
             <button
               type="button"
-              onClick={() => {
-                sessionReplacedRef.current = false;
-                setSessionReplaced(false);
-                window.history.replaceState({}, '', '/');
-              }}
+              onClick={game.dismissSessionReplaced}
               className="w-full rounded-2xl border border-white/12 bg-black/35 py-3 text-xs font-bold text-[#C8B998] hover:text-white"
             >
               Înapoi acasă
@@ -550,14 +62,36 @@ function GameApp() {
     );
   }
 
+  const selfPlayer = room?.players.find((p) => p.id === room.selfPlayerId);
+  const reportContext: ReportContextSnapshot = !room
+    ? {
+        contextScreen: homeView === 'daily' ? 'daily' : 'home',
+        reporterName: profile.playerName || undefined,
+      }
+    : {
+        contextScreen:
+          room.phase === 'lobby'
+            ? 'lobby'
+            : room.phase === 'podium'
+              ? 'podium'
+              : room.phase === 'reveal'
+                ? 'reveal'
+                : 'playing',
+        roomCode: room.code,
+        roundNumber: room.round?.roundNumber,
+        songTitle: room.phase === 'reveal' ? room.reveal?.songTitle : undefined,
+        songArtist: room.phase === 'reveal' ? room.reveal?.artistDisplay : undefined,
+        reporterName: selfPlayer?.name || profile.playerName || undefined,
+      };
+
   return (
     <div className="bg-royal-velvet relative min-h-[100dvh] w-full overflow-x-hidden">
-      {/* Always-mounted Audio Engine for multiplayer rooms — never stops when Host guesses! */}
+      {/* Always-mounted Audio Engine for multiplayer rooms */}
       {room && <PersistentAudio room={room} />}
 
-      {/* Render Cold-Start / Reconnecting Pill */}
+      {/* Reconnecting Banner */}
       <AnimatePresence>
-        {showWakeBanner && (
+        {game.showWakeBanner && (
           <motion.div
             initial={{ opacity: 0, y: -16 }}
             animate={{ opacity: 1, y: 0 }}
@@ -575,7 +109,7 @@ function GameApp() {
       {/* Live Royal Toast Notifications */}
       <div className="pointer-events-none fixed inset-x-0 top-safe-14 z-40 flex flex-col items-center gap-1.5 px-4">
         <AnimatePresence>
-          {toasts.map((t) => (
+          {game.toasts.map((t) => (
             <motion.div
               key={t.id}
               initial={{ opacity: 0, y: -16, scale: 0.94 }}
@@ -605,27 +139,22 @@ function GameApp() {
             avatar={profile.avatar}
             onBack={() => {
               setHomeView('home');
-              refreshDailyBadge();
+              game.refreshDailyBadge();
             }}
           />
         ) : (
           <HomeScreen
             initialName={profile.playerName}
             initialAvatar={profile.avatar}
-            initialRoomCode={urlRoomCode}
-            dailyAlreadyPlayed={dailyAlreadyPlayed}
-            dailyStreak={dailyStreak}
-            loading={loading}
-            error={error}
-            onCreateRoom={handleCreateRoom}
-            onJoinRoom={handleJoinRoom}
+            initialRoomCode={game.initialUrlRoomCode}
+            dailyAlreadyPlayed={game.dailyAlreadyPlayed}
+            dailyStreak={game.dailyStreak}
+            loading={game.loading}
+            error={game.error}
+            onCreateRoom={game.handleCreateRoom}
+            onJoinRoom={game.handleJoinRoom}
             onOpenDaily={(playerName, avatar) => {
-              if (playerName) {
-                saveProfile(playerName, avatar);
-                setProfile({ playerName, avatar });
-              } else {
-                setProfile((p) => ({ ...p, avatar }));
-              }
+              game.updateProfile(playerName, avatar);
               setHomeView('daily');
             }}
           />
@@ -633,71 +162,47 @@ function GameApp() {
       ) : room.phase === 'lobby' ? (
         <LobbyScreen
           room={room}
-          playlists={playlists}
-          starting={starting}
-          error={error}
-          onUpdateSettings={handleUpdateSettings}
-          onStartGame={handleStartGame}
-          onLeaveRoom={handleLeaveRoom}
-          onKickPlayer={handleKickPlayer}
+          playlists={game.playlists}
+          starting={game.starting}
+          error={game.error}
+          onUpdateSettings={game.handleUpdateSettings}
+          onStartGame={game.handleStartGame}
+          onLeaveRoom={game.handleLeaveRoom}
+          onKickPlayer={game.handleKickPlayer}
         />
       ) : room.phase === 'countdown' || room.phase === 'playing' ? (
         <GameScreen
           room={room}
-          clockOffsetMs={clockOffsetMs}
-          feedback={feedback}
-          onSubmitGuess={handleSubmitGuess}
-          onUsePowerUp={handleUsePowerUp}
-          onSubmitOption={handleSubmitOption}
-          onSubmitYear={handleSubmitYear}
-          onGiveUp={handleGiveUp}
-          onEndGame={handleReturnLobby}
+          clockOffsetMs={game.clockOffsetMs}
+          feedback={game.feedback}
+          onSubmitGuess={game.handleSubmitGuess}
+          onUsePowerUp={game.handleUsePowerUp}
+          onSubmitOption={game.handleSubmitOption}
+          onSubmitYear={game.handleSubmitYear}
+          onGiveUp={game.handleGiveUp}
+          onEndGame={game.handleReturnLobby}
         />
       ) : room.phase === 'reveal' ? (
         <RevealScreen
           room={room}
-          clockOffsetMs={clockOffsetMs}
-          onNextRound={handleNextRound}
-          onEndGame={handleReturnLobby}
+          clockOffsetMs={game.clockOffsetMs}
+          onNextRound={game.handleNextRound}
+          onEndGame={game.handleReturnLobby}
         />
       ) : (
         <PodiumScreen
           room={room}
-          onPlayAgain={handleStartGame}
-          onReturnLobby={handleReturnLobby}
+          starting={game.starting}
+          error={game.error}
+          onPlayAgain={game.handleStartGame}
+          onReturnLobby={game.handleReturnLobby}
         />
       )}
 
-      {/* Floating discreet red Report Problem button (always bottom-right, hidden only during 3-2-1 countdown) */}
-      {(() => {
-        const selfPlayer = room?.players.find((p) => p.id === room.selfPlayerId);
-        const reportContext: ReportContextSnapshot = !room
-          ? {
-              contextScreen: homeView === 'daily' ? 'daily' : 'home',
-              reporterName: profile.playerName || undefined,
-            }
-          : {
-              contextScreen:
-                room.phase === 'lobby'
-                  ? 'lobby'
-                  : room.phase === 'podium'
-                    ? 'podium'
-                    : room.phase === 'reveal'
-                      ? 'reveal'
-                      : 'playing',
-              roomCode: room.code,
-              roundNumber: room.round?.roundNumber,
-              songTitle: room.phase === 'reveal' ? room.reveal?.songTitle : undefined,
-              songArtist: room.phase === 'reveal' ? room.reveal?.artistDisplay : undefined,
-              reporterName: selfPlayer?.name || profile.playerName || undefined,
-            };
-        return (
-          <ReportProblemButton
-            context={reportContext}
-            hideTrigger={room?.phase === 'countdown'}
-          />
-        );
-      })()}
+      <ReportProblemButton
+        context={reportContext}
+        hideTrigger={room?.phase === 'countdown'}
+      />
     </div>
   );
 }

@@ -10,10 +10,8 @@ import {
   YEAR_SLIDER_MIN,
   type AdminLiveRoomSummary,
   type GuessEvaluation,
-  type PodiumAward,
   type PodiumState,
   type PowerUpType,
-  type PrivateRoundState,
   type PublicPlayer,
   type PublicRoomSnapshot,
   type PublicRoundState,
@@ -25,115 +23,37 @@ import {
   type RoundRevealState,
   type RoundType,
   type RoundYearGuess,
-  type TaxRevealEvent,
 } from '@regele/shared';
 import type { CatalogSong, ICatalogRepository } from '../db/index.js';
-import type { AudioPreviewResolver, ResolvedAudio } from '../services/audioResolver.js';
+import type { AudioPreviewResolver } from '../services/audioResolver.js';
+import {
+  CHAOTIC_POWERUPS,
+  CLASSIC_POWERUPS,
+  COUNTDOWN_MS,
+  EMPTY_ROOM_ABORT_MS,
+  FLASH_ANSWER_MS,
+  FLASH_LISTEN_MS,
+  FREEZE_DURATION_MS,
+  GUESS_COOLDOWN_MS,
+  HANGOVER_DURATION_MS,
+  HOST_TRANSFER_GAME_GRACE_MS,
+  HOST_TRANSFER_LOBBY_GRACE_MS,
+  REVEAL_MS_CHAOTIC,
+  REVEAL_MS_CLASSIC,
+  shuffleArray,
+  weightedShuffleByRank,
+  type InternalPlayer,
+  type PreparedRound,
+  type RoomEventCallbacks,
+} from './roomTypes.js';
+import { settleTaxTransfers } from './taxSettlement.js';
+import {
+  buildTrueFalseChallenge,
+  comparePlayersForRanking,
+  computePodiumAwards,
+} from './roundHelpers.js';
 
-export interface InternalPlayer {
-  id: string;
-  sessionToken: string;
-  socketId: string | null;
-  name: string;
-  avatar: string;
-  isHost: boolean;
-  isConnected: boolean;
-  score: number;
-  streak: number;
-  bestStreak: number;
-  correctCount: number;
-  tokensLeft: number;
-  powerUpsUsedTotal: number;
-  fastestGuessMs: number | null;
-  totalGuessMs: number;
-  // Per-round mutable state
-  roundStartScore: number;
-  rawRoundDelta: number;
-  taxTargetId: string | null;
-  hasGuessedCurrent: boolean;
-  lockedOutCurrent: boolean;
-  gaveUpCurrent: boolean;
-  chosenOption: string | null;
-  submittedYear: number | null;
-  lastRoundPoints: number;
-  lastRoundTimeMs: number | null;
-  lastRoundIsFirst: boolean;
-  lastRoundStreakBonus: number;
-  lastGuessAtMs: number;
-  frozenUntil: number | null;
-  frozenByName: string | null;
-  frozenDurationMs: number | null;
-  hangoverUntil: number | null;
-  hangoverByName: string | null;
-  privateState: PrivateRoundState;
-}
-
-interface PreparedRound {
-  song: CatalogSong;
-  audio: ResolvedAudio;
-  audioOffsetSec: number;
-  roundType: RoundType;
-}
-
-export interface RoomEventCallbacks {
-  onBroadcastState: (room: GameRoom) => void;
-  onToast: (roomCode: string, payload: { type: 'info' | 'freeze' | 'guess' | 'error'; text: string }) => void;
-  onPlayerFeedback: (socketId: string, evaluation: GuessEvaluation) => void;
-}
-
-const COUNTDOWN_MS = 3000;
-const REVEAL_MS_CLASSIC = 5000;
-const REVEAL_MS_CHAOTIC = 8000;
-const FLASH_LISTEN_MS = 5000;
-const FLASH_ANSWER_MS = 10_000;
-const FREEZE_DURATION_MS = 10_000;
-const HANGOVER_DURATION_MS = 15_000;
-const GUESS_COOLDOWN_MS = 350;
-const CLASSIC_POWERUPS: ReadonlySet<PowerUpType> = new Set([
-  'options',
-  'hint',
-  'freeze',
-  'tax',
-]);
-const CHAOTIC_POWERUPS: ReadonlySet<PowerUpType> = new Set([
-  'freeze',
-  'hangover',
-  'tax',
-  'spam',
-]);
-const HOST_TRANSFER_LOBBY_GRACE_MS = 6_000;
-const HOST_TRANSFER_GAME_GRACE_MS = 20_000;
-const EMPTY_ROOM_ABORT_MS = 30_000;
-
-function shuffleArray<T>(arr: T[]): T[] {
-  const copy = [...arr];
-  for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-  }
-  return copy;
-}
-
-/**
- * Efraimidis–Spirakis weighted random permutation for a pre-ranked song pool.
- * Top-ranked tracks (~first third) get up to ~2.2x higher draw weight than the tail,
- * making large Hituri (1,000) / Mediu (2,500) pools feel packed with recognizable hits
- * while preserving full variety across matches.
- */
-function weightedShuffleByRank<T>(rankedPool: T[]): T[] {
-  const n = rankedPool.length;
-  if (n <= 1) return [...rankedPool];
-  const denom = Math.max(1, n - 1);
-  return rankedPool
-    .map((item, idx) => {
-      const ratio = 1 - idx / denom; // 1.0 at rank #1 -> 0.0 at tail
-      const weight = 1 + 1.2 * Math.pow(ratio, 1.3);
-      const u = Math.max(1e-9, Math.random());
-      return { item, key: Math.pow(u, 1 / weight) };
-    })
-    .sort((a, b) => b.key - a.key)
-    .map((entry) => entry.item);
-}
+export type { InternalPlayer, RoomEventCallbacks };
 
 export class GameRoom {
   public readonly code: string;
@@ -172,6 +92,7 @@ export class GameRoom {
   private distinctArtistCount = 0;
   private hasSongsWithYear = false;
   private roundTaxRefundCasters = new Set<string>();
+  private currentRoundGolden = false;
   private nextPreparedPromise: Promise<PreparedRound | null> | null = null;
   private nextPreparedResolved: PreparedRound | null | undefined = undefined;
 
@@ -440,6 +361,7 @@ export class GameRoom {
     this.tokenToPlayer.delete(target.sessionToken);
     this.players.delete(targetPlayerId);
     this.clearFreezeTimer(targetPlayerId);
+    this.clearHangoverTimer(targetPlayerId);
 
     this.callbacks.onBroadcastState(this);
     return { ok: true, kickedSocketId, kickedName };
@@ -596,10 +518,10 @@ export class GameRoom {
     this.currentPromptStatement = null;
     this.flashListening = false;
     this.flashAudioStopAt = 0;
+    this.currentRoundGolden = false;
     this.roundTaxRefundCasters.clear();
     this.chaoticTypeBag = [];
     this.lastChaoticType = null;
-    this.roundTaxRefundCasters.clear();
     this.nextPreparedPromise = null;
     this.nextPreparedResolved = undefined;
     this.currentReveal = null;
@@ -1079,7 +1001,7 @@ export class GameRoom {
     const now = Date.now();
 
     const playersList: PublicPlayer[] = Array.from(this.players.values())
-      .sort((a, b) => this.comparePlayersForRanking(a, b))
+      .sort(comparePlayersForRanking)
       .map((p) => {
         // Keep secret Taxă de Rege hidden from other players during 'playing'
         const hideSecretTaxLock =
@@ -1195,10 +1117,14 @@ export class GameRoom {
     return this.nextPreparedPromise !== null && this.nextPreparedResolved !== null;
   }
 
-  private isCurrentRoundGolden(): boolean {
+  private computeIsGoldenNow(): boolean {
     const totalRounds = Math.min(this.settings.roundsCount, this.songPool.length);
     if (totalRounds < 2) return false;
     return this.currentRoundNumber >= totalRounds || !this.hasMorePlayableSongs();
+  }
+
+  private isCurrentRoundGolden(): boolean {
+    return this.currentRoundGolden;
   }
 
   private computeRoundBasePoints(now: number): {
@@ -1320,7 +1246,12 @@ export class GameRoom {
         this.currentCorrectOption = correctArtist;
         this.currentRoundOptions = shuffleArray([correctArtist, ...distractors]);
       } else if (this.currentRoundType === 'true_false') {
-        const tf = this.buildTrueFalseChallenge(song);
+        const tf = buildTrueFalseChallenge(
+          song,
+          this.catalog,
+          this.songPool,
+          this.isSingleArtistPool
+        );
         this.currentPromptStatement = tf.statement;
         this.currentCorrectOption = tf.isTrue ? 'Adevărat' : 'Fals';
         this.currentRoundOptions = ['Adevărat', 'Fals'];
@@ -1337,7 +1268,6 @@ export class GameRoom {
 
     this.phase = 'countdown';
     this.countdownEndsAt = Date.now() + COUNTDOWN_MS;
-    this.callbacks.onBroadcastState(this);
 
     // Pre-fetch next round's audio in the background so transitions are seamless
     const targetRounds = Math.min(this.settings.roundsCount, this.songPool.length);
@@ -1348,8 +1278,10 @@ export class GameRoom {
       this.nextPreparedPromise = this.pullNextPlayableSong(nextType).then((res) => {
         if (gen === this.gameGeneration) {
           this.nextPreparedResolved = res;
-          // If no playable song remains for the next round, promote current round to Golden immediately!
-          if (res === null && this.candidateQueue.length === 0 && (this.phase === 'countdown' || this.phase === 'playing')) {
+          // Promote to Golden ONLY while still in countdown (before anyone has guessed!),
+          // never mid-round during 'playing' so all players always share the exact same multiplier.
+          if (res === null && this.candidateQueue.length === 0 && this.phase === 'countdown') {
+            this.currentRoundGolden = this.computeIsGoldenNow();
             this.callbacks.onBroadcastState(this);
           }
         }
@@ -1360,11 +1292,16 @@ export class GameRoom {
       this.nextPreparedResolved = null;
     }
 
+    this.currentRoundGolden = this.computeIsGoldenNow();
+    this.callbacks.onBroadcastState(this);
+
     this.phaseTimer = setTimeout(() => this.enterPlayingPhase(), COUNTDOWN_MS);
   }
 
   private enterPlayingPhase() {
     this.clearPhaseTimer();
+    // Freeze Golden Round status right as guessing opens — never mutates mid-round!
+    this.currentRoundGolden = this.computeIsGoldenNow();
     this.phase = 'playing';
     for (const p of this.players.values()) {
       p.roundStartScore = p.score;
@@ -1406,150 +1343,6 @@ export class GameRoom {
     this.callbacks.onBroadcastState(this);
 
     this.phaseTimer = setTimeout(() => this.enterRevealPhase(), FLASH_ANSWER_MS);
-  }
-
-  private settleTaxTransfers(): {
-    taxNotes: Map<string, string>;
-    taxEvents: TaxRevealEvent[];
-  } {
-    const taxNotes = new Map<string, string>();
-    const taxEvents: TaxRevealEvent[] = [];
-
-    const hasAnyTax = Array.from(this.players.values()).some((p) => p.taxTargetId !== null);
-    if (!hasAnyTax) {
-      return { taxNotes, taxEvents };
-    }
-
-    const taxersOf = new Map<string, InternalPlayer[]>();
-    for (const p of this.players.values()) {
-      if (p.taxTargetId) {
-        const list = taxersOf.get(p.taxTargetId) ?? [];
-        list.push(p);
-        taxersOf.set(p.taxTargetId, list);
-      }
-    }
-
-    const settledDelta = new Map<string, number>();
-    const visitedFromRoots = new Set<string>();
-
-    // Collect terminal recipients for a given root so we can build crisp Reveal summaries
-    const propagate = (nodeId: string, supply: number, leaves: InternalPlayer[], depth: number) => {
-      visitedFromRoots.add(nodeId);
-      const taxers = taxersOf.get(nodeId) ?? [];
-      if (taxers.length === 0) {
-        settledDelta.set(nodeId, (settledDelta.get(nodeId) ?? 0) + supply);
-        if (depth > 0) {
-          const leafPlayer = this.players.get(nodeId);
-          if (leafPlayer) leaves.push(leafPlayer);
-        }
-        return;
-      }
-      // Taxed node surrenders its supply (0 net), splitting equally among direct taxers
-      settledDelta.set(nodeId, 0);
-      const share = Math.trunc(supply / taxers.length);
-      for (const t of taxers) {
-        propagate(t.id, share, leaves, depth + 1);
-      }
-    };
-
-    for (const p of this.players.values()) {
-      if (p.taxTargetId === null) {
-        const leaves: InternalPlayer[] = [];
-        propagate(p.id, p.rawRoundDelta, leaves, 0);
-
-        const directTaxers = taxersOf.get(p.id) ?? [];
-        if (directTaxers.length > 0) {
-          taxNotes.set(p.id, 'Taxat');
-          for (const l of leaves) {
-            taxNotes.set(l.id, 'Taxă de Rege');
-          }
-          // Any intermediate chain nodes (taxed someone AND got taxed themselves)
-          const markIntermediates = (uid: string) => {
-            for (const t of taxersOf.get(uid) ?? []) {
-              if ((taxersOf.get(t.id)?.length ?? 0) > 0) {
-                taxNotes.set(t.id, 'Taxat în lanț');
-                markIntermediates(t.id);
-              }
-            }
-          };
-          markIntermediates(p.id);
-
-          const recipientNames = leaves.map((l) => l.name);
-          const formattedNames =
-            recipientNames.length <= 1
-              ? recipientNames[0] ?? ''
-              : `${recipientNames.slice(0, -1).join(', ')} și ${recipientNames[recipientNames.length - 1]}`;
-          const isChain = leaves.some((l) => l.taxTargetId !== p.id);
-
-          if (p.rawRoundDelta > 0) {
-            const verb =
-              recipientNames.length > 1
-                ? 'au împărțit'
-                : isChain
-                  ? 'a preluat în lanț'
-                  : 'a încasat';
-            taxEvents.push({
-              summary: `Taxă de Rege: ${formattedNames} ${verb} +${p.rawRoundDelta} pct de la ${p.name}!`,
-            });
-          } else if (p.rawRoundDelta < 0) {
-            const verb =
-              recipientNames.length > 1 ? 'au împărțit minusul de' : 'a preluat minusul de';
-            taxEvents.push({
-              summary: `Taxă de Rege: ${formattedNames} ${verb} ${p.rawRoundDelta} pct de la ${p.name}!`,
-              isBackfire: true,
-            });
-          } else {
-            const verb = recipientNames.length > 1 ? 'au taxat' : 'a taxat';
-            taxEvents.push({
-              summary: `Taxă de Rege: ${formattedNames} ${verb} pe ${p.name} (0 pct).`,
-            });
-          }
-        }
-      }
-    }
-
-    // Handle players whose tax target left the room mid-round (0p, not a cycle!) vs true tax cycles
-    const cyclePlayers: InternalPlayer[] = [];
-    for (const p of this.players.values()) {
-      if (p.taxTargetId !== null && !visitedFromRoots.has(p.id)) {
-        settledDelta.set(p.id, 0);
-        // Walk target chain to see if it terminates at a player who disconnected/left the room
-        let cur: string | null = p.taxTargetId;
-        const walked = new Set<string>([p.id]);
-        let hitMissingTarget = false;
-        while (cur) {
-          if (!this.players.has(cur)) {
-            hitMissingTarget = true;
-            break;
-          }
-          if (walked.has(cur)) break;
-          walked.add(cur);
-          cur = this.players.get(cur)?.taxTargetId ?? null;
-        }
-        if (hitMissingTarget) {
-          taxNotes.set(p.id, 'Ținta a ieșit');
-        } else {
-          taxNotes.set(p.id, 'Ciclu Taxă');
-          cyclePlayers.push(p);
-        }
-      }
-    }
-    if (cyclePlayers.length > 0) {
-      taxEvents.push({
-        summary: `Ciclu Taxă de Rege (${cyclePlayers.map((p) => p.name).join(' ↔ ')}) — 0 pct!`,
-        isCycle: true,
-      });
-    }
-
-    // Apply settled deltas deterministically from roundStartScore with strict 0 floor
-    for (const p of this.players.values()) {
-      const delta = settledDelta.get(p.id) ?? 0;
-      const finalScore = Math.max(0, p.roundStartScore + delta);
-      p.lastRoundPoints = finalScore - p.roundStartScore;
-      p.score = finalScore;
-    }
-
-    return { taxNotes, taxEvents };
   }
 
   private enterRevealPhase() {
@@ -1602,7 +1395,7 @@ export class GameRoom {
       }
     }
 
-    const { taxNotes, taxEvents } = this.settleTaxTransfers();
+    const { taxNotes, taxEvents } = settleTaxTransfers(this.players);
 
     // Preserve streak when a player successfully profited from Taxă de Rege; reset if 0 or negative
     for (const p of this.players.values()) {
@@ -1635,7 +1428,7 @@ export class GameRoom {
       .sort((a, b) => {
         if (a.lastRoundPoints !== b.lastRoundPoints) return b.lastRoundPoints - a.lastRoundPoints;
         if (a.hasGuessedCurrent !== b.hasGuessedCurrent) return a.hasGuessedCurrent ? -1 : 1;
-        return this.comparePlayersForRanking(a, b);
+        return comparePlayersForRanking(a, b);
       })
       .map((p) => {
         const rank = newRanks.get(p.id) ?? 1;
@@ -1796,48 +1589,8 @@ export class GameRoom {
     this.clearAllEffectTimers();
     this.phase = 'podium';
 
-    const sorted = Array.from(this.players.values()).sort((a, b) =>
-      this.comparePlayersForRanking(a, b)
-    );
-
-    const awards: PodiumAward[] = [];
-
-    const fastest = sorted
-      .filter((p) => p.fastestGuessMs !== null)
-      .sort((a, b) => (a.fastestGuessMs ?? 999999) - (b.fastestGuessMs ?? 999999))[0];
-    if (fastest && fastest.fastestGuessMs !== null) {
-      awards.push({
-        icon: '⚡',
-        title: 'Deget de Aur',
-        playerName: fastest.name,
-        avatar: fastest.avatar,
-        detail: `${(fastest.fastestGuessMs / 1000).toFixed(1)}s`,
-      });
-    }
-
-    const streaker = [...sorted].sort((a, b) => b.bestStreak - a.bestStreak)[0];
-    if (streaker && streaker.bestStreak >= 2) {
-      awards.push({
-        icon: '🔥',
-        title: 'De Neoprit',
-        playerName: streaker.name,
-        avatar: streaker.avatar,
-        detail: `${streaker.bestStreak} la rând`,
-      });
-    }
-
-    const mostCorrect = [...sorted].sort(
-      (a, b) => b.correctCount - a.correctCount || b.score - a.score
-    )[0];
-    if (mostCorrect && mostCorrect.correctCount > 0) {
-      awards.push({
-        icon: '🎯',
-        title: 'Enciclopedie',
-        playerName: mostCorrect.name,
-        avatar: mostCorrect.avatar,
-        detail: `${mostCorrect.correctCount}/${this.currentRoundNumber} ghicite`,
-      });
-    }
+    const sorted = Array.from(this.players.values()).sort(comparePlayersForRanking);
+    const awards = computePodiumAwards(sorted, this.currentRoundNumber);
 
     const playlistLabel = this.catalog.getPlaylistNames(this.settings.playlistSlugs);
     this.currentPodium = {
@@ -1918,74 +1671,7 @@ export class GameRoom {
   }
 
   private buildTrueFalseChallenge(song: CatalogSong): { statement: string; isTrue: boolean } {
-    type TemplateKind = 'artist' | 'title' | 'year_compare';
-    const templates: TemplateKind[] = ['title'];
-    if (!this.isSingleArtistPool && (song.artists.length > 0 || song.artistDisplay)) {
-      templates.push('artist');
-    }
-    const year = song.releaseYear;
-    if (year !== null && year >= YEAR_SLIDER_MIN && year <= YEAR_SLIDER_MAX) {
-      templates.push('year_compare');
-    }
-
-    const kind = templates[Math.floor(Math.random() * templates.length)];
-    const wantTrue = Math.random() < 0.5;
-
-    if (kind === 'artist') {
-      if (wantTrue) {
-        const artist = song.artists[0] ?? song.artistDisplay;
-        return { statement: `Piesa este cântată de ${artist}.`, isTrue: true };
-      }
-      const fake = this.catalog.getDistractorArtists(song, this.songPool, 1)[0];
-      if (fake) {
-        return { statement: `Piesa este cântată de ${fake}.`, isTrue: false };
-      }
-      const artist = song.artists[0] ?? song.artistDisplay;
-      return { statement: `Piesa este cântată de ${artist}.`, isTrue: true };
-    }
-
-    if (kind === 'year_compare' && year !== null) {
-      const delta = [2, 3, 4][Math.floor(Math.random() * 3)];
-      let useBefore: boolean;
-      if (year >= 2024) {
-        useBefore = !wantTrue; // true -> "după 2022", false -> "înainte de 2023"
-      } else if (year <= 1998) {
-        useBefore = wantTrue; // true -> "înainte de 2000", false -> "după 1999"
-      } else {
-        useBefore = Math.random() < 0.5;
-      }
-
-      let cutoff: number;
-      if (useBefore) {
-        cutoff = wantTrue
-          ? Math.min(YEAR_SLIDER_MAX, year + delta)
-          : Math.max(YEAR_SLIDER_MIN, year - delta + 1);
-        const actualIsTrue = year < cutoff;
-        return {
-          statement: `Piesa a apărut înainte de ${cutoff}.`,
-          isTrue: actualIsTrue,
-        };
-      } else {
-        cutoff = wantTrue
-          ? Math.max(YEAR_SLIDER_MIN, year - delta)
-          : Math.min(YEAR_SLIDER_MAX, year + delta - 1);
-        const actualIsTrue = year > cutoff;
-        return {
-          statement: `Piesa a apărut după ${cutoff}.`,
-          isTrue: actualIsTrue,
-        };
-      }
-    }
-
-    // Default: title template
-    if (wantTrue) {
-      return { statement: `Piesa se numește „${song.title}”.`, isTrue: true };
-    }
-    const fakeTitle = this.catalog.getDistractorTitles(song, this.songPool, 1)[0];
-    if (fakeTitle) {
-      return { statement: `Piesa se numește „${fakeTitle}”.`, isTrue: false };
-    }
-    return { statement: `Piesa se numește „${song.title}”.`, isTrue: true };
+    return buildTrueFalseChallenge(song, this.catalog, this.songPool, this.isSingleArtistPool);
   }
 
   private async pullNextPlayableSong(roundType: RoundType): Promise<PreparedRound | null> {
@@ -2043,29 +1729,8 @@ export class GameRoom {
     return null;
   }
 
-  /**
-   * Canonical deterministic player ranking & podium tie-breaker:
-   * 1. Highest total score
-   * 2. Most correct answers
-   * 3. Fastest single correct answer (ms)
-   * 4. Lowest total guess time, then alphabetical name
-   */
-  private comparePlayersForRanking(a: InternalPlayer, b: InternalPlayer): number {
-    if (b.score !== a.score) return b.score - a.score;
-    if (b.correctCount !== a.correctCount) return b.correctCount - a.correctCount;
-    const fastA = a.fastestGuessMs ?? Number.MAX_SAFE_INTEGER;
-    const fastB = b.fastestGuessMs ?? Number.MAX_SAFE_INTEGER;
-    if (fastA !== fastB) return fastA - fastB;
-    const totalA = a.correctCount > 0 ? a.totalGuessMs : Number.MAX_SAFE_INTEGER;
-    const totalB = b.correctCount > 0 ? b.totalGuessMs : Number.MAX_SAFE_INTEGER;
-    if (totalA !== totalB) return totalA - totalB;
-    return a.name.localeCompare(b.name, 'ro');
-  }
-
   private computeLeaderboardRanks(): Map<string, number> {
-    const sorted = Array.from(this.players.values()).sort((a, b) =>
-      this.comparePlayersForRanking(a, b)
-    );
+    const sorted = Array.from(this.players.values()).sort(comparePlayersForRanking);
     const ranks = new Map<string, number>();
     sorted.forEach((p, idx) => ranks.set(p.id, idx + 1));
     return ranks;

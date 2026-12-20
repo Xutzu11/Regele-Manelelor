@@ -17,7 +17,7 @@ export function getSharedPgPool(connectionString: string): Pool {
     max: 6,
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 10_000,
-    ssl: isLocal ? undefined : { rejectUnauthorized: false },
+    ssl: isLocal ? undefined : { rejectUnauthorized: true },
   });
   sharedPools.set(connectionString, pool);
   return pool;

@@ -1,9 +1,81 @@
 /**
- * Shared singleton HTMLAudioElement so mobile Safari/Chrome retains autoplay permission
- * once unlocked on the first user tap (e.g. clicking "Creează Cameră", "Intră", or "Start Joc").
+ * Shared singleton HTMLAudioElement + shared AudioContext so mobile Safari/Chrome retains
+ * autoplay permission once unlocked on the first user tap, avoids hitting WebKit's hardware
+ * AudioContext limit, and cleanly recovers from iOS 'interrupted' state after calls/app-switches.
  */
 let sharedAudio: HTMLAudioElement | null = null;
+let sharedAudioCtx: AudioContext | null = null;
+let visibilityBound = false;
 let unlocked = false;
+
+export function isIOSDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  return (
+    /iPad|iPhone|iPod/i.test(ua) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  );
+}
+
+export function isAppleWebKit(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  const isSafari = /Safari/i.test(ua) && !/Chrome|Chromium|Android/i.test(ua);
+  return isIOSDevice() || isSafari;
+}
+
+export function ensurePlaybackAudioSession() {
+  // iOS 17+ Safari: opt into 'playback' audio session so Web Audio plays even if silent switch is ON
+  try {
+    const nav = navigator as Navigator & { audioSession?: { type: string } };
+    if (nav.audioSession && nav.audioSession.type !== 'playback') {
+      nav.audioSession.type = 'playback';
+    }
+  } catch {}
+}
+
+export function getSharedAudioContext(): AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  if (!sharedAudioCtx) {
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return null;
+      sharedAudioCtx = new AudioCtx();
+    } catch {
+      return null;
+    }
+  }
+  if (!visibilityBound && typeof document !== 'undefined') {
+    visibilityBound = true;
+    const resumeOnReturn = () => {
+      if (document.visibilityState === 'visible' && sharedAudioCtx && sharedAudioCtx.state !== 'running') {
+        void sharedAudioCtx.resume().catch(() => {});
+      }
+    };
+    document.addEventListener('visibilitychange', resumeOnReturn);
+    window.addEventListener('pageshow', resumeOnReturn);
+  }
+  return sharedAudioCtx;
+}
+
+export function resumeSharedAudioContext(): AudioContext | null {
+  ensurePlaybackAudioSession();
+  const ctx = getSharedAudioContext();
+  if (!ctx) return null;
+  // Handles both 'suspended' and iOS-specific 'interrupted' states!
+  if (ctx.state !== 'running') {
+    void ctx.resume().catch(() => {});
+  }
+  return ctx;
+}
+
+export function safeSetVolume(audio: HTMLAudioElement, value: number) {
+  try {
+    audio.volume = Math.max(0, Math.min(1, value));
+  } catch {}
+}
 
 export function getSharedAudio(): HTMLAudioElement {
   if (!sharedAudio) {
@@ -18,13 +90,18 @@ export function getSharedAudio(): HTMLAudioElement {
 }
 
 export function unlockMobileAudio() {
-  // iOS 17+ Safari: opt into 'playback' audio session so Web Audio SFX & Podium music play even if silent switch is ON
-  try {
-    const nav = navigator as Navigator & { audioSession?: { type: string } };
-    if (nav.audioSession) {
-      nav.audioSession.type = 'playback';
-    }
-  } catch {}
+  ensurePlaybackAudioSession();
+
+  const ctx = resumeSharedAudioContext();
+  if (ctx && ctx.state !== 'running') {
+    try {
+      const buf = ctx.createBuffer(1, 1, 22050);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(ctx.destination);
+      src.start(0);
+    } catch {}
+  }
 
   if (unlocked) return;
   const el = getSharedAudio();

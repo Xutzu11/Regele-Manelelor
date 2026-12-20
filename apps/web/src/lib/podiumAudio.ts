@@ -1,195 +1,19 @@
+import { ensurePlaybackAudioSession, getSharedAudioContext } from './audioUnlock.js';
+import {
+  BAR_CHORDS,
+  CLAP_STEPS,
+  DARBUKA_A,
+  DARBUKA_BREAK,
+  DARBUKA_FILL2,
+  KICK_STEPS,
+  SIXTEENTH_SEC,
+  TARAF_MELODY,
+  type MelodyNote,
+} from './podiumPatterns.js';
+
 /**
  * Podium Sound & Full Romanian Taraf Lăutăresc Victory Engine (100% Web Audio API).
- * - playApplause(): punchy room applause for 3rd place (Boierul / Domnița)
- * - playApplauseWithCheers(): big applause + crowd roar + 3 celebratory whistles for 2nd place (Prințul / Prințesa)
- * - startVictoryBeat(): massive 1.8s crowd roar/applause/whistles explosion -> continuous 124 BPM
- *   Full Taraf Regal Victory Instrumental:
- *   • Heavy 6-piece percussion (Manea Kick + Party Clap/Snare + Virtuoso Darbuka/Tarabană rolls + Conga + Tamburină/Zills)
- *   • Driving Octave Bass + 808 Sub
- *   • Warm Oriental Strings Pad (fills the harmonic bed — zero hollow gaps)
- *   • Balkan Brass / Fanfară Stabs on accents
- *   • Off-beat Musette Accordion chords ("țup-țup") + Țambal/Cimbalom arpeggios
- *   • Rotating Soloists with live room delay: Expressive Violin (with harmony!), Oriental Clarinet/Sax,
- *     Korg PA Lead, and Musette Accordion
  */
-
-const STEP_BPM = 124;
-const SIXTEENTH_SEC = 60 / STEP_BPM / 4; // ~0.121s per 16th note
-
-// D Hijaz / Lăutăresc scale (D - Eb - F# - G - A - Bb - C# - D)
-const N = {
-  D2: 73.42,
-  Eb2: 77.78,
-  Fs2: 92.5,
-  G2: 98.0,
-  A2: 110.0,
-  Bb2: 116.54,
-  D3: 146.83,
-  Eb3: 155.56,
-  Fs3: 185.0,
-  G3: 196.0,
-  A3: 220.0,
-  Bb3: 233.08,
-  Cs4: 277.18,
-  D4: 293.66,
-  Eb4: 311.13,
-  Fs4: 369.99,
-  G4: 392.0,
-  A4: 440.0,
-  Bb4: 466.16,
-  Cs5: 554.37,
-  D5: 587.33,
-  Eb5: 622.25,
-  Fs5: 739.99,
-  G5: 783.99,
-  A5: 880.0,
-};
-
-interface MelodyNote {
-  freq: number;
-  harmonyFreq?: number; // optional second voice (thirds/sixths) for rich taraf climax!
-  dur: number; // in 16th steps
-  inst: 'violin' | 'clarinet' | 'korg' | 'accordion';
-  slideFrom?: number;
-  trillTo?: number;
-}
-
-// 128-step (8-bar) Full Taraf Lăutăresc Victory Anthem:
-// Bars 1-2: Expressive Violin solo with Romanian Hijaz trills
-// Bars 3-4: Reedy Oriental Clarinet/Sax + Korg PA fast virtuoso licks
-// Bars 5-6: Big Dual-Harmony Accordion + Violin Royal Climax!
-// Bars 7-8: Fiery Korg/Clarinet cascade + serious Tarabană/Darbuka solo break!
-const TARAF_MELODY: Array<MelodyNote | null> = [
-  // ---- BAR 1 (steps 0..15): Violin solo opening ----
-  { freq: N.A4, dur: 2, inst: 'violin', slideFrom: N.G4 }, null,
-  { freq: N.D5, dur: 2, inst: 'violin', slideFrom: N.Cs5 }, null,
-  { freq: N.Eb5, dur: 1, inst: 'violin' },
-  { freq: N.D5, dur: 1, inst: 'violin' },
-  { freq: N.Bb4, dur: 2, inst: 'violin', trillTo: N.D5 }, null,
-  { freq: N.A4, dur: 2, inst: 'violin', slideFrom: N.Bb4 }, null,
-  { freq: N.G4, dur: 1, inst: 'violin' },
-  { freq: N.Fs4, dur: 1, inst: 'violin' },
-  { freq: N.G4, dur: 2, inst: 'violin' }, null,
-  { freq: N.A4, dur: 2, inst: 'violin', trillTo: N.Bb4 }, null,
-
-  // ---- BAR 2 (steps 16..31): Violin expressive Hijaz ornament ----
-  { freq: N.Bb4, dur: 1.5, inst: 'violin', slideFrom: N.A4 }, null,
-  { freq: N.A4, dur: 1, inst: 'violin' },
-  { freq: N.G4, dur: 1, inst: 'violin' },
-  { freq: N.Fs4, dur: 2, inst: 'violin', slideFrom: N.G4 }, null,
-  { freq: N.Eb4, dur: 1.5, inst: 'violin' }, null,
-  { freq: N.D4, dur: 3, inst: 'violin' }, null, null,
-  { freq: N.Fs4, dur: 1, inst: 'violin' },
-  { freq: N.G4, dur: 1, inst: 'violin' },
-  { freq: N.A4, dur: 1.5, inst: 'violin' }, null,
-  { freq: N.Fs4, dur: 1, inst: 'violin' },
-
-  // ---- BAR 3 (steps 32..47): Clarinet / Sax Lăutăresc fiery run ----
-  { freq: N.D5, dur: 1, inst: 'clarinet', slideFrom: N.Cs5 },
-  { freq: N.Eb5, dur: 1, inst: 'clarinet' },
-  { freq: N.Fs5, dur: 2, inst: 'clarinet', slideFrom: N.Eb5 }, null,
-  { freq: N.G5, dur: 1, inst: 'clarinet' },
-  { freq: N.Fs5, dur: 1, inst: 'clarinet' },
-  { freq: N.Eb5, dur: 1, inst: 'clarinet' },
-  { freq: N.D5, dur: 1, inst: 'clarinet' },
-  { freq: N.Bb4, dur: 2, inst: 'clarinet', trillTo: N.D5 }, null,
-  { freq: N.A4, dur: 1, inst: 'clarinet' },
-  { freq: N.Bb4, dur: 1, inst: 'clarinet' },
-  { freq: N.D5, dur: 2, inst: 'clarinet' }, null,
-  { freq: N.A4, dur: 2, inst: 'clarinet', slideFrom: N.Bb4 }, null,
-
-  // ---- BAR 4 (steps 48..63): Korg PA Oriental resolution ----
-  { freq: N.G4, dur: 1, inst: 'korg' },
-  { freq: N.A4, dur: 1, inst: 'korg' },
-  { freq: N.Bb4, dur: 1, inst: 'korg' },
-  { freq: N.A4, dur: 1, inst: 'korg' },
-  { freq: N.G4, dur: 1, inst: 'korg' },
-  { freq: N.Fs4, dur: 1, inst: 'korg' },
-  { freq: N.Eb4, dur: 2, inst: 'korg', slideFrom: N.Fs4 }, null,
-  { freq: N.D4, dur: 4, inst: 'korg', trillTo: N.Eb4 }, null, null, null,
-  { freq: N.A4, dur: 1, inst: 'accordion' },
-  { freq: N.Bb4, dur: 1, inst: 'accordion' },
-  { freq: N.Cs5, dur: 2, inst: 'accordion' }, null,
-
-  // ---- BAR 5 (steps 64..79): FULL TARAF CLIMAX — Dual-Harmony Accordion + Violin! ----
-  { freq: N.D5, harmonyFreq: N.A4, dur: 2, inst: 'accordion', slideFrom: N.Cs5 }, null,
-  { freq: N.D5, harmonyFreq: N.A4, dur: 1, inst: 'accordion' },
-  { freq: N.Eb5, harmonyFreq: N.Bb4, dur: 1, inst: 'accordion' },
-  { freq: N.D5, harmonyFreq: N.A4, dur: 1.5, inst: 'accordion' }, null,
-  { freq: N.Bb4, harmonyFreq: N.G4, dur: 1, inst: 'accordion' },
-  { freq: N.A4, harmonyFreq: N.Fs4, dur: 1, inst: 'accordion' },
-  { freq: N.G4, harmonyFreq: N.Eb4, dur: 2, inst: 'accordion', trillTo: N.A4 }, null,
-  { freq: N.Fs4, harmonyFreq: N.D4, dur: 1, inst: 'accordion' },
-  { freq: N.G4, harmonyFreq: N.Eb4, dur: 1, inst: 'accordion' },
-  { freq: N.A4, harmonyFreq: N.Fs4, dur: 2, inst: 'accordion' }, null,
-  { freq: N.Bb4, harmonyFreq: N.G4, dur: 2, inst: 'accordion' }, null,
-
-  // ---- BAR 6 (steps 80..95): Dual-Harmony Violin + Accordion peak ----
-  { freq: N.D5, harmonyFreq: N.A4, dur: 1, inst: 'violin' },
-  { freq: N.Eb5, harmonyFreq: N.Bb4, dur: 1, inst: 'violin' },
-  { freq: N.D5, harmonyFreq: N.A4, dur: 1, inst: 'violin' },
-  { freq: N.Bb4, harmonyFreq: N.G4, dur: 1, inst: 'violin' },
-  { freq: N.A4, harmonyFreq: N.Fs4, dur: 2, inst: 'violin', slideFrom: N.Bb4 }, null,
-  { freq: N.Fs4, harmonyFreq: N.D4, dur: 2, inst: 'violin', slideFrom: N.Eb4 }, null,
-  { freq: N.G4, harmonyFreq: N.Eb4, dur: 1, inst: 'violin' },
-  { freq: N.A4, harmonyFreq: N.Fs4, dur: 1, inst: 'violin' },
-  { freq: N.Bb4, harmonyFreq: N.G4, dur: 2, inst: 'violin', trillTo: N.D5 }, null,
-  { freq: N.A4, harmonyFreq: N.Fs4, dur: 2, inst: 'violin' }, null,
-  { freq: N.G4, harmonyFreq: N.Eb4, dur: 2, inst: 'violin' }, null,
-
-  // ---- BAR 7 (steps 96..111): Fast Clarinet & Korg descending virtuoso cascade ----
-  { freq: N.Fs5, dur: 1, inst: 'clarinet', slideFrom: N.Eb5 },
-  { freq: N.Eb5, dur: 1, inst: 'clarinet' },
-  { freq: N.D5, dur: 1, inst: 'clarinet' },
-  { freq: N.Bb4, dur: 1, inst: 'clarinet' },
-  { freq: N.A4, dur: 1, inst: 'clarinet' },
-  { freq: N.G4, dur: 1, inst: 'clarinet' },
-  { freq: N.Fs4, dur: 2, inst: 'clarinet', slideFrom: N.Eb4 }, null,
-  { freq: N.G4, dur: 1, inst: 'korg' },
-  { freq: N.Fs4, dur: 1, inst: 'korg' },
-  { freq: N.Eb4, dur: 1, inst: 'korg' },
-  { freq: N.Fs4, dur: 1, inst: 'korg' },
-  { freq: N.A4, harmonyFreq: N.Fs4, dur: 2, inst: 'korg' }, null,
-  { freq: N.G4, dur: 1, inst: 'korg' },
-  { freq: N.Fs4, dur: 1, inst: 'korg' },
-
-  // ---- BAR 8 (steps 112..127): Final D Hijaz resolve + fiery Tarabană/Darbuka solo break! ----
-  { freq: N.Eb4, dur: 1.5, inst: 'violin' }, null,
-  { freq: N.Fs4, dur: 1, inst: 'violin' },
-  { freq: N.Eb4, dur: 1, inst: 'violin' },
-  { freq: N.D4, harmonyFreq: N.A4, dur: 4, inst: 'accordion', trillTo: N.Eb4 }, null, null, null,
-  // 8 steps of pure high-energy darbuka + brass break before Bar 1 explodes back!
-  null, null, null, null, null, null, null, null,
-];
-
-// 8-bar Hijaz harmony bed (Bass, Octave Bass, Accordion Triad, Brass Stab Triad)
-const BAR_CHORDS: Array<{
-  bass: number;
-  altBass: number;
-  octBass: number;
-  triad: [number, number, number];
-  brass: [number, number, number];
-}> = [
-  { bass: N.D2, altBass: N.A2, octBass: N.D3, triad: [N.D3, N.Fs3, N.A3], brass: [N.D4, N.Fs4, N.A4] },
-  { bass: N.Eb2, altBass: N.Bb2, octBass: N.Eb3, triad: [N.Eb3, N.G3, N.Bb3], brass: [N.Eb4, N.G4, N.Bb4] },
-  { bass: N.D2, altBass: N.A2, octBass: N.D3, triad: [N.D3, N.Fs3, N.A3], brass: [N.D4, N.Fs4, N.A4] },
-  { bass: N.G2, altBass: N.D2, octBass: N.G3, triad: [N.G3, N.Bb3, N.D4], brass: [N.G4, N.Bb4, N.D5] },
-  { bass: N.D2, altBass: N.A2, octBass: N.D3, triad: [N.D3, N.Fs3, N.A3], brass: [N.D4, N.Fs4, N.A4] },
-  { bass: N.G2, altBass: N.D2, octBass: N.G3, triad: [N.G3, N.Bb3, N.D4], brass: [N.G4, N.Bb4, N.D5] },
-  { bass: N.Eb2, altBass: N.Bb2, octBass: N.Eb3, triad: [N.Eb3, N.G3, N.Bb3], brass: [N.Eb4, N.G4, N.Bb4] },
-  { bass: N.D2, altBass: N.A2, octBass: N.D3, triad: [N.D3, N.Fs3, N.A3], brass: [N.D4, N.Fs4, N.A4] },
-];
-
-// Serious Manea / Tarabană 16-step percussion grooves:
-// 'D'=DUM, 'T'=TEK, 'k'=ghost ka, 'S'=cracking slap, 'R'=rapid 32nd-note double-roll!
-const DARBUKA_A     = ['D', 'k', 'T', 'k', 'S', 'k', 'D', 'T', 'D', 'k', 'R', 'k', 'S', 'T', 'D', 'k'];
-const DARBUKA_FILL2 = ['D', 'k', 'T', 'k', 'S', 'k', 'D', 'T', 'D', 'T', 'k', 'T', 'S', 'R', 'D', 'S'];
-const DARBUKA_BREAK = ['D', 'T', 'k', 'T', 'S', 'k', 'D', 'T', 'R', 'T', 'R', 'S', 'D', 'R', 'D', 'S'];
-
-// Heavy rhythmic club-manea kick pattern (syncopated punch!)
-const KICK_STEPS = new Set([0, 4, 6, 8, 12, 14]);
-const CLAP_STEPS = new Set([4, 12]);
-
 class PodiumAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
@@ -235,11 +59,9 @@ class PodiumAudioEngine {
   private ensureContext(allowCreateIfUnlocked = true): AudioContext | null {
     if (typeof window === 'undefined') return null;
     if (!this.ctx && allowCreateIfUnlocked) {
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtx) return null;
-      this.ctx = new AudioCtx();
+      const shared = getSharedAudioContext();
+      if (!shared) return null;
+      this.ctx = shared;
 
       // Master dynamics compressor for loud, punchy, warm taraf mix
       const compressor = this.ctx.createDynamicsCompressor();
@@ -277,8 +99,8 @@ class PodiumAudioEngine {
       delayWet.connect(this.masterGain);
     }
 
-    if (this.ctx && this.ctx.state === 'suspended') {
-      void this.ctx.resume();
+    if (this.ctx && this.ctx.state !== 'running') {
+      void this.ctx.resume().catch(() => {});
     }
     return this.ctx;
   }
@@ -287,7 +109,7 @@ class PodiumAudioEngine {
     const ctx = this.ensureContext(true);
     if (!ctx) return null;
     if (ctx.state !== 'running') {
-      void ctx.resume();
+      void ctx.resume().catch(() => {});
       return null;
     }
     return ctx;
@@ -295,10 +117,11 @@ class PodiumAudioEngine {
 
   /** Call during a user gesture (Home/Lobby tap or Preview button) so browsers unlock audio immediately */
   public unlock(): boolean {
+    ensurePlaybackAudioSession();
     const ctx = this.ensureContext(true);
     if (!ctx) return false;
-    if (ctx.state === 'suspended') {
-      void ctx.resume();
+    if (ctx.state !== 'running') {
+      void ctx.resume().catch(() => {});
     }
     try {
       const buf = ctx.createBuffer(1, 1, 22050);

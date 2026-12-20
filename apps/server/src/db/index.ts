@@ -465,7 +465,18 @@ export class CatalogRepository implements ICatalogRepository {
       [topBand[i], topBand[j]] = [topBand[j], topBand[i]];
     }
 
-    for (const s of [...topBand, ...prioritized]) {
+    // When the answer is a duet/collab (artists.length > 1), prioritize OTHER duets first
+    // so having "&" / "feat." doesn't immediately spoil which option is the correct answer!
+    const orderedPool = preferFullDisplay
+      ? [
+          ...topBand.filter((s) => s.artists.length > 1),
+          ...prioritized.filter((s) => s.artists.length > 1),
+          ...topBand.filter((s) => s.artists.length <= 1),
+          ...prioritized.filter((s) => s.artists.length <= 1),
+        ]
+      : [...topBand, ...prioritized];
+
+    for (const s of orderedPool) {
       if (candidates.length >= count) break;
       const label = preferFullDisplay
         ? s.artistDisplay
@@ -484,7 +495,13 @@ export class CatalogRepository implements ICatalogRepository {
         const j = Math.floor(Math.random() * (i + 1));
         [extraSongs[i], extraSongs[j]] = [extraSongs[j], extraSongs[i]];
       }
-      for (const s of extraSongs) {
+      const orderedExtra = preferFullDisplay
+        ? [
+            ...extraSongs.filter((s) => s.artists.length > 1),
+            ...extraSongs.filter((s) => s.artists.length <= 1),
+          ]
+        : extraSongs;
+      for (const s of orderedExtra) {
         if (candidates.length >= count) break;
         const label = preferFullDisplay
           ? s.artistDisplay

@@ -1,31 +1,14 @@
-import { getSharedAudio } from './audioUnlock.js';
+import {
+  ensurePlaybackAudioSession,
+  getSharedAudio,
+  getSharedAudioContext,
+  isAppleWebKit,
+  isIOSDevice,
+} from './audioUnlock.js';
 
 interface AudioPitchElement extends HTMLAudioElement {
   mozPreservesPitch?: boolean;
   webkitPreservesPitch?: boolean;
-}
-
-/**
- * iOS (all browsers use Apple WebKit) and desktop Safari have a notorious WebKit bug where
- * AudioContext.createMediaElementSource() on a live cross-origin <audio> stream outputs pure silence
- * and permanently hijacks the <audio> element.
- *
- * Strategy:
- *  - Android / Desktop Chrome / Firefox: real-time createMediaElementSource() -> 4-layer drunk graph.
- *  - Apple WebKit (iOS Safari / installed iOS PWA / macOS Safari): NEVER call createMediaElementSource()!
- *    Instead, decode the 30s preview into an AudioBuffer and seamlessly hand off playback to an
- *    AudioBufferSourceNode routed through the EXACT SAME 4-layer drunk FX bus (24dB lowpass muffle +
- *    dual-tap cavern echo + stereo spin + real AudioBufferSourceNode pitch/speed wobble!), then hand
- *    cleanly back to native <audio> when Mahmureală ends. Zero silence bug, full drunk distortion on iPhone!
- */
-function isAppleWebKit(): boolean {
-  if (typeof navigator === 'undefined') return false;
-  const ua = navigator.userAgent || '';
-  const isIOS =
-    /iPad|iPhone|iPod/i.test(ua) ||
-    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  const isSafari = /Safari/i.test(ua) && !/Chrome|Chromium|Android/i.test(ua);
-  return isIOS || isSafari;
 }
 
 class HangoverAudioController {
@@ -64,16 +47,8 @@ class HangoverAudioController {
 
   private getOrCreateContext(): AudioContext | null {
     if (this.ctx) return this.ctx;
-    try {
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtx) return null;
-      this.ctx = new AudioCtx();
-      return this.ctx;
-    } catch {
-      return null;
-    }
+    this.ctx = getSharedAudioContext();
+    return this.ctx;
   }
 
   /**
@@ -172,12 +147,7 @@ class HangoverAudioController {
 
   /** Pre-create & unlock AudioContext during a user gesture (including 1-sample silent buffer for iOS Safari). */
   public unlockContext() {
-    try {
-      const nav = navigator as Navigator & { audioSession?: { type: string } };
-      if (nav.audioSession && nav.audioSession.type !== 'playback') {
-        nav.audioSession.type = 'playback';
-      }
-    } catch {}
+    ensurePlaybackAudioSession();
 
     const ctx = this.getOrCreateContext();
     if (!ctx) return;
@@ -249,7 +219,7 @@ class HangoverAudioController {
   private attachMediaElementGraphIfRunning(): boolean {
     if (isAppleWebKit()) return false;
     if (this.ctx && this.source && this.dryGain && this.wetGain && this.filter1 && this.filter2) {
-      if (this.ctx.state === 'suspended') {
+      if (this.ctx.state !== 'running') {
         void this.ctx.resume().catch(() => {});
       }
       return true;
@@ -331,10 +301,7 @@ class HangoverAudioController {
     if (!ctx) return;
 
     // Require iOS 17+ audioSession support OR macOS Safari so Silent Switch won't mute Web Audio
-    const isIOS =
-      typeof navigator !== 'undefined' &&
-      (/iPad|iPhone|iPod/i.test(navigator.userAgent || '') ||
-        (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
+    const isIOS = isIOSDevice();
     const hasAudioSession = typeof navigator !== 'undefined' && 'audioSession' in navigator;
     if (isIOS && !hasAudioSession) return;
 
@@ -459,7 +426,14 @@ class HangoverAudioController {
         }
 
         // Sweep club-bathroom dual lowpass + dizzy stereo spin & swell
-        if (this.ctx && this.filter1 && this.filter2 && this.wetGain && (hasGraph || this.bufferActive)) {
+        // Check live `this.source !== null` (not stale local `hasGraph`) so async AudioContext unlock still modulates!
+        if (
+          this.ctx &&
+          this.filter1 &&
+          this.filter2 &&
+          this.wetGain &&
+          (this.source !== null || this.bufferActive)
+        ) {
           const now = this.ctx.currentTime;
           const cutoff1 = 500 + 240 * Math.sin(t * 1.55);
           const cutoff2 = 640 + 260 * Math.cos(t * 1.15 + 0.4);

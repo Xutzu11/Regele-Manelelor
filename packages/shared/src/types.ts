@@ -1,22 +1,5 @@
 import { z } from 'zod';
 
-export const ROYAL_AVATARS = [
-  '👑',
-  '🦁',
-  '💎',
-  '🎤',
-  '🔥',
-  '🎺',
-  '💸',
-  '🦅',
-  '🕶️',
-  '🍾',
-  '🎻',
-  '⭐',
-] as const;
-
-export type RoyalAvatar = (typeof ROYAL_AVATARS)[number];
-
 export const AudioModeSchema = z.enum(['party', 'remote']);
 export type AudioMode = z.infer<typeof AudioModeSchema>;
 

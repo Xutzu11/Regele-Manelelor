@@ -163,4 +163,47 @@ describe('Romanian Fuzzy Song Matching Engine', () => {
       'correct'
     );
   });
+
+  it('matches feminine and plural Romanian number inflections (doi/doua, unu/una/un, mie/mii, milion/milioane)', () => {
+    assert.equal(
+      evaluateSongGuess('doua inimi', {
+        title: '2 inimi',
+        aliases: [],
+        artists: ['Florin Salam'],
+      }).status,
+      'correct'
+    );
+    assert.equal(
+      evaluateSongGuess('2 femei', {
+        title: 'Două femei',
+        aliases: [],
+        artists: ['Adrian Minune'],
+      }).status,
+      'correct'
+    );
+    assert.equal(
+      evaluateSongGuess('o mie de nopti', {
+        title: '1000 de nopți',
+        aliases: [],
+        artists: ['Nicolae Guță'],
+      }).status,
+      'correct'
+    );
+    assert.equal(
+      evaluateSongGuess('doua mii de euro', {
+        title: '2000 de euro',
+        aliases: [],
+        artists: ['Tzancă Uraganu'],
+      }).status,
+      'correct'
+    );
+    assert.equal(
+      evaluateSongGuess('un milion de trandafiri', {
+        title: '1 milion de trandafiri',
+        aliases: [],
+        artists: ['Florin Salam'],
+      }).status,
+      'correct'
+    );
+  });
 });

@@ -159,7 +159,7 @@ export function ReportProblemButton({ context, hideTrigger = false }: ReportProb
             exit={{ opacity: 0 }}
             transition={{ duration: 0.16 }}
             onClick={handleClose}
-            className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-black/65 p-4 backdrop-blur-[2px]"
+            className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-black/65 px-4 pt-4 pb-safe-4 sm:p-4 backdrop-blur-[2px]"
           >
             <motion.div
               initial={{ y: 24, opacity: 0, scale: 0.96 }}
@@ -216,7 +216,7 @@ export function ReportProblemButton({ context, hideTrigger = false }: ReportProb
                     onChange={(e) => setDetails(e.target.value)}
                     maxLength={240}
                     placeholder="Detalii opționale..."
-                    className="mb-2.5 w-full rounded-xl border border-white/10 bg-black/45 px-3 py-2 text-xs text-[#FBF7EE] placeholder:text-[#A99B7D]/50 focus:border-rose-400/55 focus:outline-none"
+                    className="mb-2.5 w-full rounded-xl border border-white/10 bg-black/45 px-3 py-2 text-base sm:text-xs text-[#FBF7EE] placeholder:text-[#A99B7D]/50 focus:border-rose-400/55 focus:outline-none"
                   />
 
                   {/* Quick 1-tap category options */}

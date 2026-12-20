@@ -6,8 +6,6 @@ import {
   Crown,
   RotateCcw,
   Send,
-  Volume2,
-  VolumeX,
 } from 'lucide-react';
 import type {
   DailyGuessResponse,
@@ -18,7 +16,8 @@ import type {
   GuessEvaluation,
 } from '@regele/shared';
 import { DailyResultView } from './DailyResultView.js';
-import { getSharedAudio, unlockMobileAudio } from '../lib/audioUnlock.js';
+import { MuteToggleButton } from './MuteToggleButton.js';
+import { getSharedAudio, safeSetVolume, unlockMobileAudio } from '../lib/audioUnlock.js';
 import { hangoverAudio } from '../lib/hangoverAudio.js';
 import { sfx } from '../lib/sfx.js';
 
@@ -26,12 +25,6 @@ interface DailyChallengeScreenProps {
   playerName: string;
   avatar: string;
   onBack: () => void;
-}
-
-function safeSetVolume(audio: HTMLAudioElement, v: number) {
-  try {
-    audio.volume = Math.max(0, Math.min(1, v));
-  } catch {}
 }
 
 /**
@@ -406,15 +399,29 @@ export function DailyChallengeScreen({
     );
   }
 
-  // 2. Results + Stats + Top 5 View (takes over audio cleanly with smooth looping 30s playback)
+      // 2. Results + Stats + Top 5 View (takes over audio cleanly with smooth looping 30s playback)
   if (result) {
-    return <DailyResultView result={result} onBack={onBack} />;
+    return (
+      <DailyResultView
+        result={result}
+        initialMuted={muted}
+        onBack={onBack}
+        onPlayToday={() => {
+          setResult(null);
+          setSession(null);
+          setFeedback(null);
+          setGuessText('');
+          setError(null);
+          void bootDaily();
+        }}
+      />
+    );
   }
 
   // 3. Pre-round 3-2-1 Countdown while audio preloads cleanly
   if (session && inCountdown) {
     return (
-      <div className="mx-auto flex h-[100dvh] max-w-xl flex-col items-center justify-center px-4 text-center">
+      <div className="mx-auto flex min-h-vvh max-w-xl flex-col items-center justify-center px-4 text-center">
         <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-[#F5C542]/40 bg-[#F5C542]/12 px-4 py-1.5">
           <Crown className="h-3.5 w-3.5 text-[#F5C542]" />
           <span className="font-royal text-xs font-extrabold tracking-[0.14em] text-[#FCE38A]">
@@ -447,28 +454,18 @@ export function DailyChallengeScreen({
     const dashOffset = ringCircumference * (1 - progressRatio);
 
     return (
-      <div className="mx-auto flex h-[100dvh] max-w-xl flex-col justify-between overflow-hidden px-3.5 pb-safe-4 pt-safe-3">
-        {/* Top Bar (Report button sits fixed top-right) */}
-        <div className="flex shrink-0 items-center justify-between gap-2 pr-12">
+      <div className="relative h-vvh w-full overflow-y-auto overflow-x-hidden">
+        <MuteToggleButton muted={muted} onToggle={() => setMuted((m) => !m)} />
+
+        <div className="mx-auto flex min-h-full max-w-xl flex-col justify-between px-3.5 pb-safe-4 pt-safe-3">
+        {/* Top Bar (Mute + Report sit absolute top-right) */}
+        <div className="flex shrink-0 items-center justify-between gap-2 pr-24">
           <div className="flex items-center gap-2 rounded-xl border border-[#F5C542]/40 bg-[#1B1030]/90 px-3 py-2">
             <Crown className="h-3.5 w-3.5 text-[#F5C542]" />
             <span className="font-royal text-xs font-extrabold tracking-wider text-[#FCE38A]">
               MANEAUA ZILEI #{session.dayNumber}
             </span>
           </div>
-
-          <button
-            type="button"
-            onClick={() => setMuted((m) => !m)}
-            aria-label={muted ? 'Pornește sunetul' : 'Oprește sunetul'}
-            className="flex h-9 w-9 items-center justify-center rounded-full border border-[#F5C542]/35 bg-[#160D28]/90 text-[#FCE38A] shadow-lg active:scale-95"
-          >
-            {muted ? (
-              <VolumeX className="h-4 w-4 text-rose-400" />
-            ) : (
-              <Volume2 className="h-4 w-4 text-[#F5C542]" />
-            )}
-          </button>
         </div>
 
         {/* Center Stage: Spinning 24K Gold Vinyl Disc + Countdown Ring */}
@@ -548,6 +545,12 @@ export function DailyChallengeScreen({
 
         {/* Bottom Guess Input Area */}
         <div className="shrink-0 space-y-2.5">
+          {error && (
+            <div className="rounded-xl border border-rose-500/45 bg-rose-950/75 px-3 py-1.5 text-center text-xs font-semibold text-rose-200">
+              {error}
+            </div>
+          )}
+
           <AnimatePresence mode="wait">
             {feedback && (
               <motion.div
@@ -577,11 +580,16 @@ export function DailyChallengeScreen({
               ref={inputRef}
               type="text"
               value={guessText}
-              onChange={(e) => setGuessText(e.target.value)}
+              onChange={(e) => {
+                if (error) setError(null);
+                setGuessText(e.target.value);
+              }}
               placeholder="Scrie titlul piesei..."
               autoComplete="off"
               autoCorrect="off"
+              autoCapitalize="off"
               spellCheck={false}
+              enterKeyHint="send"
               className="flex-1 rounded-2xl border border-[#F5C542]/35 bg-[#140B24]/90 px-4 py-3.5 text-base font-semibold text-[#FBF7EE] placeholder:text-[#A99B7D]/50 focus:border-[#F5C542] focus:outline-none focus:ring-2 focus:ring-[#F5C542]/25"
             />
             <button
@@ -593,6 +601,7 @@ export function DailyChallengeScreen({
               <Send className="h-5 w-5" />
             </button>
           </motion.form>
+        </div>
         </div>
       </div>
     );

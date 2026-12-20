@@ -1,20 +1,29 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import confetti from 'canvas-confetti';
-import { ListMusic, RotateCcw, Volume2, VolumeX } from 'lucide-react';
+import { ListMusic, RotateCcw } from 'lucide-react';
 import { parseAvatar, type PublicRoomSnapshot } from '@regele/shared';
 import { podiumAudio } from '../lib/podiumAudio.js';
 import { PlayerAvatar } from './PlayerAvatar.js';
 import { MoneyRain } from './MoneyRain.js';
 import { AwardIcon } from './RoyalIcons.js';
+import { MuteToggleButton } from './MuteToggleButton.js';
 
 interface PodiumScreenProps {
   room: PublicRoomSnapshot;
+  starting?: boolean;
+  error?: string | null;
   onPlayAgain: () => void;
   onReturnLobby: () => void;
 }
 
-export function PodiumScreen({ room, onPlayAgain, onReturnLobby }: PodiumScreenProps) {
+export function PodiumScreen({
+  room,
+  starting = false,
+  error = null,
+  onPlayAgain,
+  onReturnLobby,
+}: PodiumScreenProps) {
   const podium = room.podium;
   const self = room.players.find((p) => p.id === room.selfPlayerId);
   const isHost = Boolean(self?.isHost);
@@ -157,23 +166,7 @@ export function PodiumScreen({ room, onPlayAgain, onReturnLobby }: PodiumScreenP
       {/* Continuous Money Rain once #1 (Regele) is crowned */}
       <MoneyRain active={showFirst} />
 
-      {/* Mute / Unmute toggle anchored top-right next to Report button */}
-      {shouldPlayAudio && (
-        <div className="absolute top-safe-3 right-14 z-50">
-          <button
-            type="button"
-            onClick={toggleMute}
-            aria-label={muted ? 'Pornește sunetul' : 'Oprește sunetul'}
-            className="flex h-9 w-9 items-center justify-center rounded-full border border-[#F5C542]/40 bg-[#160D28]/90 text-[#FCE38A] shadow-lg backdrop-blur-md active:scale-95"
-          >
-            {muted ? (
-              <VolumeX className="h-4 w-4 text-rose-400" />
-            ) : (
-              <Volume2 className="h-4 w-4 text-[#F5C542]" />
-            )}
-          </button>
-        </div>
-      )}
+      {shouldPlayAudio && <MuteToggleButton muted={muted} onToggle={toggleMute} />}
 
       <div className="relative z-10 mx-auto flex min-h-[100dvh] max-w-xl flex-col justify-between px-4 pb-safe-5 pt-safe-4 sm:pt-5">
       <div>
@@ -449,26 +442,33 @@ export function PodiumScreen({ room, onPlayAgain, onReturnLobby }: PodiumScreenP
 
       {/* Host Rematch / Change Playlist Actions */}
       <div className="relative z-10">
+        {error && (
+          <div className="mb-2.5 rounded-2xl border border-rose-500/40 bg-rose-950/65 px-4 py-2 text-center text-xs font-semibold text-rose-200">
+            {error}
+          </div>
+        )}
         {isHost ? (
           <div className="grid grid-cols-2 gap-2.5 pt-2">
             <button
               type="button"
+              disabled={starting}
               onClick={() => {
                 podiumAudio.stopAll();
                 onPlayAgain();
               }}
-              className="btn-gold-24k flex items-center justify-center gap-1.5 rounded-2xl py-3.5 text-xs sm:text-sm font-extrabold uppercase tracking-wider"
+              className="btn-gold-24k flex items-center justify-center gap-1.5 rounded-2xl py-3.5 text-xs sm:text-sm font-extrabold uppercase tracking-wider disabled:opacity-60"
             >
-              <RotateCcw className="h-4 w-4" />
-              Joacă din nou
+              <RotateCcw className={`h-4 w-4 ${starting ? 'animate-spin' : ''}`} />
+              {starting ? 'Se încarcă...' : 'Joacă din nou'}
             </button>
             <button
               type="button"
+              disabled={starting}
               onClick={() => {
                 podiumAudio.stopAll();
                 onReturnLobby();
               }}
-              className="flex items-center justify-center gap-1.5 rounded-2xl border border-[#F5C542]/45 bg-black/45 py-3.5 text-xs sm:text-sm font-bold text-[#FCE38A] hover:bg-[#F5C542]/15 active:scale-98"
+              className="flex items-center justify-center gap-1.5 rounded-2xl border border-[#F5C542]/45 bg-black/45 py-3.5 text-xs sm:text-sm font-bold text-[#FCE38A] hover:bg-[#F5C542]/15 active:scale-98 disabled:opacity-50"
             >
               <ListMusic className="h-4 w-4" />
               Schimbă Playlist-ul

@@ -386,11 +386,15 @@ export function RevealScreen({
                 animate={{ opacity: 1, x: 0 }}
                 transition={{ delay: idx * 0.04 }}
                 className={`flex items-center justify-between rounded-2xl border px-3 py-2 ${
-                  res.guessed
-                    ? 'border-emerald-400/30 bg-emerald-950/30'
-                    : res.pointsEarned < 0
-                      ? 'border-rose-400/30 bg-rose-950/25'
-                      : 'border-white/6 bg-black/25 opacity-65'
+                  res.pointsEarned > 0 && !res.guessed
+                    ? 'border-[#F5C542]/45 bg-[#F5C542]/14'
+                    : res.guessed && res.pointsEarned > 0
+                      ? 'border-emerald-400/30 bg-emerald-950/30'
+                      : res.pointsEarned < 0
+                        ? 'border-rose-400/30 bg-rose-950/25'
+                        : res.guessed && res.taxNote
+                          ? 'border-amber-400/25 bg-black/35'
+                          : 'border-white/6 bg-black/25 opacity-65'
                 }`}
               >
                 <div className="flex items-center gap-2.5 min-w-0">

@@ -30,6 +30,7 @@ import {
 import { GoldCrownLogo } from './GoldCrownLogo.js';
 import { PlayerAvatar } from './PlayerAvatar.js';
 import { PlaylistIcon } from './RoyalIcons.js';
+import { copyTextToClipboard } from '../lib/formatters.js';
 import { unlockMobileAudio } from '../lib/audioUnlock.js';
 import { sfx } from '../lib/sfx.js';
 import { podiumAudio } from '../lib/podiumAudio.js';
@@ -176,11 +177,28 @@ export function LobbyScreen({
   };
 
   const handleCopyInvite = async () => {
-    try {
-      await navigator.clipboard.writeText(inviteUrl);
+    // On mobile phones, prefer native Web Share sheet (opens WhatsApp/Messenger in 1 tap!)
+    const isTouchMobile =
+      typeof navigator !== 'undefined' &&
+      /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+    if (isTouchMobile && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: 'Regele Manelelor',
+          text: `Hai la Regele Manelelor! Cod cameră: ${room.code}`,
+          url: inviteUrl,
+        });
+        return;
+      } catch (err) {
+        // User intentionally dismissed the share sheet — do not fall through to copy toast
+        if (err instanceof Error && err.name === 'AbortError') return;
+      }
+    }
+
+    if (await copyTextToClipboard(inviteUrl)) {
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
-    } catch {}
+    }
   };
 
   const tokenCount = computeStartingTokens(settings.roundsCount, true);
@@ -582,7 +600,7 @@ export function LobbyScreen({
       )}
 
       {/* Pinned Minimal Bottom CTA */}
-      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[#F5C542]/15 bg-[#0A0614]/92 px-4 py-3 backdrop-blur-lg">
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[#F5C542]/15 bg-[#0A0614]/92 px-4 pt-3 pb-safe-3 backdrop-blur-lg">
         <div className="mx-auto max-w-xl">
           {isHost ? (
             <button

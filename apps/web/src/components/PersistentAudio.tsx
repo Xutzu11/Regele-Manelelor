@@ -1,20 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Volume2, VolumeX } from 'lucide-react';
 import type { PublicRoomSnapshot } from '@regele/shared';
-import { getSharedAudio } from '../lib/audioUnlock.js';
+import { getSharedAudio, isIOSDevice, safeSetVolume } from '../lib/audioUnlock.js';
 import { hangoverAudio } from '../lib/hangoverAudio.js';
+import { MuteToggleButton } from './MuteToggleButton.js';
 
 interface PersistentAudioProps {
   room: PublicRoomSnapshot | null;
 }
 
 const FADE_OUT_MS = 5000;
-
-function safeSetVolume(audio: HTMLAudioElement, value: number) {
-  try {
-    audio.volume = Math.max(0, Math.min(1, value));
-  } catch {}
-}
 
 /**
  * Always-mounted audio controller.
@@ -192,8 +186,10 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
   }, []);
 
   // Toggle real-time Web Audio distortion during Mahmureală (strictly on Mod Online for the victim!)
+  // Note: `muted` is intentionally NOT in deps (handled by its own effect) so muting never restarts Mahmureală.
   useEffect(() => {
-    const keepPlayingIfCleared = shouldPlay && phase === 'playing' && !flashSilent && !muted;
+    const keepPlayingIfCleared =
+      shouldPlay && (phase === 'playing' || phase === 'reveal') && !flashSilent;
     if (!isRemoteAudio || phase !== 'playing' || !selfActiveInRound || !selfHangoverUntil) {
       hangoverAudio.setEnabled(false, keepPlayingIfCleared);
       return;
@@ -207,14 +203,17 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
 
     hangoverAudio.setEnabled(true);
     const timer = setTimeout(() => {
-      hangoverAudio.setEnabled(false, true);
+      hangoverAudio.setEnabled(false, phaseRef.current === 'playing' || phaseRef.current === 'reveal');
     }, msLeft);
 
     return () => {
       clearTimeout(timer);
-      hangoverAudio.setEnabled(false, phaseRef.current === 'playing');
+      hangoverAudio.setEnabled(
+        false,
+        phaseRef.current === 'playing' || phaseRef.current === 'reveal'
+      );
     };
-  }, [isRemoteAudio, phase, selfActiveInRound, selfHangoverUntil, shouldPlay, flashSilent, muted]);
+  }, [isRemoteAudio, phase, selfActiveInRound, selfHangoverUntil, shouldPlay, flashSilent]);
 
   // Pre-decode round audio on Apple WebKit in Chaotic Online so Mahmureală engages in 0ms!
   useEffect(() => {
@@ -361,20 +360,29 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
       // Trigger smooth 5-second fade-out once round finishes (timer up or everyone guessed)
       stopFade();
       if (!audio.paused) {
-        const startVol = audio.volume > 0 ? audio.volume : 1;
-        const fadeStart = Date.now();
-        fadeTimerRef.current = setInterval(() => {
-          const elapsed = Date.now() - fadeStart;
-          const progress = Math.min(1, elapsed / FADE_OUT_MS);
-          // Smooth ease-out curve so the fade sounds natural to human ears
-          const nextVol = startVol * Math.pow(1 - progress, 1.5);
-          safeSetVolume(audio, nextVol);
-          if (progress >= 1) {
-            stopFade();
+        if (isIOSDevice()) {
+          // On iOS, HTMLAudioElement.volume is read-only (1.0), so playing 5 full seconds at 100%
+          // before a hard cutoff sounds jarring — stop cleanly after a brief 1.8s reveal beat.
+          flashStopTimerRef.current = setTimeout(() => {
+            flashStopTimerRef.current = null;
             audio.pause();
-            safeSetVolume(audio, 1);
-          }
-        }, 50);
+          }, 1800);
+        } else {
+          const startVol = audio.volume > 0 ? audio.volume : 1;
+          const fadeStart = Date.now();
+          fadeTimerRef.current = setInterval(() => {
+            const elapsed = Date.now() - fadeStart;
+            const progress = Math.min(1, elapsed / FADE_OUT_MS);
+            // Smooth ease-out curve so the fade sounds natural to human ears
+            const nextVol = startVol * Math.pow(1 - progress, 1.5);
+            safeSetVolume(audio, nextVol);
+            if (progress >= 1) {
+              stopFade();
+              audio.pause();
+              safeSetVolume(audio, 1);
+            }
+          }, 50);
+        }
       }
     }
   }, [shouldPlay, audioUrl, phase, roundNumber, audioOffsetSec, room?.round?.startedAt, audioStopAt, flashSilent]);
@@ -440,28 +448,18 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
   }
 
   return (
-    <div
-      className={`fixed top-safe-3 z-50 flex items-center gap-2 transition-[right] duration-150 ${
-        phase === 'countdown' ? 'right-3.5' : 'right-14'
-      }`}
-    >
-      {audioFailed && phase === 'playing' && (
-        <span className="rounded-full border border-rose-500/45 bg-rose-950/90 px-2.5 py-1 text-[10px] font-bold text-rose-200 shadow-lg backdrop-blur-md">
-          Audio indisponibil
-        </span>
-      )}
-      <button
-        type="button"
-        onClick={() => setMuted((m) => !m)}
-        aria-label={muted ? 'Pornește sunetul' : 'Oprește sunetul'}
-        className="flex h-9 w-9 items-center justify-center rounded-full border border-[#F5C542]/35 bg-[#160D28]/90 text-[#FCE38A] shadow-lg backdrop-blur-md active:scale-95"
-      >
-        {muted ? (
-          <VolumeX className="h-4 w-4 text-rose-400" />
-        ) : (
-          <Volume2 className={`h-4 w-4 ${isPlaying ? 'text-[#F5C542]' : 'text-[#E6D5A9]/70'}`} />
-        )}
-      </button>
-    </div>
+    <MuteToggleButton
+      muted={muted}
+      onToggle={() => setMuted((m) => !m)}
+      active={isPlaying}
+      rightClassName={phase === 'countdown' ? 'right-3.5' : 'right-14'}
+      leading={
+        audioFailed && phase === 'playing' ? (
+          <span className="rounded-full border border-rose-500/45 bg-rose-950/90 px-2.5 py-1 text-[10px] font-bold text-rose-200 shadow-lg backdrop-blur-md">
+            Audio indisponibil
+          </span>
+        ) : null
+      }
+    />
   );
 }

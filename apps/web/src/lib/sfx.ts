@@ -1,27 +1,25 @@
+import { getSharedAudioContext, resumeSharedAudioContext } from './audioUnlock.js';
+
 /**
  * Lightweight Web Audio synthesizer for crisp royal party SFX (zero external audio files needed).
+ * Shares the app-wide AudioContext so iOS 'interrupted' recovery & hardware limits stay rock-solid.
  */
 class SoundEffects {
-  private ctx: AudioContext | null = null;
   public enabled = true;
 
   private ensureContext(): AudioContext | null {
     if (!this.enabled || typeof window === 'undefined') return null;
-    if (!this.ctx) {
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtx) return null;
-      this.ctx = new AudioCtx();
+    const ctx = getSharedAudioContext();
+    if (!ctx) return null;
+    if (ctx.state !== 'running') {
+      void ctx.resume().catch(() => {});
     }
-    if (this.ctx.state === 'suspended') {
-      void this.ctx.resume();
-    }
-    return this.ctx;
+    return ctx;
   }
 
   public unlock() {
-    this.ensureContext();
+    if (!this.enabled) return;
+    resumeSharedAudioContext();
   }
 
   private playTone(

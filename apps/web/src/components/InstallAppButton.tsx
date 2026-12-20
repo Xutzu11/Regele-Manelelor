@@ -64,7 +64,7 @@ export function InstallAppButton() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={() => setGuideOpen(false)}
-            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 px-4 pt-4 pb-safe-4 sm:p-4 backdrop-blur-sm"
           >
             <motion.div
               initial={{ y: 40, opacity: 0, scale: 0.96 }}

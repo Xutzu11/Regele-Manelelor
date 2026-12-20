@@ -79,8 +79,15 @@ const NUMBER_WORDS: Record<string, string> = {
   '18': 'optsprezece',
   '19': 'nouasprezece',
   '20': 'douazeci',
+  '21': 'douazeci si unu',
+  '22': 'douazeci si doi',
+  '23': 'douazeci si trei',
   '24': 'douazeci si patru',
   '25': 'douazeci si cinci',
+  '26': 'douazeci si sase',
+  '27': 'douazeci si sapte',
+  '28': 'douazeci si opt',
+  '29': 'douazeci si noua',
   '30': 'treizeci',
   '40': 'patruzeci',
   '50': 'cincizeci',
@@ -89,12 +96,41 @@ const NUMBER_WORDS: Record<string, string> = {
   '80': 'optzeci',
   '90': 'nouazeci',
   '100': 'suta',
-  '200': 'doua sute',
-  '300': 'trei sute',
-  '400': 'patru sute',
-  '500': 'cinci sute',
+  '200': 'doi suta',
+  '300': 'trei suta',
+  '400': 'patru suta',
+  '500': 'cinci suta',
   '1000': 'mie',
+  '2000': 'doi mie',
+  '1000000': 'milion',
 };
+
+// Unambiguous Romanian feminine/plural number inflections mapped to canonical form
+const NUMBER_INFLECTIONS: Record<string, string> = {
+  doua: 'doi',
+  douasprezece: 'doisprezece',
+  sute: 'suta',
+  mii: 'mie',
+  milioane: 'milion',
+  miliarde: 'miliard',
+};
+
+const NUMBER_EQUIV_GROUPS: ReadonlyArray<ReadonlySet<string>> = [
+  new Set(['unu', 'una', 'un']),
+  new Set(['doi', 'doua']),
+  new Set(['suta', 'sute']),
+  new Set(['mie', 'mii']),
+  new Set(['milion', 'milioane']),
+  new Set(['miliard', 'miliarde']),
+  new Set(['doisprezece', 'douasprezece']),
+];
+
+function isEquivalentNumberToken(a: string, b: string): boolean {
+  for (const group of NUMBER_EQUIV_GROUPS) {
+    if (group.has(a) && group.has(b)) return true;
+  }
+  return false;
+}
 
 const STRICTNESS_THRESHOLDS: Record<MatchStrictness, { pass: number; close: number }> = {
   relaxed: { pass: 0.70, close: 0.52 },
@@ -140,6 +176,7 @@ export function normalizeRomanian(input: string, collapseHyphens = false): strin
     .map((tok) => {
       if (tok === 'nr') return 'numarul';
       if (NUMBER_WORDS[tok]) return NUMBER_WORDS[tok];
+      if (NUMBER_INFLECTIONS[tok]) return NUMBER_INFLECTIONS[tok];
       return tok;
     });
 
@@ -200,6 +237,7 @@ function charSimilarity(a: string, b: string): number {
 
 function tokenSimilarity(guessTok: string, targetTok: string): number {
   if (guessTok === targetTok) return 1;
+  if (isEquivalentNumberToken(guessTok, targetTok)) return 1;
   // Prefix abbreviation bonus (e.g., "av" for "avut", "diam" for "diamante")
   if (guessTok.length >= 2 && targetTok.startsWith(guessTok) && targetTok.length >= 3) {
     return 0.65 + 0.35 * (guessTok.length / targetTok.length);

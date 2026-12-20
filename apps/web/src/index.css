@@ -6,6 +6,7 @@
     --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
     --sat: env(safe-area-inset-top, 0px);
     --sab: env(safe-area-inset-bottom, 0px);
+    --vvh: 100dvh;
   }
 
   html,
@@ -36,6 +37,24 @@
 .pb-safe-6 { padding-bottom: calc(var(--sab) + 1.5rem); }
 .top-safe-3 { top: calc(var(--sat) + 0.75rem); }
 .top-safe-14 { top: calc(var(--sat) + 3.5rem); }
+
+/* Visual-viewport height utilities (shrinks cleanly on iOS when virtual keyboard opens) */
+.h-vvh { height: var(--vvh, 100dvh); }
+.min-h-vvh { min-height: var(--vvh, 100dvh); }
+
+/* Visual-only character masking for Mahmureală without switching to type="password"
+   (avoids iOS Keychain / Google Password Manager & iOS keyboard dismissal!) */
+.hangover-input-mask {
+  -webkit-text-security: disc;
+  letter-spacing: 0.12em;
+}
+@supports not (-webkit-text-security: disc) {
+  .hangover-input-mask {
+    color: transparent !important;
+    text-shadow: 0 0 9px rgba(251, 247, 238, 0.78);
+    caret-color: #f5c542;
+  }
+}
 
 /* Deep Royal Velvet Ambient Stage Backdrop */
 .bg-royal-velvet {
@@ -156,16 +175,37 @@
 
 @media (max-height: 540px) {
   .vinyl-stage {
-    width: 9.5rem;
-    height: 9.5rem;
+    width: 9rem;
+    height: 9rem;
+  }
+
+  .vinyl-stage-options {
+    width: 7.5rem;
+    height: 7.5rem;
   }
 }
 
 @media (max-height: 440px) {
   .vinyl-stage {
-    width: 7.5rem;
-    height: 7.5rem;
+    width: 7rem;
+    height: 7rem;
   }
+
+  .vinyl-stage-options {
+    width: 6.25rem;
+    height: 6.25rem;
+  }
+}
+
+/* Compact vinyl immediately when iOS/Android virtual keyboard opens (.kb-open via visualViewport) */
+html.kb-open .vinyl-stage {
+  width: 7.5rem;
+  height: 7.5rem;
+}
+
+html.kb-open .vinyl-stage-options {
+  width: 6.5rem;
+  height: 6.5rem;
 }
 
 /* Hide scrollbars cleanly on horizontal mobile strips */
