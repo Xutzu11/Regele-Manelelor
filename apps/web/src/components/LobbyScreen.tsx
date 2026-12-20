@@ -67,7 +67,7 @@ const GAME_MODES: Array<{
       <>
         Alege numele piesei din{' '}
         <span className="font-bold text-[#FCE38A]">4 variante</span>,{' '}
-        <span className="font-bold text-[#FCE38A]">fără power-up-uri</span>.
+        <span className="font-bold text-[#FCE38A]">fără șmecherii</span>.
       </>
     ),
   },
@@ -78,7 +78,7 @@ const GAME_MODES: Array<{
     description: (
       <>
         Ghicește <span className="font-bold text-[#FCE38A]">numele piesei</span> și folosește
-        strategic <span className="font-bold text-[#FCE38A]">power-up-uri</span>.
+        strategic <span className="font-bold text-[#FCE38A]">șmecherii</span>.
       </>
     ),
   },
@@ -360,7 +360,7 @@ export function LobbyScreen({
               {(settings.gameMode ?? 'classic') !== 'simple' && (
                 <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#F5C542]/85">
                   <Zap className="h-3 w-3 text-[#F5C542]" />
-                  {tokenCount} power-up{tokenCount === 1 ? '' : '-uri'}
+                  {tokenCount} {tokenCount === 1 ? 'șmecherie' : 'șmecherii'}
                 </span>
               )}
             </div>

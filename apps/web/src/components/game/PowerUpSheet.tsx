@@ -52,7 +52,7 @@ export function PowerUpSheet({
                 <h3 className="font-royal text-sm font-extrabold tracking-wider text-gold-24k">
                   {targetPickerType
                     ? SABOTAGE_META[targetPickerType].pickerTitle
-                    : `POWER-UP-URI (${tokensLeft} ${tokensLeft === 1 ? 'JETON' : 'JETOANE'})`}
+                    : `${tokensLeft} ${tokensLeft === 1 ? 'ȘMECHERIE' : 'ȘMECHERII'}`}
                 </h3>
               </div>
               <button

@@ -727,7 +727,7 @@ export function GameScreen({
                     ? 'border-[#F5C542]/60 bg-gradient-to-b from-[#F5C542]/25 to-[#B87D14]/20 text-[#FCE38A] shadow-lg shadow-[#F5C542]/15'
                     : 'border-white/10 bg-black/35 text-[#C8B998]/40'
                 }`}
-                title="Power-up-uri"
+                title="Șmecherii"
               >
                 <Zap className="h-4.5 w-4.5 text-[#F5C542]" />
                 <span>{self.tokensLeft}</span>

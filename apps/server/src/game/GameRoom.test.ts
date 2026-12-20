@@ -207,9 +207,14 @@ describe('GameRoom Engine', () => {
     const realTitle = (room as unknown as { currentPrepared: { song: CatalogSong } }).currentPrepared.song.title;
     const wrongOption = snap.privateState.options!.find((o) => o !== realTitle)!;
 
+    // Classic "Patru Ași" helper power-up must NEVER deduct points on a wrong pick
+    p2.player.score = 1000;
     const pickRes = room.submitOption('s2', wrongOption);
     assert.equal(pickRes.ok, true);
     assert.equal(p2.player.lockedOutCurrent, true);
+    assert.equal(p2.player.score, 1000);
+    assert.equal(p2.player.lastRoundPoints, 0);
+    assert.equal(p2.player.rawRoundDelta, 0);
 
     // Cannot submit again after wrong final option
     const retry = room.submitOption('s2', realTitle);

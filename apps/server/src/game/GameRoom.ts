@@ -656,11 +656,19 @@ export class GameRoom {
       }
     } else {
       const { basePoints, elapsedMs, goldenMultiplier } = this.computeRoundBasePoints(now);
-      const penaltyFactor = this.currentRoundType === 'true_false' ? 1 : 0.3;
-      const rawPenalty = Math.round(basePoints * penaltyFactor) * goldenMultiplier;
+      // In Classic mode, "Patru Ași" is a helper power-up — never deduct points on a wrong pick!
+      const isClassicHelperPick =
+        this.settings.gameMode === 'classic' && Boolean(player.privateState.options);
+      const penaltyFactor = isClassicHelperPick
+        ? 0
+        : this.currentRoundType === 'true_false'
+          ? 1
+          : 0.3;
+      const rawPenalty =
+        penaltyFactor > 0 ? Math.round(basePoints * penaltyFactor) * goldenMultiplier : 0;
       const actualLoss = Math.min(player.score, rawPenalty);
 
-      player.rawRoundDelta = -rawPenalty;
+      player.rawRoundDelta = rawPenalty > 0 ? -rawPenalty : 0;
       player.score = Math.max(0, player.score - rawPenalty);
       player.lockedOutCurrent = true;
       player.lastRoundTimeMs = elapsedMs;
@@ -789,36 +797,36 @@ export class GameRoom {
   ): { ok: boolean; error?: string } {
     this.touch();
     if (this.settings.gameMode === 'simple') {
-      return { ok: false, error: 'Modul Simplu nu folosește power-up-uri.' };
+      return { ok: false, error: 'Modul Simplu nu folosește șmecherii.' };
     }
     if (!this.settings.powerUpsEnabled) {
-      return { ok: false, error: 'Power-up-urile sunt dezactivate în această cameră.' };
+      return { ok: false, error: 'Șmecheriile sunt dezactivate în această cameră.' };
     }
     if (this.phase !== 'playing' || !this.currentPrepared) {
-      return { ok: false, error: 'Poți folosi power-up-uri doar în timpul rundei!' };
+      return { ok: false, error: 'Poți folosi șmecherii doar în timpul rundei!' };
     }
     if (this.currentRoundType === 'flash_options') {
-      return { ok: false, error: 'Nu poți folosi power-up-uri în Runda Fulger!' };
+      return { ok: false, error: 'Nu poți folosi șmecherii în Runda Fulger!' };
     }
 
     const allowedSet =
       this.settings.gameMode === 'chaotic' ? CHAOTIC_POWERUPS : CLASSIC_POWERUPS;
     if (!allowedSet.has(type)) {
-      return { ok: false, error: 'Acest power-up nu este disponibil în modul curent.' };
+      return { ok: false, error: 'Această șmecherie nu este disponibilă în modul curent.' };
     }
 
     const player = this.getPlayerBySocket(socketId);
     if (!player) return { ok: false, error: 'Jucător necunoscut.' };
-    if (player.tokensLeft <= 0) return { ok: false, error: 'Nu mai ai jetoane de power-up!' };
+    if (player.tokensLeft <= 0) return { ok: false, error: 'Nu mai ai șmecherii!' };
     if (player.hasGuessedCurrent || player.lockedOutCurrent) {
       return { ok: false, error: 'Ai terminat deja runda curentă.' };
     }
     if (player.privateState.usedPowerUpThisRound) {
-      return { ok: false, error: 'Poți folosi maxim 1 power-up pe rundă.' };
+      return { ok: false, error: 'Poți folosi maxim 1 șmecherie pe rundă.' };
     }
     const now = Date.now();
     if (player.frozenUntil && now < player.frozenUntil) {
-      return { ok: false, error: 'Nu poți folosi power-up cât timp ai Sechestru!' };
+      return { ok: false, error: 'Nu poți folosi șmecherii cât timp ai Sechestru!' };
     }
 
     const song = this.currentPrepared.song;
@@ -828,7 +836,7 @@ export class GameRoom {
       if (!targetPlayerId) return { error: 'Alege jucătorul țintă.' };
       const target = this.players.get(targetPlayerId);
       if (!target || !target.isConnected) return { error: 'Jucătorul țintă nu este disponibil.' };
-      if (target.id === player.id) return { error: 'Nu poți folosi acest power-up pe tine!' };
+      if (target.id === player.id) return { error: 'Nu poți folosi această șmecherie pe tine!' };
       // If target only cast secret Taxă de Rege, treat as still active (allows chains C->A->B & cycles A<->B!)
       const visiblyFinished =
         target.hasGuessedCurrent || (target.lockedOutCurrent && target.taxTargetId === null);
@@ -991,7 +999,7 @@ export class GameRoom {
       return { ok: true };
     }
 
-    return { ok: false, error: 'Power-up necunoscut.' };
+    return { ok: false, error: 'Șmecherie necunoscută.' };
   }
 
   public getSnapshotForPlayer(playerId: string): PublicRoomSnapshot {
@@ -1413,7 +1421,7 @@ export class GameRoom {
           caster.powerUpsUsedTotal = Math.max(0, caster.powerUpsUsedTotal - 1);
           this.callbacks.onToast(this.code, {
             type: 'info',
-            text: `${caster.name} a primit jetonul înapoi (ținta avea Taxă de Rege).`,
+            text: `${caster.name} a primit șmecheria înapoi (ținta avea Taxă de Rege).`,
           });
         }
       }

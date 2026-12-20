@@ -260,7 +260,7 @@ export function registerRoomSocket(
 
     socket.on('game:powerup', (rawPayload: unknown, ack?: (res: RoomActionAck) => void) => {
       const parsed = UsePowerUpPayloadSchema.safeParse(rawPayload);
-      if (!parsed.success) return ack?.({ ok: false, error: 'Power-up invalid.' });
+      if (!parsed.success) return ack?.({ ok: false, error: 'Șmecherie invalidă.' });
       const room = roomManager.getRoomForSocket(socket.id);
       if (!room) return ack?.({ ok: false, error: 'Nu ești într-o cameră.' });
       const res = room.usePowerUp(socket.id, parsed.data.type, parsed.data.targetPlayerId);
