@@ -1,7 +1,10 @@
-# Fly.io deployment config for Regele Manelelor
-# Docs: https://fly.io/docs/reference/configuration/
+# fly.toml app configuration file generated for regele-manelelor on 2026-12-20T14:08:22Z
+#
+# See https://docs.fly.io/reference/configuration for information about how to use this file.
+#
+
 app = "regele-manelelor"
-primary_region = "fra" # Frankfurt, Germany (closest Fly.io EU hub to Romania)
+primary_region = 'fra'
 
 [build]
   dockerfile = 'Dockerfile'
@@ -14,15 +17,11 @@ primary_region = "fra" # Frankfurt, Germany (closest Fly.io EU hub to Romania)
 [http_service]
   internal_port = 3000
   force_https = true
-  auto_stop_machines = 'stop'
+  auto_stop_machines = true
   auto_start_machines = true
   min_machines_running = 0
   processes = ['app']
-
-  [http_service.concurrency]
-    type = 'connections'
-    hard_limit = 500
-    soft_limit = 250
+  concurrency = { hard_limit = 500, soft_limit = 250, type = 'connections' }
 
 [[vm]]
   size = 'shared-cpu-1x'
