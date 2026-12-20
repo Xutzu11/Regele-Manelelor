@@ -28,6 +28,7 @@ import { DailyChallengeScreen } from './components/DailyChallengeScreen.js';
 import { ReportProblemButton, type ReportContextSnapshot } from './components/ReportProblemButton.js';
 import { AdminPanel } from './components/AdminPanel.js';
 import { podiumAudio } from './lib/podiumAudio.js';
+import { getActiveDailyStreak, recordDailyOutcome } from './lib/dailyStreak.js';
 
 interface RoomToast {
   id: number;
@@ -66,6 +67,7 @@ function GameApp() {
   const inFlightSettingsRef = useRef(0);
   const [homeView, setHomeView] = useState<'home' | 'daily'>('home');
   const [dailyAlreadyPlayed, setDailyAlreadyPlayed] = useState(false);
+  const [dailyStreak, setDailyStreak] = useState(() => getActiveDailyStreak().currentStreak);
   const [profile, setProfile] = useState(() => loadSavedProfile());
 
   const urlRoomCode =
@@ -83,10 +85,22 @@ function GameApp() {
 
   // Load available playlists + check if today's Maneaua Zilei was already played from this IP
   const refreshDailyBadge = useCallback(() => {
+    setDailyStreak(getActiveDailyStreak().currentStreak);
     fetch('/api/daily/status')
       .then((r) => (r.ok ? r.json() : null))
       .then((data: DailyStatusResponse | null) => {
-        if (data) setDailyAlreadyPlayed(Boolean(data.alreadyPlayed));
+        if (data) {
+          setDailyAlreadyPlayed(Boolean(data.alreadyPlayed));
+          if (data.alreadyPlayed && data.result) {
+            const updated = recordDailyOutcome(
+              data.result.dateKey,
+              data.result.attempt.guessed
+            );
+            setDailyStreak(updated.currentStreak);
+          } else {
+            setDailyStreak(getActiveDailyStreak(data.dateKey).currentStreak);
+          }
+        }
       })
       .catch(() => {});
   }, []);
@@ -576,6 +590,7 @@ function GameApp() {
             initialAvatar={profile.avatar}
             initialRoomCode={urlRoomCode}
             dailyAlreadyPlayed={dailyAlreadyPlayed}
+            dailyStreak={dailyStreak}
             loading={loading}
             error={error}
             onCreateRoom={handleCreateRoom}

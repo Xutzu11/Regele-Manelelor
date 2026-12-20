@@ -4,6 +4,7 @@ import {
   Crown,
   Dices,
   DoorOpen,
+  Flame,
   Play,
   SlidersHorizontal,
   Sparkles,
@@ -18,12 +19,14 @@ import { InstallAppButton } from './InstallAppButton.js';
 import { unlockMobileAudio } from '../lib/audioUnlock.js';
 import { sfx } from '../lib/sfx.js';
 import { podiumAudio } from '../lib/podiumAudio.js';
+import { formatStreakDays } from '../lib/dailyStreak.js';
 
 interface HomeScreenProps {
   initialName: string;
   initialAvatar: string;
   initialRoomCode: string;
   dailyAlreadyPlayed?: boolean;
+  dailyStreak?: number;
   loading: boolean;
   error: string | null;
   onCreateRoom: (name: string, avatar: string) => void;
@@ -36,6 +39,7 @@ export function HomeScreen({
   initialAvatar,
   initialRoomCode,
   dailyAlreadyPlayed = false,
+  dailyStreak = 0,
   loading,
   error,
   onCreateRoom,
@@ -220,10 +224,19 @@ export function HomeScreen({
               <Crown className="h-5 w-5" />
             </span>
 
-            <div className="flex min-w-0 items-center gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
               <span className="font-royal text-sm sm:text-base font-black tracking-[0.12em] text-gold-24k">
                 MANEAUA ZILEI
               </span>
+              {dailyStreak > 0 && (
+                <span
+                  title={`Serie activă: ${formatStreakDays(dailyStreak)} la rând`}
+                  className="inline-flex items-center gap-1 rounded-full border border-amber-400/45 bg-amber-500/15 px-2 py-0.5 text-[10px] font-extrabold tracking-wide text-[#FCE38A]"
+                >
+                  <Flame className="h-3 w-3 fill-amber-400 text-amber-300" />
+                  {formatStreakDays(dailyStreak)}
+                </span>
+              )}
               {dailyAlreadyPlayed && (
                 <span className="rounded-full border border-emerald-400/40 bg-emerald-950/60 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-emerald-300">
                   Jucată

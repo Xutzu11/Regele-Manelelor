@@ -1,18 +1,33 @@
 import { useEffect, useState } from 'react';
-import { motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowLeft,
   Check,
   Clock,
+  Copy,
   Crown,
   Disc3,
+  Download,
+  Flame,
+  Loader2,
   Share2,
   Trophy,
   Users,
+  X,
   Zap,
 } from 'lucide-react';
 import type { DailyResultPayload } from '@regele/shared';
 import { PlayerAvatar } from './PlayerAvatar.js';
+import {
+  formatStreakDays,
+  recordDailyOutcome,
+  type DailyStreakState,
+} from '../lib/dailyStreak.js';
+import {
+  buildDailyShareText,
+  generateDailyShareCard,
+  type GeneratedShareCard,
+} from '../lib/dailyShareCard.js';
 
 interface DailyResultViewProps {
   result: DailyResultPayload;
@@ -119,41 +134,105 @@ function FallenRoyalCrown() {
 }
 
 export function DailyResultView({ result, onBack }: DailyResultViewProps) {
-  const [copied, setCopied] = useState(false);
+  const [streak, setStreak] = useState<DailyStreakState>(() =>
+    recordDailyOutcome(result.dateKey, result.attempt.guessed)
+  );
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [shareOpen, setShareOpen] = useState(false);
+  const [generatingCard, setGeneratingCard] = useState(false);
+  const [shareCard, setShareCard] = useState<GeneratedShareCard | null>(null);
+  const [downloaded, setDownloaded] = useState(false);
+  const [copiedText, setCopiedText] = useState(false);
+
+  useEffect(() => {
+    setStreak(recordDailyOutcome(result.dateKey, result.attempt.guessed));
+  }, [result.dateKey, result.attempt.guessed]);
 
   useEffect(() => {
     const id = setInterval(() => setNowMs(Date.now()), 1000);
     return () => clearInterval(id);
   }, []);
 
+  useEffect(() => {
+    return () => {
+      if (shareCard?.objectUrl) URL.revokeObjectURL(shareCard.objectUrl);
+    };
+  }, [shareCard]);
+
   const { attempt, song, stats, top5, dayNumber, dateKey, nextResetAt } = result;
   const remainingUntilNext = Math.max(0, nextResetAt - nowMs);
   const isOutsideTop5 = Boolean(attempt.guessed && attempt.rank && attempt.rank > 5);
 
-  const handleShare = async () => {
-    const lines = [
-      `REGELE MANELELOR — Maneaua Zilei #${dayNumber}`,
-      attempt.guessed && attempt.timeMs !== null
-        ? `Ghicită în ${formatSeconds(attempt.timeMs)}${attempt.rank ? ` (Locul #${attempt.rank} din ${stats.totalPlayers})` : ''}`
-        : `Nu am ghicit-o azi (${stats.guessedCount}/${stats.totalPlayers} au reușit)`,
-      'https://regelemanelelor.ro',
-    ];
-    const text = lines.join('\n');
-
+  const canNativeShareFile = (() => {
+    if (!shareCard || typeof navigator === 'undefined') return false;
+    if (typeof navigator.share !== 'function' || typeof navigator.canShare !== 'function') {
+      return false;
+    }
     try {
-      if (typeof navigator !== 'undefined' && navigator.share) {
-        await navigator.share({ text });
+      const testFile = new File([shareCard.blob], shareCard.filename, { type: 'image/png' });
+      return navigator.canShare({ files: [testFile] });
+    } catch {
+      return false;
+    }
+  })();
+
+  const handleOpenShare = async () => {
+    if (shareCard) {
+      setShareOpen(true);
+      return;
+    }
+    setGeneratingCard(true);
+    try {
+      const generated = await generateDailyShareCard(result, streak.currentStreak);
+      setShareCard(generated);
+      setShareOpen(true);
+    } catch {
+      // Graceful fallback to text clipboard if canvas export somehow fails
+      try {
+        await navigator.clipboard.writeText(buildDailyShareText(result, streak.currentStreak));
+        setCopiedText(true);
+        setTimeout(() => setCopiedText(false), 2000);
+      } catch {}
+    } finally {
+      setGeneratingCard(false);
+    }
+  };
+
+  const handleDownloadCard = () => {
+    if (!shareCard) return;
+    const link = document.createElement('a');
+    link.href = shareCard.objectUrl;
+    link.download = shareCard.filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setDownloaded(true);
+    setTimeout(() => setDownloaded(false), 2000);
+  };
+
+  const handleNativeShareCard = async () => {
+    if (!shareCard) return;
+    try {
+      const file = new File([shareCard.blob], shareCard.filename, { type: 'image/png' });
+      if (navigator.share && navigator.canShare?.({ files: [file] })) {
+        await navigator.share({
+          files: [file],
+          text: shareCard.text,
+        });
         return;
       }
-    } catch {
-      // Fall through to clipboard if user dismissed share sheet or unsupported
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
     }
+    handleDownloadCard();
+  };
 
+  const handleCopyText = async () => {
+    const text = shareCard?.text ?? buildDailyShareText(result, streak.currentStreak);
     try {
       await navigator.clipboard.writeText(text);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      setCopiedText(true);
+      setTimeout(() => setCopiedText(false), 2000);
     } catch {}
   };
 
@@ -202,14 +281,23 @@ export function DailyResultView({ result, onBack }: DailyResultViewProps) {
                 {formatSeconds(attempt.timeMs)}
               </div>
 
-              <div className="mt-3.5 inline-flex items-center gap-2 rounded-full border border-white/10 bg-black/35 py-1 pl-1.5 pr-3">
-                <PlayerAvatar
-                  avatar={attempt.avatar}
-                  size={24}
-                  crown={attempt.rank === 1}
-                  ringClassName="border border-[#F5C542]/60"
-                />
-                <span className="text-xs font-bold text-[#FBF7EE]">{attempt.playerName}</span>
+              <div className="mt-3.5 flex flex-wrap items-center justify-center gap-2">
+                <div className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-black/35 py-1 pl-1.5 pr-3">
+                  <PlayerAvatar
+                    avatar={attempt.avatar}
+                    size={24}
+                    crown={attempt.rank === 1}
+                    ringClassName="border border-[#F5C542]/60"
+                  />
+                  <span className="text-xs font-bold text-[#FBF7EE]">{attempt.playerName}</span>
+                </div>
+
+                {streak.currentStreak >= 1 && (
+                  <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/45 bg-amber-500/14 px-3 py-1.5 text-xs font-extrabold text-[#FCE38A]">
+                    <Flame className="h-3.5 w-3.5 fill-amber-400 text-amber-300" />
+                    <span>{formatStreakDays(streak.currentStreak)} la rând</span>
+                  </div>
+                )}
               </div>
             </>
           ) : (
@@ -236,6 +324,7 @@ export function DailyResultView({ result, onBack }: DailyResultViewProps) {
             <img
               src={song.coverUrl}
               alt={song.title}
+              crossOrigin="anonymous"
               className="h-16 w-16 shrink-0 rounded-2xl border border-[#F5C542]/45 object-cover shadow-md shadow-black/60"
             />
           ) : (
@@ -452,11 +541,18 @@ export function DailyResultView({ result, onBack }: DailyResultViewProps) {
       <div className="mt-auto grid grid-cols-2 gap-2.5">
         <button
           type="button"
-          onClick={handleShare}
+          disabled={generatingCard}
+          onClick={() => void handleOpenShare()}
           className="btn-gold-24k flex items-center justify-center gap-1.5 rounded-2xl py-3.5 text-xs sm:text-sm font-extrabold uppercase tracking-wider"
         >
-          {copied ? <Check className="h-4 w-4" /> : <Share2 className="h-4 w-4" />}
-          {copied ? 'Copiat!' : 'Distribuie'}
+          {generatingCard ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : copiedText && !shareOpen ? (
+            <Check className="h-4 w-4" />
+          ) : (
+            <Share2 className="h-4 w-4" />
+          )}
+          {generatingCard ? 'Se creează...' : copiedText && !shareOpen ? 'Copiat!' : 'Distribuie'}
         </button>
 
         <button
@@ -468,6 +564,97 @@ export function DailyResultView({ result, onBack }: DailyResultViewProps) {
           Înapoi acasă
         </button>
       </div>
+
+      {/* Share Card Image Preview Modal */}
+      <AnimatePresence>
+        {shareOpen && shareCard && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setShareOpen(false)}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 px-4 py-6 backdrop-blur-md"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.94, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.94, y: 12 }}
+              transition={{ duration: 0.18 }}
+              onClick={(e) => e.stopPropagation()}
+              className="relative flex w-full max-w-sm flex-col items-center gap-3.5"
+            >
+              <button
+                type="button"
+                onClick={() => setShareOpen(false)}
+                aria-label="Închide"
+                className="absolute -right-1 -top-1 z-10 flex h-9 w-9 items-center justify-center rounded-full border border-[#F5C542]/45 bg-[#120822]/95 text-[#FCE38A] shadow-lg transition-transform hover:scale-105 active:scale-95"
+              >
+                <X className="h-4 w-4" />
+              </button>
+
+              <img
+                src={shareCard.objectUrl}
+                alt={`Maneaua Zilei #${dayNumber}`}
+                className="max-h-[68dvh] w-auto rounded-2xl border border-[#F5C542]/45 shadow-[0_24px_60px_rgba(0,0,0,0.85)]"
+              />
+
+              <div className="grid w-full grid-cols-2 gap-2.5">
+                {canNativeShareFile ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void handleNativeShareCard()}
+                      className="btn-gold-24k flex items-center justify-center gap-1.5 rounded-2xl py-3.5 text-xs font-extrabold uppercase tracking-wider"
+                    >
+                      <Share2 className="h-4 w-4" />
+                      Distribuie
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDownloadCard}
+                      className="flex items-center justify-center gap-1.5 rounded-2xl border border-[#F5C542]/40 bg-[#140B24]/90 py-3.5 text-xs font-bold uppercase tracking-wider text-[#FCE38A] transition-colors hover:bg-[#F5C542]/16 active:scale-98"
+                    >
+                      {downloaded ? (
+                        <Check className="h-4 w-4 text-emerald-300" />
+                      ) : (
+                        <Download className="h-4 w-4" />
+                      )}
+                      {downloaded ? 'Salvată!' : 'Descarcă'}
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleDownloadCard}
+                      className="btn-gold-24k flex items-center justify-center gap-1.5 rounded-2xl py-3.5 text-xs font-extrabold uppercase tracking-wider"
+                    >
+                      {downloaded ? (
+                        <Check className="h-4 w-4" />
+                      ) : (
+                        <Download className="h-4 w-4" />
+                      )}
+                      {downloaded ? 'Salvată!' : 'Descarcă poza'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyText()}
+                      className="flex items-center justify-center gap-1.5 rounded-2xl border border-[#F5C542]/40 bg-[#140B24]/90 py-3.5 text-xs font-bold uppercase tracking-wider text-[#FCE38A] transition-colors hover:bg-[#F5C542]/16 active:scale-98"
+                    >
+                      {copiedText ? (
+                        <Check className="h-4 w-4 text-emerald-300" />
+                      ) : (
+                        <Copy className="h-4 w-4" />
+                      )}
+                      {copiedText ? 'Copiat!' : 'Copiază text'}
+                    </button>
+                  </>
+                )}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
