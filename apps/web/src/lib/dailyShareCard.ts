@@ -179,54 +179,115 @@ async function loadCoverArt(coverUrl: string | null): Promise<HTMLImageElement |
   return loadImageWithCors(`${coverUrl}${sep}rmc=1`);
 }
 
-function drawRoyalCrown(ctx: CanvasRenderingContext2D, cx: number, cy: number, scale = 1) {
+function drawRoyalCrown(ctx: CanvasRenderingContext2D, cx: number, cy: number, scale = 0.72) {
   ctx.save();
-  ctx.translate(cx, cy);
+  // Exact 5-spire 24K Gold Royal Crown geometry from GoldCrownLogo (viewBox 0 0 260 118)
+  ctx.translate(cx - 130 * scale, cy - 58 * scale);
   ctx.scale(scale, scale);
 
-  const grad = ctx.createLinearGradient(-44, -26, 44, 24);
-  grad.addColorStop(0, '#FFF4C2');
-  grad.addColorStop(0.45, '#F5C542');
-  grad.addColorStop(0.85, '#C98A12');
-  grad.addColorStop(1, '#FCE38A');
+  const goldMain = ctx.createLinearGradient(20, 0, 240, 118);
+  goldMain.addColorStop(0, '#FFF9D9');
+  goldMain.addColorStop(0.22, '#FCE38A');
+  goldMain.addColorStop(0.5, '#F5C542');
+  goldMain.addColorStop(0.78, '#CC8E16');
+  goldMain.addColorStop(1, '#8E5B08');
 
-  ctx.shadowColor = 'rgba(245, 197, 66, 0.42)';
+  const goldDark = ctx.createLinearGradient(0, 36, 0, 88);
+  goldDark.addColorStop(0, '#C98A12');
+  goldDark.addColorStop(1, '#5C3804');
+
+  const goldBand = ctx.createLinearGradient(35, 0, 225, 0);
+  goldBand.addColorStop(0, '#9A640B');
+  goldBand.addColorStop(0.2, '#F5C542');
+  goldBand.addColorStop(0.5, '#FFF4C2');
+  goldBand.addColorStop(0.8, '#E6AE24');
+  goldBand.addColorStop(1, '#8C5907');
+
+  // Back depth layer
+  ctx.save();
+  ctx.globalAlpha = 0.74;
+  ctx.fillStyle = goldDark;
+  ctx.fill(
+    new Path2D(
+      'M44 78 L48 44 Q74 62 100 36 Q130 60 160 36 Q186 62 212 44 L216 78 Q130 88 44 78 Z'
+    )
+  );
+  ctx.restore();
+
+  // Main 5-spire crown body
+  ctx.save();
+  ctx.shadowColor = 'rgba(245, 197, 66, 0.38)';
   ctx.shadowBlur = 22;
-
-  ctx.beginPath();
-  ctx.moveTo(-36, 16);
-  ctx.lineTo(-42, -12);
-  ctx.quadraticCurveTo(-24, 2, -16, -2);
-  ctx.lineTo(0, -24);
-  ctx.lineTo(16, -2);
-  ctx.quadraticCurveTo(24, 2, 42, -12);
-  ctx.lineTo(36, 16);
-  ctx.closePath();
-  ctx.fillStyle = grad;
-  ctx.fill();
-
+  const bodyPath = new Path2D(
+    'M34 80 L22 36 Q42 58 58 56 Q68 42 74 26 Q92 54 106 52 Q120 32 130 16 Q140 32 154 52 Q168 54 186 26 Q192 42 202 56 Q218 58 238 36 L226 80 Q130 92 34 80 Z'
+  );
+  ctx.fillStyle = goldMain;
+  ctx.fill(bodyPath);
   ctx.shadowBlur = 0;
-  ctx.lineWidth = 1.6;
-  ctx.strokeStyle = 'rgba(255, 246, 206, 0.7)';
-  ctx.stroke();
+  ctx.lineWidth = 1.4;
+  ctx.strokeStyle = 'rgba(255, 244, 194, 0.62)';
+  ctx.lineJoin = 'round';
+  ctx.stroke(bodyPath);
+  ctx.restore();
 
-  // Base royal band
-  roundedRectPath(ctx, -35, 20, 70, 8, 4);
-  ctx.fillStyle = grad;
-  ctx.fill();
+  // Engraved filigree ridges
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = 'rgba(255, 249, 217, 0.52)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke(new Path2D('M43 75 Q130 85 217 75'));
+  ctx.strokeStyle = 'rgba(255, 248, 214, 0.45)';
+  ctx.lineWidth = 1.4;
+  ctx.stroke(new Path2D('M130 24 L130 76'));
+  ctx.strokeStyle = 'rgba(255, 248, 214, 0.32)';
+  ctx.lineWidth = 1.2;
+  ctx.stroke(new Path2D('M76 34 L82 76 M184 34 L178 76'));
 
-  // Crown jewel tips
-  const jewels: [number, number, number][] = [
-    [-42, -15, 3.2],
-    [0, -28, 4.2],
-    [42, -15, 3.2],
-  ];
-  for (const [jx, jy, jr] of jewels) {
-    ctx.beginPath();
-    ctx.arc(jx, jy, jr, 0, Math.PI * 2);
-    ctx.fillStyle = '#FFF6D1';
-    ctx.fill();
+  // Lower sculpted royal diadem band
+  const bandPath = new Path2D('M35 84 Q130 96 225 84 L220 100 Q130 111 40 100 Z');
+  ctx.fillStyle = goldBand;
+  ctx.fill(bandPath);
+  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = 'rgba(255, 244, 194, 0.52)';
+  ctx.stroke(bandPath);
+
+  // Center crimson ruby diamond + side gems
+  const rubyPath = new Path2D('M130 89 L137.5 96.5 L130 104.5 L122.5 96.5 Z');
+  ctx.fillStyle = '#E11D74';
+  ctx.fill(rubyPath);
+  ctx.lineWidth = 1.3;
+  ctx.strokeStyle = '#FFF4C2';
+  ctx.stroke(rubyPath);
+
+  ctx.fillStyle = '#FFF7CC';
+  ctx.strokeStyle = '#8E5B08';
+  ctx.lineWidth = 1;
+  for (const gx of [88, 172]) {
+    const gem = new Path2D(`M${gx} 89 L${gx + 5} 94.5 L${gx} 100 L${gx - 5} 94.5 Z`);
+    ctx.fill(gem);
+    ctx.stroke(gem);
   }
+
+  // 5 spire pearls + grand central finial
+  const pearls: [number, number, number][] = [
+    [22, 33, 4.8],
+    [74, 23, 5.8],
+    [186, 23, 5.8],
+    [238, 33, 4.8],
+    [130, 13, 7.4],
+  ];
+  for (const [px, py, pr] of pearls) {
+    ctx.beginPath();
+    ctx.arc(px, py, pr, 0, Math.PI * 2);
+    ctx.fillStyle = goldMain;
+    ctx.fill();
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = '#FFF9D9';
+    ctx.stroke();
+  }
+
+  // Starlight glint on central pearl
+  ctx.fillStyle = '#FFFDF0';
+  ctx.fill(new Path2D('M130 1 L132 9.8 L141 12 L132 14.2 L130 23 L128 14.2 L119 12 L128 9.8 Z'));
 
   ctx.restore();
 }
@@ -495,7 +556,7 @@ export async function generateDailyShareCard(
   ctx.stroke();
 
   // 2. Top Brand Header
-  drawRoyalCrown(ctx, cx, 114, 1.02);
+  drawRoyalCrown(ctx, cx, 114, 0.74);
 
   const brandGrad = ctx.createLinearGradient(cx - 260, 155, cx + 260, 195);
   brandGrad.addColorStop(0, '#FFF4C2');

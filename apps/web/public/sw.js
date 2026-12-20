@@ -2,8 +2,14 @@
 // - Never intercepts /api/, /socket.io/, or external audio streams.
 // - Always fetches fresh app HTML/JS from network so Fly.io deploys appear immediately.
 
-const CACHE_NAME = 'regele-shell-v1';
-const STATIC_ASSETS = ['/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png'];
+const CACHE_NAME = 'regele-shell-v2';
+const STATIC_ASSETS = [
+  '/manifest.webmanifest?v=2',
+  '/crown.svg?v=2',
+  '/icon-192.png?v=2',
+  '/icon-512.png?v=2',
+  '/apple-touch-icon.png?v=2',
+];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

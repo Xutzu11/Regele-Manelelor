@@ -1,13 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
-    <radialGradient id="velvet-bg" cx="50%" cy="38%" r="72%">
+    <radialGradient id="velvet-bg" cx="50%" cy="42%" r="72%">
       <stop offset="0%" stop-color="#29144A"/>
       <stop offset="52%" stop-color="#140924"/>
       <stop offset="100%" stop-color="#090512"/>
     </radialGradient>
-    <radialGradient id="gold-aura" cx="50%" cy="48%" r="44%">
+    <radialGradient id="gold-aura" cx="50%" cy="50%" r="46%">
       <stop offset="0%" stop-color="#F5C542" stop-opacity="0.34"/>
-      <stop offset="55%" stop-color="#F5C542" stop-opacity="0.09"/>
+      <stop offset="55%" stop-color="#F5C542" stop-opacity="0.1"/>
       <stop offset="100%" stop-color="#F5C542" stop-opacity="0"/>
     </radialGradient>
     <linearGradient id="gold-main" x1="8%" y1="0%" x2="92%" y2="100%">
@@ -28,22 +28,19 @@
       <stop offset="78%" stop-color="#E6AE24"/>
       <stop offset="100%" stop-color="#8C5907"/>
     </linearGradient>
-    <linearGradient id="frame-gold" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#FCE38A" stop-opacity="0.72"/>
-      <stop offset="50%" stop-color="#F5C542" stop-opacity="0.28"/>
-      <stop offset="100%" stop-color="#FCE38A" stop-opacity="0.65"/>
-    </linearGradient>
+    <filter id="crown-glow" x="-15%" y="-25%" width="130%" height="160%">
+      <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#F5C542" flood-opacity="0.32"/>
+    </filter>
   </defs>
 
-  <!-- Full-bleed Royal Velvet background (opaque for iOS & Android launchers) -->
+  <!-- Full-bleed Royal Velvet background -->
   <rect width="512" height="512" fill="url(#velvet-bg)"/>
-  <circle cx="256" cy="248" r="210" fill="url(#gold-aura)"/>
-  <rect x="22" y="22" width="468" height="468" rx="88" fill="none" stroke="url(#frame-gold)" stroke-width="5"/>
+  <circle cx="256" cy="256" r="224" fill="url(#gold-aura)"/>
 
-  <!-- Sculpted 5-Spire 24K Royal Crown (scaled cleanly from GoldCrownLogo) -->
-  <g transform="translate(26, 152) scale(1.77)">
+  <!-- Exact 5-spire 24K Gold Royal Crown from GoldCrownLogo -->
+  <g transform="translate(8, 146) scale(1.91)" filter="url(#crown-glow)">
     <!-- Back interior depth silhouette -->
-    <path d="M44 78 L48 44 Q74 62 100 36 Q130 60 160 36 Q186 62 212 44 L216 78 Q130 88 44 78 Z" fill="url(#gold-dark)" opacity="0.78"/>
+    <path d="M44 78 L48 44 Q74 62 100 36 Q130 60 160 36 Q186 62 212 44 L216 78 Q130 88 44 78 Z" fill="url(#gold-dark)" opacity="0.76"/>
 
     <!-- Main 5-spire 24K crown body -->
     <path d="M34 80 L22 36 Q42 58 58 56 Q68 42 74 26 Q92 54 106 52 Q120 32 130 16 Q140 32 154 52 Q168 54 186 26 Q192 42 202 56 Q218 58 238 36 L226 80 Q130 92 34 80 Z"
@@ -54,12 +51,12 @@
     <path d="M130 24 L130 76" stroke="#FFF8D6" stroke-opacity="0.5" stroke-width="1.5" stroke-linecap="round"/>
     <path d="M76 34 L82 76 M184 34 L178 76" stroke="#FFF8D6" stroke-opacity="0.36" stroke-width="1.3" stroke-linecap="round"/>
 
-    <!-- Lower royal diadem band -->
+    <!-- Sculpted lower royal diadem band -->
     <path d="M35 84 Q130 96 225 84 L220 100 Q130 111 40 100 Z"
       fill="url(#gold-band)" stroke="#FFF4C2" stroke-opacity="0.55" stroke-width="1.3"/>
     <path d="M38 87 Q130 98 222 87" fill="none" stroke="#FFFDF0" stroke-opacity="0.48" stroke-width="1.1"/>
 
-    <!-- Center crimson ruby + side gems -->
+    <!-- Center crimson ruby diamond + side gems -->
     <polygon points="130,89 137.5,96.5 130,104.5 122.5,96.5" fill="#E11D74" stroke="#FFF4C2" stroke-width="1.3"/>
     <polygon points="130,91.5 133.8,96 130,97.8 126.2,96" fill="#FDA4AF" opacity="0.75"/>
     <polygon points="88,89 93,94.5 88,100 83,94.5" fill="#FFF7CC" stroke="#8E5B08" stroke-width="1"/>
@@ -76,7 +73,7 @@
     <circle cx="128" cy="11" r="2.3" fill="#FFFFFF" opacity="0.92"/>
 
     <!-- Diamond starlight glints -->
-    <path d="M130 0 L132.2 9.8 L142 12 L132.2 14.2 L130 24 L127.8 14.2 L118 12 L127.8 9.8 Z" fill="#FFFDF0" opacity="0.95"/>
+    <path d="M130 1 L132.2 9.8 L141 12 L132.2 14.2 L130 23 L127.8 14.2 L119 12 L127.8 9.8 Z" fill="#FFFDF0" opacity="0.95"/>
     <path d="M74 14 L75.5 20.5 L82 22 L75.5 23.5 L74 30 L72.5 23.5 L66 22 L72.5 20.5 Z" fill="#FCE38A" opacity="0.88"/>
   </g>
 </svg>
