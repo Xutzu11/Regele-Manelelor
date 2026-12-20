@@ -4,6 +4,8 @@
   :root {
     --font-display: 'Cinzel', Georgia, serif;
     --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --sat: env(safe-area-inset-top, 0px);
+    --sab: env(safe-area-inset-bottom, 0px);
   }
 
   html,
@@ -21,6 +23,19 @@
 .font-royal {
   font-family: var(--font-display);
 }
+
+/* iOS Standalone PWA Safe-Area Utilities (Notch / Dynamic Island & Home Indicator) */
+.pt-safe-3 { padding-top: calc(var(--sat) + 0.75rem); }
+.pt-safe-4 { padding-top: calc(var(--sat) + 1rem); }
+.pt-safe-5 { padding-top: calc(var(--sat) + 1.25rem); }
+.pt-safe-6 { padding-top: calc(var(--sat) + 1.5rem); }
+.pt-safe-14 { padding-top: calc(var(--sat) + 3.5rem); }
+.pb-safe-3 { padding-bottom: calc(var(--sab) + 0.75rem); }
+.pb-safe-4 { padding-bottom: calc(var(--sab) + 1rem); }
+.pb-safe-5 { padding-bottom: calc(var(--sab) + 1.25rem); }
+.pb-safe-6 { padding-bottom: calc(var(--sab) + 1.5rem); }
+.top-safe-3 { top: calc(var(--sat) + 0.75rem); }
+.top-safe-14 { top: calc(var(--sat) + 3.5rem); }
 
 /* Deep Royal Velvet Ambient Stage Backdrop */
 .bg-royal-velvet {

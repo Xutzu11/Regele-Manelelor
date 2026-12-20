@@ -119,7 +119,9 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
       setAudioFailed(false);
       needsGestureResumeRef.current = false;
     };
-    const onPause = () => setIsPlaying(false);
+    const onPause = () => {
+      if (!hangoverAudio.isBufferPlaying()) setIsPlaying(false);
+    };
     const onEnded = () => {
       stopFade();
       setIsPlaying(false);
@@ -148,12 +150,13 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
       }
     };
     const onTimeUpdate = () => {
-      // Smoothly fade out during the final 5s of the 30s audio clip if still playing
+      // Smoothly fade out during the final tail of the clip (5s on full 30s clips, capped at 20% on shorter clips)
       if (phaseRef.current !== 'playing') return;
-      if (Number.isFinite(audio.duration) && audio.duration > 6) {
+      if (Number.isFinite(audio.duration) && audio.duration > 4) {
+        const fadeTail = Math.min(5, audio.duration * 0.2);
         const remainingSec = audio.duration - audio.currentTime;
-        if (remainingSec <= 5) {
-          safeSetVolume(audio, Math.max(0, remainingSec / 5));
+        if (remainingSec <= fadeTail) {
+          safeSetVolume(audio, Math.max(0, remainingSec / fadeTail));
         }
       }
     };
@@ -190,31 +193,46 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
 
   // Toggle real-time Web Audio distortion during Mahmureală (strictly on Mod Online for the victim!)
   useEffect(() => {
+    const keepPlayingIfCleared = shouldPlay && phase === 'playing' && !flashSilent && !muted;
     if (!isRemoteAudio || phase !== 'playing' || !selfActiveInRound || !selfHangoverUntil) {
-      hangoverAudio.setEnabled(false);
+      hangoverAudio.setEnabled(false, keepPlayingIfCleared);
       return;
     }
     const syncedNow = Date.now() + clockOffsetRef.current;
     const msLeft = selfHangoverUntil - syncedNow;
     if (msLeft <= 0) {
-      hangoverAudio.setEnabled(false);
+      hangoverAudio.setEnabled(false, keepPlayingIfCleared);
       return;
     }
 
     hangoverAudio.setEnabled(true);
     const timer = setTimeout(() => {
-      hangoverAudio.setEnabled(false);
+      hangoverAudio.setEnabled(false, true);
     }, msLeft);
 
     return () => {
       clearTimeout(timer);
-      hangoverAudio.setEnabled(false);
+      hangoverAudio.setEnabled(false, phaseRef.current === 'playing');
     };
-  }, [isRemoteAudio, phase, selfActiveInRound, selfHangoverUntil]);
+  }, [isRemoteAudio, phase, selfActiveInRound, selfHangoverUntil, shouldPlay, flashSilent, muted]);
+
+  // Pre-decode round audio on Apple WebKit in Chaotic Online so Mahmureală engages in 0ms!
+  useEffect(() => {
+    if (
+      isRemoteAudio &&
+      room?.settings.gameMode === 'chaotic' &&
+      shouldPlay &&
+      audioUrl &&
+      (phase === 'countdown' || phase === 'playing')
+    ) {
+      hangoverAudio.preloadBufferForUrl(audioUrl);
+    }
+  }, [isRemoteAudio, room?.settings.gameMode, shouldPlay, audioUrl, phase]);
 
   useEffect(() => {
     const audio = getSharedAudio();
     audio.muted = muted;
+    hangoverAudio.setMuted(muted);
   }, [muted]);
 
   useEffect(() => {
@@ -285,12 +303,14 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
 
         const seekAndPlay = () => {
           if (cancelled || phaseRef.current !== 'playing') return;
-          let targetSec = audioOffsetSec;
+          const dur = Number.isFinite(audio.duration) ? audio.duration : 30;
+          // Never seek into the middle of an unexpectedly short clip (<20s)
+          let targetSec = dur >= 20 ? audioOffsetSec : 0;
           if (room?.round?.startedAt) {
             const syncedNow = Date.now() + clockOffsetRef.current;
             const elapsedSec = Math.max(0, (syncedNow - room.round.startedAt) / 1000);
             if (elapsedSec > 1.2) {
-              targetSec = Math.min(27, audioOffsetSec + elapsedSec);
+              targetSec = Math.min(Math.max(0, dur - 2), targetSec + elapsedSec);
             }
           }
           try {
@@ -361,6 +381,7 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
 
   const resumeSyncedPlayback = useCallback(() => {
     if (!shouldPlay || phase !== 'playing' || !audioUrl || muted || flashSilent) return;
+    if (hangoverAudio.isBufferPlaying()) return;
     const audio = getSharedAudio();
     if (!audio.paused || audio.ended) {
       needsGestureResumeRef.current = false;
@@ -420,7 +441,7 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
 
   return (
     <div
-      className={`fixed top-3 z-50 flex items-center gap-2 transition-[right] duration-150 ${
+      className={`fixed top-safe-3 z-50 flex items-center gap-2 transition-[right] duration-150 ${
         phase === 'countdown' ? 'right-3.5' : 'right-14'
       }`}
     >

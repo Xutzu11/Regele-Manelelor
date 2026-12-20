@@ -159,7 +159,7 @@ export function PodiumScreen({ room, onPlayAgain, onReturnLobby }: PodiumScreenP
 
       {/* Mute / Unmute toggle anchored top-right next to Report button */}
       {shouldPlayAudio && (
-        <div className="absolute top-3 right-14 z-50">
+        <div className="absolute top-safe-3 right-14 z-50">
           <button
             type="button"
             onClick={toggleMute}
@@ -175,7 +175,7 @@ export function PodiumScreen({ room, onPlayAgain, onReturnLobby }: PodiumScreenP
         </div>
       )}
 
-      <div className="relative z-10 mx-auto flex min-h-[100dvh] max-w-xl flex-col justify-between px-4 pb-5 pt-4 sm:pt-5">
+      <div className="relative z-10 mx-auto flex min-h-[100dvh] max-w-xl flex-col justify-between px-4 pb-safe-5 pt-safe-4 sm:pt-5">
       <div>
         {/* Royal Header */}
         <motion.div

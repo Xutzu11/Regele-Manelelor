@@ -12,6 +12,16 @@ export interface ResolvedAudio {
 const DEEZER_CACHE_TTL_MS = 10 * 60 * 1000; // Refresh before Deezer's ~15-min token expires
 const ITUNES_CACHE_TTL_MS = 60 * 60 * 1000;
 const MAX_CACHE_ENTRIES = 800;
+// A full 30s 128kbps Deezer MP3 preview is ~480KB (~16KB/s).
+// Tracks under ~11s (<180KB) are unusable stubs (like 1s silence or 8-9s tail cutoffs);
+// tracks under ~22.5s (<360KB) are truncated previews where we prefer a full 30s iTunes preview.
+const DEEZER_HARD_MIN_BYTES = 180_000;
+const DEEZER_PREFER_ITUNES_BELOW_BYTES = 360_000;
+
+interface DeezerFetchOutcome {
+  audio: ResolvedAudio;
+  isShortPreview: boolean;
+}
 
 export class AudioPreviewResolver {
   private readonly cache = new Map<string, ResolvedAudio>();
@@ -43,8 +53,17 @@ export class AudioPreviewResolver {
     }
 
     let resolved: ResolvedAudio | null = null;
+    let shortDeezerFallback: ResolvedAudio | null = null;
+
     if (song.audioProvider === 'deezer') {
-      resolved = await this.fetchDeezerTrack(song.externalId, song.externalUrl, song.coverUrl);
+      const dz = await this.fetchDeezerTrack(song.externalId, song.externalUrl, song.coverUrl);
+      if (dz) {
+        if (dz.isShortPreview) {
+          shortDeezerFallback = dz.audio;
+        } else {
+          resolved = dz.audio;
+        }
+      }
     } else if (song.audioProvider === 'itunes') {
       if (song.itunesPreviewUrl) {
         resolved = {
@@ -59,7 +78,7 @@ export class AudioPreviewResolver {
       }
     }
 
-    // Try fallback provider if primary failed
+    // Try fallback provider if primary failed or returned a truncated <22.5s Deezer preview
     if (!resolved && song.fallbackProvider && song.fallbackExternalId) {
       if (song.fallbackProvider === 'itunes') {
         resolved = await this.fetchItunesTrack(
@@ -68,17 +87,27 @@ export class AudioPreviewResolver {
           song.coverUrl
         );
       } else if (song.fallbackProvider === 'deezer') {
-        resolved = await this.fetchDeezerTrack(
+        const dzFb = await this.fetchDeezerTrack(
           song.fallbackExternalId,
           song.externalUrl,
           song.coverUrl
         );
+        if (dzFb && !dzFb.isShortPreview) {
+          resolved = dzFb.audio;
+        } else if (dzFb && !shortDeezerFallback) {
+          shortDeezerFallback = dzFb.audio;
+        }
       }
     }
 
-    // Last resort: search iTunes RO live by title + artist if Deezer dropped the track
+    // Last resort (or upgrade from truncated Deezer clip): search iTunes RO live for a full 30s preview
     if (!resolved) {
       resolved = await this.searchItunesFallback(song);
+    }
+
+    // Only fall back to a medium-short Deezer clip (11s..22.5s) if iTunes had no match at all
+    if (!resolved && shortDeezerFallback) {
+      resolved = shortDeezerFallback;
     }
 
     if (resolved) {
@@ -92,7 +121,7 @@ export class AudioPreviewResolver {
     trackId: string,
     defaultExternalUrl: string,
     defaultCover: string | null
-  ): Promise<ResolvedAudio | null> {
+  ): Promise<DeezerFetchOutcome | null> {
     try {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 5000);
@@ -109,8 +138,8 @@ export class AudioPreviewResolver {
       };
       if (data.error || !data.preview) return null;
 
-      // Guard against corrupt/empty Deezer stubs (e.g. 1s / 16KB silent MP3s like "Antalya"):
-      // a normal 30s 128kbps preview is ~480KB; reject anything under 100KB (~6s) so iTunes fallback takes over.
+      // Guard against corrupt/truncated Deezer tail stubs (e.g. Antalya 1s/16KB, Bambolera 8s/127KB, Formula 1 9s/144KB)
+      let isShortPreview = false;
       try {
         const headCtrl = new AbortController();
         const headTimeout = setTimeout(() => headCtrl.abort(), 2500);
@@ -119,19 +148,27 @@ export class AudioPreviewResolver {
         if (!headResp.ok) return null;
         const lenHeader = headResp.headers.get('content-length');
         const contentLength = lenHeader ? Number(lenHeader) : null;
-        if (contentLength !== null && Number.isFinite(contentLength) && contentLength < 100_000) {
-          return null;
+        if (contentLength !== null && Number.isFinite(contentLength)) {
+          if (contentLength < DEEZER_HARD_MIN_BYTES) {
+            return null;
+          }
+          if (contentLength < DEEZER_PREFER_ITUNES_BELOW_BYTES) {
+            isShortPreview = true;
+          }
         }
       } catch {
         // If HEAD times out transiently, don't fail the track unnecessarily
       }
 
       return {
-        url: data.preview,
-        provider: 'deezer',
-        externalUrl: data.link || defaultExternalUrl,
-        coverUrl: data.album?.cover_big || data.album?.cover_medium || defaultCover,
-        expiresAt: Date.now() + DEEZER_CACHE_TTL_MS,
+        audio: {
+          url: data.preview,
+          provider: 'deezer',
+          externalUrl: data.link || defaultExternalUrl,
+          coverUrl: data.album?.cover_big || data.album?.cover_medium || defaultCover,
+          expiresAt: Date.now() + DEEZER_CACHE_TTL_MS,
+        },
+        isShortPreview,
       };
     } catch {
       return null;

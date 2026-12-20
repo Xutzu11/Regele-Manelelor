@@ -895,7 +895,7 @@ export function GameScreen({
           className="relative flex h-[100dvh] flex-col items-center justify-center px-6 text-center"
         >
           {isHost && (
-            <div className="fixed top-3 left-3.5 z-40">
+            <div className="fixed top-safe-3 left-3.5 z-40">
               <button
                 type="button"
                 onClick={handleEndClick}
@@ -975,7 +975,7 @@ export function GameScreen({
               : ''
           }`}
         >
-        <div className="mx-auto flex h-full max-w-xl flex-col justify-between px-3.5 pb-3 pt-3">
+        <div className="mx-auto flex h-full max-w-xl flex-col justify-between px-3.5 pb-safe-3 pt-safe-3">
       {/* Top Status Strip (volume + report buttons live fixed top-right) */}
       <div
         className={`flex shrink-0 items-center justify-between gap-2 ${
@@ -1430,7 +1430,7 @@ export function GameScreen({
             </defs>
           </svg>
           <div className="animate-hangover-strobe pointer-events-none fixed inset-0 z-30" />
-          <div className="pointer-events-none fixed inset-x-0 top-14 z-40 flex justify-center">
+          <div className="pointer-events-none fixed inset-x-0 top-safe-14 z-40 flex justify-center">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-[#F5C542]/55 bg-[#160B29]/92 px-3.5 py-1 text-xs font-extrabold tracking-wide text-[#FCE38A] shadow-[0_6px_24px_rgba(0,0,0,0.75)] backdrop-blur-md tabular-nums">
               <Wine className="h-3.5 w-3.5 text-[#F5C542]" />
               Mahmureală · {hangoverRemainingSec.toFixed(1)}s
@@ -1453,7 +1453,7 @@ export function GameScreen({
             exit={{ opacity: 0 }}
             className="fixed inset-0 z-30 bg-black/30 backdrop-blur-[2px]"
           >
-            <div className="pointer-events-none flex justify-center pt-14">
+            <div className="pointer-events-none flex justify-center pt-safe-14">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-[#F5C542]/65 bg-[#190D2E]/95 px-3.5 py-1 text-xs font-extrabold text-[#FCE38A] shadow-xl">
                 <Megaphone className="h-3.5 w-3.5 text-[#F5C542]" />
                 Închide dedicațiile ({activeSpamPopups.length})

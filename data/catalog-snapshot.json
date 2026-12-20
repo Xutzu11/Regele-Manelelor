@@ -1,5 +1,5 @@
 {
-  "exportedAt": "2026-12-19T23:49:50.403Z",
+  "exportedAt": "2026-12-20T18:56:31.851Z",
   "songs": [
     {
       "id": 1,
@@ -6763,13 +6763,13 @@
       "release_year": 2021,
       "era": "2020s",
       "popularity_rank": 164815,
-      "audio_provider": "deezer",
-      "external_id": "2194287677",
-      "external_url": "https://www.deezer.com/track/2194287677",
-      "fallback_provider": null,
-      "fallback_external_id": null,
-      "itunes_preview_url": null,
-      "cover_url": "https://cdn-images.dzcdn.net/images/cover/77dee963911afbb110eb80c8f6decdb9/500x500-000000-80-0-0.jpg",
+      "audio_provider": "itunes",
+      "external_id": "1677521987",
+      "external_url": "https://music.apple.com/ro/album/emirate/1677521708?i=1677521987&uo=4",
+      "fallback_provider": "deezer",
+      "fallback_external_id": "2194287677",
+      "itunes_preview_url": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/12/98/37/12983747-dee7-61d9-15b9-69d42ecff8e5/mzaf_16178303050731225367.plus.aac.p.m4a",
+      "cover_url": "https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/63/d4/cc/63d4cc4d-e3df-b882-2f6d-c03d635ae535/cover.jpg/600x600bb.jpg",
       "play_count": 0,
       "correct_count": 0,
       "is_ai_enriched": 1,
@@ -7492,13 +7492,13 @@
       "release_year": 2021,
       "era": "2020s",
       "popularity_rank": 159328,
-      "audio_provider": "deezer",
-      "external_id": "1359541692",
-      "external_url": "https://www.deezer.com/track/1359541692",
-      "fallback_provider": null,
-      "fallback_external_id": null,
-      "itunes_preview_url": null,
-      "cover_url": "https://cdn-images.dzcdn.net/images/cover/44ebeedd05cc3a0f3f20d8a2f3ddc7a3/500x500-000000-80-0-0.jpg",
+      "audio_provider": "itunes",
+      "external_id": "1565493431",
+      "external_url": "https://music.apple.com/ro/album/formula-1/1565493180?i=1565493431&uo=4",
+      "fallback_provider": "deezer",
+      "fallback_external_id": "1359541692",
+      "itunes_preview_url": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/3f/7c/03/3f7c0305-83ae-1009-f891-3f8cd13c4950/mzaf_1572377699485729660.plus.aac.p.m4a",
+      "cover_url": "https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/ed/68/d1/ed68d1db-eddc-2ece-6660-24db5332f7e8/cover.jpg/600x600bb.jpg",
       "play_count": 0,
       "correct_count": 0,
       "is_ai_enriched": 1,
@@ -57314,33 +57314,6 @@
       "fallback_external_id": null,
       "itunes_preview_url": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/3c/06/13/3c061300-0767-b30e-6537-506fefad4fe0/mzaf_7348249578702814941.plus.aac.p.m4a",
       "cover_url": "https://is1-ssl.mzstatic.com/image/thumb/Music122/v4/89/1c/1c/891c1c23-c20e-5861-86d4-05c0ceb30ae8/cover.jpg/600x600bb.jpg",
-      "play_count": 0,
-      "correct_count": 0,
-      "is_ai_enriched": 1,
-      "is_active": 0,
-      "created_at": "2026-12-17T15:28:19.917Z",
-      "ai_filtered": 1,
-      "ai_classified": 0
-    },
-    {
-      "id": 2124,
-      "title": "Emirate",
-      "raw_title": "Emirate",
-      "normalized_title": "emirate",
-      "aliases_json": "[]",
-      "artist_display": "Tzancă Uraganu & Manele Mentolate",
-      "artists_json": "[\"Tzanca Uraganu\",\"Manele Mentolate\"]",
-      "album_name": "Emirate - Single",
-      "release_year": 2023,
-      "era": "2020s",
-      "popularity_rank": 45000,
-      "audio_provider": "itunes",
-      "external_id": "1677521987",
-      "external_url": "https://music.apple.com/ro/album/emirate/1677521708?i=1677521987&uo=4",
-      "fallback_provider": null,
-      "fallback_external_id": null,
-      "itunes_preview_url": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/12/98/37/12983747-dee7-61d9-15b9-69d42ecff8e5/mzaf_16178303050731225367.plus.aac.p.m4a",
-      "cover_url": "https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/63/d4/cc/63d4cc4d-e3df-b882-2f6d-c03d635ae535/cover.jpg/600x600bb.jpg",
       "play_count": 0,
       "correct_count": 0,
       "is_ai_enriched": 1,
@@ -197944,19 +197917,19 @@
       "raw_title": "Bambolera",
       "normalized_title": "bambolera",
       "aliases_json": "[]",
-      "artist_display": "Tzancă Uraganu",
-      "artists_json": "[\"Tzancă Uraganu\"]",
+      "artist_display": "Tzancă Uraganu & Costel Biju",
+      "artists_json": "[\"Tzancă Uraganu\",\"Costel Biju\"]",
       "album_name": "Bambolera",
-      "release_year": 2024,
+      "release_year": 2025,
       "era": "2020s",
       "popularity_rank": 76467,
-      "audio_provider": "deezer",
-      "external_id": "3746700252",
-      "external_url": "https://www.deezer.com/track/3746700252",
-      "fallback_provider": null,
-      "fallback_external_id": null,
-      "itunes_preview_url": null,
-      "cover_url": "https://cdn-images.dzcdn.net/images/cover/c1bd39875408837bfcddc3bf4b0f177d/500x500-000000-80-0-0.jpg",
+      "audio_provider": "itunes",
+      "external_id": "1865131508",
+      "external_url": "https://music.apple.com/ro/album/bambolera-feat-costel-biju/1865131501?i=1865131508&uo=4",
+      "fallback_provider": "deezer",
+      "fallback_external_id": "3746700252",
+      "itunes_preview_url": "https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview211/v4/a7/df/b7/a7dfb781-eeed-1002-f5a1-c05f323ee4a0/mzaf_4451030922941065260.plus.aac.p.m4a",
+      "cover_url": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/27/ab/50/27ab50da-a247-c5ed-4edf-1d256b3bda16/cover.jpg/600x600bb.jpg",
       "play_count": 0,
       "correct_count": 0,
       "is_ai_enriched": 1,
@@ -278631,13 +278604,13 @@
     },
     {
       "playlistSlug": "manele-2020s",
-      "audioProvider": "deezer",
-      "externalId": "2194287677"
+      "audioProvider": "itunes",
+      "externalId": "1677521987"
     },
     {
       "playlistSlug": "artist-tzanca-uraganu",
-      "audioProvider": "deezer",
-      "externalId": "2194287677"
+      "audioProvider": "itunes",
+      "externalId": "1677521987"
     },
     {
       "playlistSlug": "manele-2020s",
@@ -278751,8 +278724,8 @@
     },
     {
       "playlistSlug": "manele-2020s",
-      "audioProvider": "deezer",
-      "externalId": "1359541692"
+      "audioProvider": "itunes",
+      "externalId": "1565493431"
     },
     {
       "playlistSlug": "manele-2020s",
@@ -304436,8 +304409,8 @@
     },
     {
       "playlistSlug": "trapanele",
-      "audioProvider": "deezer",
-      "externalId": "2194287677"
+      "audioProvider": "itunes",
+      "externalId": "1677521987"
     },
     {
       "playlistSlug": "trapanele",
@@ -304476,8 +304449,8 @@
     },
     {
       "playlistSlug": "trapanele",
-      "audioProvider": "deezer",
-      "externalId": "1359541692"
+      "audioProvider": "itunes",
+      "externalId": "1565493431"
     },
     {
       "playlistSlug": "trapanele",
@@ -326691,8 +326664,8 @@
     },
     {
       "playlistSlug": "artist-iuly-neamtu",
-      "audioProvider": "deezer",
-      "externalId": "1359541692"
+      "audioProvider": "itunes",
+      "externalId": "1565493431"
     },
     {
       "playlistSlug": "artist-leo-de-la-rosiori",
@@ -328986,13 +328959,13 @@
     },
     {
       "playlistSlug": "manele-2020s",
-      "audioProvider": "deezer",
-      "externalId": "3746700252"
+      "audioProvider": "itunes",
+      "externalId": "1865131508"
     },
     {
       "playlistSlug": "artist-tzanca-uraganu",
-      "audioProvider": "deezer",
-      "externalId": "3746700252"
+      "audioProvider": "itunes",
+      "externalId": "1865131508"
     },
     {
       "playlistSlug": "manele-2020s",
@@ -378911,13 +378884,13 @@
     },
     {
       "playlistSlug": "trapanele",
-      "audioProvider": "deezer",
-      "externalId": "3746700252"
+      "audioProvider": "itunes",
+      "externalId": "1865131508"
     },
     {
       "playlistSlug": "club",
-      "audioProvider": "deezer",
-      "externalId": "3746700252"
+      "audioProvider": "itunes",
+      "externalId": "1865131508"
     },
     {
       "playlistSlug": "trapanele",
@@ -419006,8 +418979,8 @@
     },
     {
       "playlistSlug": "club",
-      "audioProvider": "deezer",
-      "externalId": "2194287677"
+      "audioProvider": "itunes",
+      "externalId": "1677521987"
     },
     {
       "playlistSlug": "dragoste",
@@ -419131,8 +419104,8 @@
     },
     {
       "playlistSlug": "club",
-      "audioProvider": "deezer",
-      "externalId": "1359541692"
+      "audioProvider": "itunes",
+      "externalId": "1565493431"
     },
     {
       "playlistSlug": "club",
@@ -431818,6 +431791,11 @@
       "playlistSlug": "lautaresti",
       "audioProvider": "deezer",
       "externalId": "2655938832"
+    },
+    {
+      "playlistSlug": "artist-costel-biju",
+      "audioProvider": "itunes",
+      "externalId": "1865131508"
     }
   ]
 }

@@ -61,7 +61,7 @@ export function RevealScreen({
   const progressPct = Math.max(0, Math.min(100, (remainingMs / totalMs) * 100));
 
   return (
-    <div className="mx-auto flex min-h-[100dvh] max-w-xl flex-col justify-between px-4 pb-5 pt-3">
+    <div className="mx-auto flex min-h-[100dvh] max-w-xl flex-col justify-between px-4 pb-safe-5 pt-safe-3">
       <div>
         <div
           className={`mb-2.5 flex items-center justify-between gap-2 ${

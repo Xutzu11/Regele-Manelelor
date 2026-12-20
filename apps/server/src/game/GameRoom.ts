@@ -451,11 +451,19 @@ export class GameRoom {
     if (!player?.isHost) return { ok: false, error: 'Doar gazda poate schimba setările.' };
     if (this.phase !== 'lobby') return { ok: false, error: 'Setările pot fi schimbate doar în lobby.' };
 
+    // Ignore undefined keys defensively so partial updates can never wipe existing settings
+    const cleanPatch: Partial<RoomSettings> = {};
+    for (const [k, v] of Object.entries(patch) as Array<[keyof RoomSettings, RoomSettings[keyof RoomSettings] | undefined]>) {
+      if (v !== undefined) {
+        (cleanPatch as Record<string, unknown>)[k] = v;
+      }
+    }
+
     this.settings = {
       ...this.settings,
-      ...patch,
+      ...cleanPatch,
       playlistSlugs:
-        patch.playlistSlugs !== undefined ? patch.playlistSlugs : this.settings.playlistSlugs,
+        cleanPatch.playlistSlugs !== undefined ? cleanPatch.playlistSlugs : this.settings.playlistSlugs,
     };
 
     const startTokens = this.computeEffectiveTokens();

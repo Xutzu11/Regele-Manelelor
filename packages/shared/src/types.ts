@@ -92,7 +92,7 @@ export const RoomPhaseSchema = z.enum([
 export type RoomPhase = z.infer<typeof RoomPhaseSchema>;
 
 export const RoomSettingsSchema = z.object({
-  gameMode: GameModeSchema.default('classic'),
+  gameMode: GameModeSchema,
   playlistSlugs: z.array(z.string().regex(/^[a-z0-9-]+$/).min(1).max(64)).max(40),
   roundsCount: RoundsCountSchema,
   roundDurationSec: RoundDurationSchema,

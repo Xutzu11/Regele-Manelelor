@@ -355,7 +355,7 @@ export function AdminPanel() {
 
   // ---- Authenticated Admin Dashboard ----
   return (
-    <div className="bg-royal-velvet min-h-[100dvh] w-full px-4 py-5 text-[#FBF7EE]">
+    <div className="bg-royal-velvet min-h-[100dvh] w-full px-4 pt-safe-5 pb-safe-5 text-[#FBF7EE]">
       <div className="mx-auto max-w-4xl space-y-4">
         {/* Top Bar */}
         <header className="card-royal-glow flex flex-wrap items-center justify-between gap-3 rounded-3xl px-4 py-3.5">

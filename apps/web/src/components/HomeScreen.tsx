@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   Crown,
@@ -53,6 +53,15 @@ export function HomeScreen({
   );
   const [editorOpen, setEditorOpen] = useState(false);
   const [roomCode, setRoomCode] = useState(initialRoomCode.toUpperCase());
+  const [nameHint, setNameHint] = useState(false);
+  const [nameShakeKey, setNameShakeKey] = useState(0);
+  const nameInputRef = useRef<HTMLInputElement>(null);
+
+  const promptForName = () => {
+    setNameHint(true);
+    setNameShakeKey((k) => k + 1);
+    nameInputRef.current?.focus();
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -60,7 +69,10 @@ export function HomeScreen({
     sfx.unlock();
     podiumAudio.unlock();
     const trimmedName = name.trim();
-    if (!trimmedName) return;
+    if (!trimmedName) {
+      promptForName();
+      return;
+    }
 
     const encoded = encodeAvatar(avatarConfig);
     if (mode === 'create') {
@@ -73,7 +85,7 @@ export function HomeScreen({
   };
 
   return (
-    <div className="relative flex min-h-[100dvh] flex-col items-center justify-center px-4 py-6">
+    <div className="relative flex min-h-[100dvh] flex-col items-center justify-center px-4 pt-safe-6 pb-safe-6">
       <motion.div
         initial={{ opacity: 0, y: 14 }}
         animate={{ opacity: 1, y: 0 }}
@@ -130,15 +142,34 @@ export function HomeScreen({
               </button>
 
               <div className="min-w-0 flex-1 space-y-2">
-                <input
-                  type="text"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  maxLength={20}
-                  placeholder="Numele tău..."
-                  autoComplete="off"
-                  className="w-full rounded-xl border border-[#F5C542]/25 bg-black/45 px-3.5 py-2.5 text-base font-semibold text-[#FBF7EE] placeholder:text-[#A99B7D]/45 focus:border-[#F5C542] focus:outline-none focus:ring-2 focus:ring-[#F5C542]/20"
-                />
+                <motion.div
+                  key={nameShakeKey}
+                  animate={nameShakeKey > 0 ? { x: [0, -6, 6, -4, 4, 0] } : undefined}
+                  transition={{ duration: 0.3 }}
+                >
+                  <input
+                    ref={nameInputRef}
+                    type="text"
+                    value={name}
+                    onChange={(e) => {
+                      setName(e.target.value);
+                      if (nameHint && e.target.value.trim()) setNameHint(false);
+                    }}
+                    maxLength={20}
+                    placeholder="Numele tău..."
+                    autoComplete="off"
+                    className={`w-full rounded-xl border bg-black/45 px-3.5 py-2.5 text-base font-semibold text-[#FBF7EE] placeholder:text-[#A99B7D]/45 focus:outline-none focus:ring-2 transition-colors ${
+                      nameHint
+                        ? 'border-amber-400 ring-2 ring-amber-400/35 focus:border-amber-300 focus:ring-amber-400/35'
+                        : 'border-[#F5C542]/25 focus:border-[#F5C542] focus:ring-[#F5C542]/20'
+                    }`}
+                  />
+                  {nameHint && (
+                    <p className="mt-1 px-1 text-[11px] font-semibold text-[#FCE38A]">
+                      Introdu numele tău ca să joci
+                    </p>
+                  )}
+                </motion.div>
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
@@ -211,13 +242,17 @@ export function HomeScreen({
         {/* Maneaua Zilei — Instant-Start Daily Challenge Button */}
         <button
           type="button"
-          disabled={!dailyAlreadyPlayed && !name.trim()}
           onClick={() => {
             unlockMobileAudio();
             sfx.unlock();
-            onOpenDaily(name.trim(), encodeAvatar(avatarConfig));
+            const trimmed = name.trim();
+            if (!dailyAlreadyPlayed && !trimmed) {
+              promptForName();
+              return;
+            }
+            onOpenDaily(trimmed, encodeAvatar(avatarConfig));
           }}
-          className="group mt-3.5 flex w-full items-center justify-between gap-3 rounded-3xl border border-[#F5C542]/45 bg-gradient-to-r from-[#23123A]/92 via-[#190D2C]/94 to-[#26170B]/88 px-4 py-3.5 text-left shadow-lg shadow-black/45 transition-all hover:border-[#F5C542]/80 hover:shadow-[0_0_24px_rgba(245,197,66,0.18)] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:border-[#F5C542]/45 disabled:hover:shadow-none"
+          className="group mt-3.5 flex w-full items-center justify-between gap-3 rounded-3xl border border-[#F5C542]/45 bg-gradient-to-r from-[#23123A]/92 via-[#190D2C]/94 to-[#26170B]/88 px-4 py-3.5 text-left shadow-lg shadow-black/45 transition-all hover:border-[#F5C542]/80 hover:shadow-[0_0_24px_rgba(245,197,66,0.18)] active:scale-[0.99]"
         >
           <div className="flex min-w-0 items-center gap-3">
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-[#F5C542]/50 bg-gradient-to-br from-[#F5C542]/24 via-[#C98A12]/14 to-[#140A24] text-[#FCE38A]">

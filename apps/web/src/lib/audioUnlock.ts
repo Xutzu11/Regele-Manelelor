@@ -18,6 +18,14 @@ export function getSharedAudio(): HTMLAudioElement {
 }
 
 export function unlockMobileAudio() {
+  // iOS 17+ Safari: opt into 'playback' audio session so Web Audio SFX & Podium music play even if silent switch is ON
+  try {
+    const nav = navigator as Navigator & { audioSession?: { type: string } };
+    if (nav.audioSession) {
+      nav.audioSession.type = 'playback';
+    }
+  } catch {}
+
   if (unlocked) return;
   const el = getSharedAudio();
   // Tiny valid silent WAV data URI to bless the audio element inside a user gesture

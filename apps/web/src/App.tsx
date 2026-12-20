@@ -28,6 +28,9 @@ import { DailyChallengeScreen } from './components/DailyChallengeScreen.js';
 import { ReportProblemButton, type ReportContextSnapshot } from './components/ReportProblemButton.js';
 import { AdminPanel } from './components/AdminPanel.js';
 import { podiumAudio } from './lib/podiumAudio.js';
+import { unlockMobileAudio } from './lib/audioUnlock.js';
+import { hangoverAudio } from './lib/hangoverAudio.js';
+import { sfx } from './lib/sfx.js';
 import { getActiveDailyStreak, recordDailyOutcome } from './lib/dailyStreak.js';
 
 interface RoomToast {
@@ -114,6 +117,27 @@ function GameApp() {
       .catch(() => {});
     refreshDailyBadge();
   }, [refreshDailyBadge]);
+
+  // Unlock mobile <audio> + Web Audio contexts on user gestures anywhere in the app
+  // (iOS Safari/PWA requires touchend/click in addition to pointerdown to reliably unlock AudioContext!)
+  useEffect(() => {
+    const unlockAll = () => {
+      unlockMobileAudio();
+      sfx.unlock();
+      podiumAudio.unlock();
+      hangoverAudio.unlockContext();
+    };
+    window.addEventListener('pointerdown', unlockAll, { capture: true, passive: true });
+    window.addEventListener('touchend', unlockAll, { capture: true, passive: true });
+    window.addEventListener('click', unlockAll, { capture: true, passive: true });
+    window.addEventListener('keydown', unlockAll, { capture: true, passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlockAll, true);
+      window.removeEventListener('touchend', unlockAll, true);
+      window.removeEventListener('click', unlockAll, true);
+      window.removeEventListener('keydown', unlockAll, true);
+    };
+  }, []);
 
   // Delay showing cold-start connecting banner by 1.2s so fast connections never flash
   useEffect(() => {
@@ -538,7 +562,7 @@ function GameApp() {
             initial={{ opacity: 0, y: -16 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -16 }}
-            className="fixed inset-x-0 top-3 z-50 flex justify-center px-4 pointer-events-none"
+            className="fixed inset-x-0 top-safe-3 z-50 flex justify-center px-4 pointer-events-none"
           >
             <div className="inline-flex items-center gap-2 rounded-full border border-[#F5C542]/45 bg-[#160D28]/95 px-4 py-1.5 text-xs font-bold text-[#FCE38A] shadow-xl backdrop-blur-md">
               <span className="h-2 w-2 rounded-full bg-[#F5C542] animate-ping" />
@@ -549,7 +573,7 @@ function GameApp() {
       </AnimatePresence>
 
       {/* Live Royal Toast Notifications */}
-      <div className="pointer-events-none fixed inset-x-0 top-14 z-40 flex flex-col items-center gap-1.5 px-4">
+      <div className="pointer-events-none fixed inset-x-0 top-safe-14 z-40 flex flex-col items-center gap-1.5 px-4">
         <AnimatePresence>
           {toasts.map((t) => (
             <motion.div

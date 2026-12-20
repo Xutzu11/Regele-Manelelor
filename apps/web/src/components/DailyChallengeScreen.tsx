@@ -447,7 +447,7 @@ export function DailyChallengeScreen({
     const dashOffset = ringCircumference * (1 - progressRatio);
 
     return (
-      <div className="mx-auto flex h-[100dvh] max-w-xl flex-col justify-between overflow-hidden px-3.5 pb-4 pt-3">
+      <div className="mx-auto flex h-[100dvh] max-w-xl flex-col justify-between overflow-hidden px-3.5 pb-safe-4 pt-safe-3">
         {/* Top Bar (Report button sits fixed top-right) */}
         <div className="flex shrink-0 items-center justify-between gap-2 pr-12">
           <div className="flex items-center gap-2 rounded-xl border border-[#F5C542]/40 bg-[#1B1030]/90 px-3 py-2">
