@@ -491,10 +491,18 @@ function canvasToBlob(canvas: HTMLCanvasElement): Promise<Blob> {
   });
 }
 
+export interface ShareCardOptions {
+  /** Default false (spoiler-free card safe for Stories/WhatsApp); true reveals song title, artist & cover */
+  showSong?: boolean;
+}
+
 export async function generateDailyShareCard(
   result: DailyResultPayload,
-  streak: number
+  streak: number,
+  options: ShareCardOptions = {}
 ): Promise<GeneratedShareCard> {
+  const showSong = Boolean(options.showSong);
+
   // Ensure Google Fonts (Cinzel + Plus Jakarta Sans) are loaded before painting canvas
   if (typeof document !== 'undefined' && document.fonts?.ready) {
     try {
@@ -505,7 +513,7 @@ export async function generateDailyShareCard(
     } catch {}
   }
 
-  const coverImg = await loadCoverArt(result.song.coverUrl);
+  const coverImg = showSong ? await loadCoverArt(result.song.coverUrl) : null;
 
   const canvas = document.createElement('canvas');
   canvas.width = CARD_W;
@@ -587,12 +595,12 @@ export async function generateDailyShareCard(
   ctx.fillStyle = '#FCE38A';
   drawTrackedText(ctx, pillLabel, cx, pillY + pillH / 2 + 1, 1.4);
 
-  // 3. Song Showcase (Cover Art + Title + Artist)
+  // 3. Centerpiece: Full Song Reveal OR Spoiler-Free 24K Gold Vinyl Disc
   const coverSize = 316;
   const coverX = cx - coverSize / 2;
   const coverY = 294;
 
-  // Golden glow behind album cover
+  // Golden glow behind album cover / vinyl
   const coverGlow = ctx.createRadialGradient(
     cx,
     coverY + coverSize / 2,
@@ -610,15 +618,15 @@ export async function generateDailyShareCard(
   ctx.shadowColor = 'rgba(0, 0, 0, 0.75)';
   ctx.shadowBlur = 42;
   ctx.shadowOffsetY = 18;
-  roundedRectPath(ctx, coverX, coverY, coverSize, coverSize, 36);
+  roundedRectPath(ctx, coverX, coverY, coverSize, coverSize, showSong ? 36 : coverSize / 2);
   ctx.fillStyle = '#120822';
   ctx.fill();
   ctx.restore();
 
   ctx.save();
-  roundedRectPath(ctx, coverX, coverY, coverSize, coverSize, 36);
+  roundedRectPath(ctx, coverX, coverY, coverSize, coverSize, showSong ? 36 : coverSize / 2);
   ctx.clip();
-  if (coverImg) {
+  if (showSong && coverImg) {
     const scale = Math.max(coverSize / coverImg.naturalWidth, coverSize / coverImg.naturalHeight);
     const drawW = coverImg.naturalWidth * scale;
     const drawH = coverImg.naturalHeight * scale;
@@ -634,7 +642,7 @@ export async function generateDailyShareCard(
   }
   ctx.restore();
 
-  // Metallic border around album cover
+  // Metallic border around album cover / vinyl
   const coverBorderGrad = ctx.createLinearGradient(
     coverX,
     coverY,
@@ -644,34 +652,53 @@ export async function generateDailyShareCard(
   coverBorderGrad.addColorStop(0, 'rgba(255, 244, 194, 0.85)');
   coverBorderGrad.addColorStop(0.5, 'rgba(245, 197, 66, 0.55)');
   coverBorderGrad.addColorStop(1, 'rgba(201, 138, 18, 0.7)');
-  roundedRectPath(ctx, coverX, coverY, coverSize, coverSize, 36);
+  roundedRectPath(ctx, coverX, coverY, coverSize, coverSize, showSong ? 36 : coverSize / 2);
   ctx.lineWidth = 3;
   ctx.strokeStyle = coverBorderGrad;
   ctx.stroke();
 
-  // Song Title (up to 2 crisp centered lines)
   const maxTextW = CARD_W - 180;
-  const titleFontSize = song.title.length > 32 ? 38 : 44;
-  ctx.font = `800 ${titleFontSize}px ${FONT_SANS}`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#FBF7EE';
-  const titleLines = wrapTextLines(ctx, song.title, maxTextW, 2);
-
   let textCursorY = coverY + coverSize + 52;
-  for (let i = 0; i < titleLines.length; i++) {
-    ctx.fillText(titleLines[i], cx, textCursorY);
-    if (i < titleLines.length - 1) textCursorY += titleFontSize + 10;
-  }
+  let artistY: number;
 
-  // Artist (+ Release Year)
-  const artistLine = song.releaseYear
-    ? `${song.artistDisplay}  ·  ${song.releaseYear}`
-    : song.artistDisplay;
-  ctx.font = `700 27px ${FONT_SANS}`;
-  ctx.fillStyle = 'rgba(252, 227, 138, 0.9)';
-  const artistY = textCursorY + 46;
-  ctx.fillText(truncateText(ctx, artistLine, maxTextW), cx, artistY);
+  if (showSong) {
+    // Full Song Title (up to 2 crisp centered lines)
+    const titleFontSize = song.title.length > 32 ? 38 : 44;
+    ctx.font = `800 ${titleFontSize}px ${FONT_SANS}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#FBF7EE';
+    const titleLines = wrapTextLines(ctx, song.title, maxTextW, 2);
+
+    for (let i = 0; i < titleLines.length; i++) {
+      ctx.fillText(titleLines[i], cx, textCursorY);
+      if (i < titleLines.length - 1) textCursorY += titleFontSize + 10;
+    }
+
+    // Artist (+ Release Year)
+    const artistLine = song.releaseYear
+      ? `${song.artistDisplay}  ·  ${song.releaseYear}`
+      : song.artistDisplay;
+    ctx.font = `700 27px ${FONT_SANS}`;
+    ctx.fillStyle = 'rgba(252, 227, 138, 0.9)';
+    artistY = textCursorY + 46;
+    ctx.fillText(truncateText(ctx, artistLine, maxTextW), cx, artistY);
+  } else {
+    // Spoiler-Free Mystery Showcase
+    ctx.font = `800 38px ${FONT_DISPLAY}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#FBF7EE';
+    drawTrackedText(ctx, `PIESA ZILEI #${dayNumber}`, cx, textCursorY, 3.2);
+
+    const teaser = attempt.guessed
+      ? 'POȚI SĂ O GHICEȘTI MAI REPEDE?'
+      : 'TU O RECUNOȘTI DIN PRIMELE SECUNDE?';
+    ctx.font = `700 22px ${FONT_SANS}`;
+    ctx.fillStyle = 'rgba(252, 227, 138, 0.85)';
+    artistY = textCursorY + 46;
+    drawTrackedText(ctx, teaser, cx, artistY, 1.8);
+  }
 
   // Decorative Gold Divider
   const dividerY = artistY + 52;

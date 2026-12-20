@@ -69,7 +69,30 @@ const NUMBER_WORDS: Record<string, string> = {
   '8': 'opt',
   '9': 'noua',
   '10': 'zece',
+  '11': 'unsprezece',
+  '12': 'doisprezece',
+  '13': 'treisprezece',
+  '14': 'paisprezece',
+  '15': 'cincisprezece',
+  '16': 'saisprezece',
+  '17': 'saptesprezece',
+  '18': 'optsprezece',
+  '19': 'nouasprezece',
+  '20': 'douazeci',
+  '24': 'douazeci si patru',
+  '25': 'douazeci si cinci',
+  '30': 'treizeci',
+  '40': 'patruzeci',
+  '50': 'cincizeci',
+  '60': 'saizeci',
+  '70': 'saptezeci',
+  '80': 'optzeci',
+  '90': 'nouazeci',
   '100': 'suta',
+  '200': 'doua sute',
+  '300': 'trei sute',
+  '400': 'patru sute',
+  '500': 'cinci sute',
   '1000': 'mie',
 };
 
@@ -116,7 +139,6 @@ export function normalizeRomanian(input: string, collapseHyphens = false): strin
     .filter(Boolean)
     .map((tok) => {
       if (tok === 'nr') return 'numarul';
-      if (tok === 'st') return 'saint';
       if (NUMBER_WORDS[tok]) return NUMBER_WORDS[tok];
       return tok;
     });
@@ -407,6 +429,9 @@ const GENERIC_ARTIST_TOKENS = new Set([
   'dj',
   'mc',
   'aur',
+  'cercel',
+  'pustiu',
+  'minune',
 ]);
 
 const ARTIST_SHORT_ALIASES: Record<string, string[]> = {
@@ -427,21 +452,33 @@ const ARTIST_SHORT_ALIASES: Record<string, string[]> = {
   'liviu guta': ['liviu guta'],
   'sorin copilul de aur': ['copilul de aur', 'sorin copilul'],
   'ionut cercel': ['ionut cercel'],
+  'petrica cercel': ['petrica cercel', 'petrica'],
+  'florin cercel': ['florin cercel'],
   'nicu paleru': ['paleru'],
   'carmen de la salciua': ['salciua', 'carmen salciua'],
+  'carmen serban': ['serban', 'carmen serban'],
   'nikolas sax': ['nikolas', 'nicolas', 'nicolas sax'],
   'iuly neamtu': ['iuly', 'iuli', 'neamtu', 'iuli neamtu'],
   'culita sterp': ['culita', 'sterp'],
   'jean de la craiova': ['jean', 'jan', 'jean craiova'],
-  'mr juve': ['juve'],
-  'babasha': ['babasa'],
+  'mr juve': ['juve', 'mr juve'],
+  'play aj': ['play aj', 'playaj', 'susanu', 'mr juve', 'juve'],
+  'susanu': ['susanu', 'susanul'],
+  'jador': ['jador'],
+  'denisa': ['denisa', 'denisa manelista'],
+  'asu': ['asu'],
+  'sandu ciorba': ['ciorba', 'sandu', 'sandu ciorba'],
+  'babasha': ['babasa', 'babasha'],
   'costi ionita': ['costi'],
   'costi': ['costi ionita'],
   'laura vass': ['vass'],
   'babi minune': ['babi'],
   'florin peste': ['peste'],
   'stana izbasa': ['stana', 'izbasa'],
-  'liviu pustiu': ['pustiu'],
+  'liviu pustiu': ['liviu pustiu'],
+  'sorinel pustiu': ['sorinel pustiu', 'sorinel'],
+  'alex pustiu': ['alex pustiu'],
+  'dan armeanca': ['armeanca', 'dan armeanca'],
   'cristian rizescu': ['rizescu'],
   'cocos de la calarasi': ['cocos', 'calarasi'],
   'blondu de la timisoara': ['blondu', 'timisoara'],
@@ -452,6 +489,11 @@ const ARTIST_SHORT_ALIASES: Record<string, string[]> = {
   'armin nicoara': ['armin', 'nicoara'],
   'alex de la orastie': ['orastie'],
   'edy talent': ['edi talent', 'edy'],
+  'lele': ['lele'],
+  'ticy': ['ticy', 'tici'],
+  'boby': ['boby', 'bobby'],
+  'narcis de la barbulesti': ['narcis', 'narcis barbulesti'],
+  'stefan de la barbulesti': ['stefan barbulesti'],
 };
 
 export interface ArtistMatchTarget {

@@ -249,7 +249,7 @@ export function LobbyScreen({
                   <QRCodeSVG value={inviteUrl} size={156} bgColor="#FFFFFF" fgColor="#12091E" />
                 </div>
                 <p className="mt-2 text-[11px] text-[#E6D5A9]/75">
-                  Scanează cu telefonul pentru a intra direct
+                  Scanează cu telefonul pentru a intra direct.
                 </p>
               </div>
             </motion.div>

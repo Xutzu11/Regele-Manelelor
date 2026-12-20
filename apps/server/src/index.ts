@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import dotenv from 'dotenv';
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
@@ -10,6 +11,7 @@ import os from 'node:os';
 dotenv.config({ path: path.resolve(process.cwd(), '..', '..', '.env') });
 dotenv.config();
 import {
+  AdminChangePasswordPayloadSchema,
   AdminLoginPayloadSchema,
   CreateRoomPayloadSchema,
   DailyFinishPayloadSchema,
@@ -35,6 +37,7 @@ import {
 import { CatalogRepository, initDatabase } from './db/index.js';
 import { createDailyStore } from './db/dailyStore.js';
 import { createAdminStore, type AdminUserPublic } from './db/adminStore.js';
+import { closeSharedPgPools } from './db/pgPool.js';
 import { AudioPreviewResolver } from './services/audioResolver.js';
 import { DailyChallengeService, extractClientIp, hashClientIp } from './game/DailyChallengeService.js';
 import { RoomManager } from './game/RoomManager.js';
@@ -57,6 +60,10 @@ function getLocalLanIp(): string | null {
 }
 
 const ADMIN_COOKIE_NAME = 'rm_admin_session';
+const DAILY_DEVICE_COOKIE_NAME = 'rm_daily_uid';
+const MAX_ACTIVE_ROOMS = 120;
+const ROOM_CREATE_WINDOW_MS = 60_000;
+const MAX_ROOMS_PER_IP_PER_WINDOW = 6;
 
 function parseCookie(cookieHeader: string | undefined, name: string): string | null {
   if (!cookieHeader) return null;
@@ -78,6 +85,18 @@ function buildAdminCookie(token: string, maxAgeSec: number, isHttps: boolean): s
     'HttpOnly',
     'SameSite=Strict',
     `Max-Age=${maxAgeSec}`,
+  ];
+  if (isHttps) parts.push('Secure');
+  return parts.join('; ');
+}
+
+function buildDailyDeviceCookie(deviceId: string, isHttps: boolean): string {
+  const parts = [
+    `${DAILY_DEVICE_COOKIE_NAME}=${encodeURIComponent(deviceId)}`,
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    `Max-Age=${365 * 24 * 60 * 60}`,
   ];
   if (isHttps) parts.push('Secure');
   return parts.join('; ');
@@ -120,7 +139,11 @@ async function main() {
   const dailyService = new DailyChallengeService(catalog, resolver, dailyStore);
 
   const fastify = Fastify({ logger: false });
-  await fastify.register(cors, { origin: true, credentials: true });
+  const corsOrigin =
+    process.env.NODE_ENV === 'production' && CANONICAL_HOST
+      ? [`https://${CANONICAL_HOST}`]
+      : true;
+  await fastify.register(cors, { origin: corsOrigin, credentials: true });
 
   // Provider-agnostic permanent canonical host redirect (blocks direct *.fly.dev / *.onrender.com / www access in prod)
   fastify.addHook('onRequest', async (req, reply) => {
@@ -153,10 +176,26 @@ async function main() {
     return payload;
   });
 
-  // In-memory rate limiters (login brute-force protection & report anti-spam)
+  // In-memory rate limiters (login brute-force, report anti-spam & room creation cap)
   const loginFailures = new Map<string, { count: number; resetAt: number }>();
   const reportHits = new Map<string, number[]>();
   const reportDedup = new Map<string, number>();
+  const roomCreateHits = new Map<string, number[]>();
+
+  const resolveDailyIdentity = (
+    req: { headers: Record<string, string | string[] | undefined>; ip?: string },
+    reply: { header: (name: string, value: string) => unknown }
+  ): { playerKey: string; clientIpHash: string } => {
+    const cookieHeader = typeof req.headers.cookie === 'string' ? req.headers.cookie : undefined;
+    let deviceId = parseCookie(cookieHeader, DAILY_DEVICE_COOKIE_NAME);
+    if (!deviceId || !/^[a-f0-9]{32}$/i.test(deviceId)) {
+      deviceId = crypto.randomBytes(16).toString('hex');
+      reply.header('Set-Cookie', buildDailyDeviceCookie(deviceId, isRequestHttps(req.headers)));
+    }
+    const playerKey = hashClientIp(`dev:${deviceId}`);
+    const clientIpHash = hashClientIp(extractClientIp(req.headers, req.ip));
+    return { playerKey, clientIpHash };
+  };
 
   const requireAdmin = async (
     req: { headers: Record<string, string | string[] | undefined> },
@@ -179,7 +218,7 @@ async function main() {
   };
 
   const io = new SocketIOServer(fastify.server, {
-    cors: { origin: true, credentials: true },
+    cors: { origin: corsOrigin, credentials: true },
     pingInterval: 10_000,
     pingTimeout: 20_000,
   });
@@ -234,8 +273,8 @@ async function main() {
   // ---- Maneaua Zilei (Daily Challenge) REST Endpoints ----
   fastify.get('/api/daily/status', async (req, reply) => {
     try {
-      const ipHash = hashClientIp(extractClientIp(req.headers, req.ip));
-      return await dailyService.getStatus(ipHash);
+      const { playerKey } = resolveDailyIdentity(req, reply);
+      return await dailyService.getStatus(playerKey);
     } catch (err) {
       return reply.code(500).send({
         error: err instanceof Error ? err.message : 'Eroare la încărcarea Manelei Zilei.',
@@ -249,12 +288,17 @@ async function main() {
       return reply.code(400).send({ error: 'Introdu numele tău înainte să începi.' });
     }
     try {
-      const ipHash = hashClientIp(extractClientIp(req.headers, req.ip));
-      return await dailyService.start(ipHash, parsed.data.playerName, parsed.data.avatar);
+      const { playerKey, clientIpHash } = resolveDailyIdentity(req, reply);
+      return await dailyService.start(
+        playerKey,
+        parsed.data.playerName,
+        parsed.data.avatar,
+        clientIpHash
+      );
     } catch (err) {
-      return reply.code(500).send({
-        error: err instanceof Error ? err.message : 'Nu am putut porni Maneaua Zilei.',
-      });
+      const msg = err instanceof Error ? err.message : 'Nu am putut porni Maneaua Zilei.';
+      const status = msg.includes('limita zilnică') ? 429 : 500;
+      return reply.code(status).send({ error: msg });
     }
   });
 
@@ -264,12 +308,12 @@ async function main() {
       return reply.code(400).send({ error: 'Scrie numele piesei.' });
     }
     try {
-      const ipHash = hashClientIp(extractClientIp(req.headers, req.ip));
-      return await dailyService.submitGuess(ipHash, parsed.data.token, parsed.data.guess);
+      const { playerKey } = resolveDailyIdentity(req, reply);
+      return await dailyService.submitGuess(playerKey, parsed.data.token, parsed.data.guess);
     } catch (err) {
-      return reply.code(400).send({
-        error: err instanceof Error ? err.message : 'Eroare la verificarea răspunsului.',
-      });
+      const msg = err instanceof Error ? err.message : 'Eroare la verificarea răspunsului.';
+      const status = msg.includes('Prea repede') || msg.includes('limita') ? 429 : 400;
+      return reply.code(status).send({ error: msg });
     }
   });
 
@@ -279,8 +323,8 @@ async function main() {
       return reply.code(400).send({ error: 'Sesiune invalidă.' });
     }
     try {
-      const ipHash = hashClientIp(extractClientIp(req.headers, req.ip));
-      const result = await dailyService.finishMissed(ipHash, parsed.data.token);
+      const { playerKey } = resolveDailyIdentity(req, reply);
+      const result = await dailyService.finishMissed(playerKey, parsed.data.token);
       return { result };
     } catch (err) {
       return reply.code(400).send({
@@ -416,6 +460,29 @@ async function main() {
     const admin = await requireAdmin(req, reply);
     if (!admin) return;
     return { authenticated: true, admin };
+  });
+
+  fastify.post('/api/admin/change-password', async (req, reply) => {
+    const admin = await requireAdmin(req, reply);
+    if (!admin) return;
+
+    const parsed = AdminChangePasswordPayloadSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'Parola nouă trebuie să aibă minim 8 caractere.' });
+    }
+
+    const ok = await adminStore.changePassword(
+      admin.id,
+      parsed.data.currentPassword,
+      parsed.data.newPassword
+    );
+    if (!ok) {
+      return reply.code(401).send({ error: 'Parola curentă este incorectă.' });
+    }
+
+    const { token } = await adminStore.createSession(admin);
+    reply.header('Set-Cookie', buildAdminCookie(token, 7 * 24 * 60 * 60, isRequestHttps(req.headers)));
+    return { ok: true };
   });
 
   fastify.get('/api/admin/overview', async (req, reply) => {
@@ -566,6 +633,38 @@ async function main() {
       const parsed = CreateRoomPayloadSchema.safeParse(rawPayload);
       if (!parsed.success) {
         return ack?.({ ok: false, error: 'Introdu un nume valid (1-20 caractere).' });
+      }
+
+      if (roomManager.getActiveRoomCount() >= MAX_ACTIVE_ROOMS) {
+        return ack?.({
+          ok: false,
+          error: 'Serverul este ocupat momentan. Încearcă din nou într-un minut.',
+        });
+      }
+
+      const clientIp = extractClientIp(
+        socket.handshake.headers as Record<string, string | string[] | undefined>,
+        socket.handshake.address
+      );
+      const ipKey = hashClientIp(clientIp);
+      const now = Date.now();
+      const recent = (roomCreateHits.get(ipKey) ?? []).filter(
+        (ts) => now - ts < ROOM_CREATE_WINDOW_MS
+      );
+      if (recent.length >= MAX_ROOMS_PER_IP_PER_WINDOW) {
+        return ack?.({
+          ok: false,
+          error: 'Ai creat prea multe camere într-un minut. Așteaptă câteva secunde.',
+        });
+      }
+      recent.push(now);
+      roomCreateHits.set(ipKey, recent);
+      if (roomCreateHits.size > 1000) {
+        for (const [k, list] of roomCreateHits.entries()) {
+          if (list.every((ts) => now - ts >= ROOM_CREATE_WINDOW_MS)) {
+            roomCreateHits.delete(k);
+          }
+        }
       }
 
       detachFromOtherRoom();
@@ -772,6 +871,16 @@ async function main() {
       roomManager.handleDisconnect(socket.id);
     });
   });
+
+  const shutdown = async () => {
+    await fastify.close().catch(() => {});
+    await dailyStore.close().catch(() => {});
+    await adminStore.close().catch(() => {});
+    await closeSharedPgPools().catch(() => {});
+    process.exit(0);
+  };
+  process.on('SIGTERM', () => void shutdown());
+  process.on('SIGINT', () => void shutdown());
 
   await fastify.listen({ port: PORT, host: HOST });
   const lanIp = getLocalLanIp();

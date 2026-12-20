@@ -1,12 +1,14 @@
 import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import path from 'node:path';
-import { Pool } from 'pg';
+import type { Pool } from 'pg';
 import type { DailyLeaderboardEntry, DailyStats } from '@regele/shared';
+import { getSharedPgPool } from './pgPool.js';
 
 export interface DailyAttemptRecord {
   dateKey: string;
   ipHash: string;
+  clientIpHash?: string | null;
   playerName: string;
   avatar: string;
   guessed: boolean;
@@ -24,8 +26,11 @@ export interface IDailyStore {
   readonly backendLabel: string;
   init(): Promise<void>;
   findAttemptByIp(dateKey: string, ipHash: string): Promise<DailyAttemptRecord | null>;
+  countAttemptsByClientIp(dateKey: string, clientIpHash: string): Promise<number>;
   saveAttempt(record: Omit<DailyAttemptRecord, 'createdAt'>): Promise<DailyAttemptRecord>;
   getBoardSnapshot(dateKey: string, highlightIpHash?: string): Promise<DailyBoardSnapshot>;
+  getDailySongId(dateKey: string): Promise<number | null>;
+  saveDailySongId(dateKey: string, songId: number): Promise<number>;
   close(): Promise<void>;
 }
 
@@ -48,15 +53,7 @@ class PostgresDailyStore implements IDailyStore {
   private readonly pool: Pool;
 
   constructor(connectionString: string) {
-    const isLocal =
-      connectionString.includes('localhost') || connectionString.includes('127.0.0.1');
-    this.pool = new Pool({
-      connectionString,
-      max: 5,
-      idleTimeoutMillis: 30_000,
-      connectionTimeoutMillis: 10_000,
-      ssl: isLocal ? undefined : { rejectUnauthorized: false },
-    });
+    this.pool = getSharedPgPool(connectionString);
   }
 
   async init(): Promise<void> {
@@ -64,6 +61,7 @@ class PostgresDailyStore implements IDailyStore {
       CREATE TABLE IF NOT EXISTS daily_attempts (
         date_key TEXT NOT NULL,
         ip_hash TEXT NOT NULL,
+        client_ip_hash TEXT,
         player_name TEXT NOT NULL,
         avatar TEXT NOT NULL,
         guessed BOOLEAN NOT NULL,
@@ -71,9 +69,48 @@ class PostgresDailyStore implements IDailyStore {
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         PRIMARY KEY (date_key, ip_hash)
       );
+      ALTER TABLE daily_attempts ADD COLUMN IF NOT EXISTS client_ip_hash TEXT;
       CREATE INDEX IF NOT EXISTS daily_attempts_board_idx
         ON daily_attempts (date_key, guessed, time_ms ASC, created_at ASC);
+      CREATE INDEX IF NOT EXISTS daily_attempts_client_ip_idx
+        ON daily_attempts (date_key, client_ip_hash);
+
+      CREATE TABLE IF NOT EXISTS daily_songs (
+        date_key TEXT PRIMARY KEY,
+        song_id INTEGER NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
     `);
+  }
+
+  async countAttemptsByClientIp(dateKey: string, clientIpHash: string): Promise<number> {
+    const res = await this.pool.query(
+      `SELECT COUNT(*)::int AS cnt
+       FROM daily_attempts
+       WHERE date_key = $1 AND (client_ip_hash = $2 OR (client_ip_hash IS NULL AND ip_hash = $2))`,
+      [dateKey, clientIpHash]
+    );
+    return Number(res.rows[0]?.cnt || 0);
+  }
+
+  async getDailySongId(dateKey: string): Promise<number | null> {
+    const res = await this.pool.query(
+      'SELECT song_id FROM daily_songs WHERE date_key = $1',
+      [dateKey]
+    );
+    const row = res.rows[0];
+    return row ? Number(row.song_id) : null;
+  }
+
+  async saveDailySongId(dateKey: string, songId: number): Promise<number> {
+    await this.pool.query(
+      `INSERT INTO daily_songs (date_key, song_id)
+       VALUES ($1, $2)
+       ON CONFLICT (date_key) DO NOTHING`,
+      [dateKey, songId]
+    );
+    const saved = await this.getDailySongId(dateKey);
+    return saved ?? songId;
   }
 
   async findAttemptByIp(dateKey: string, ipHash: string): Promise<DailyAttemptRecord | null> {
@@ -99,13 +136,15 @@ class PostgresDailyStore implements IDailyStore {
 
   async saveAttempt(record: Omit<DailyAttemptRecord, 'createdAt'>): Promise<DailyAttemptRecord> {
     const nowIso = new Date().toISOString();
+    const clientIpHash = record.clientIpHash ?? record.ipHash;
     await this.pool.query(
-      `INSERT INTO daily_attempts (date_key, ip_hash, player_name, avatar, guessed, time_ms, created_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
+      `INSERT INTO daily_attempts (date_key, ip_hash, client_ip_hash, player_name, avatar, guessed, time_ms, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
        ON CONFLICT (date_key, ip_hash) DO NOTHING`,
       [
         record.dateKey,
         record.ipHash,
+        clientIpHash,
         record.playerName,
         record.avatar,
         record.guessed,
@@ -114,7 +153,7 @@ class PostgresDailyStore implements IDailyStore {
       ]
     );
     const saved = await this.findAttemptByIp(record.dateKey, record.ipHash);
-    return saved ?? { ...record, createdAt: nowIso };
+    return saved ?? { ...record, clientIpHash, createdAt: nowIso };
   }
 
   async getBoardSnapshot(dateKey: string, highlightIpHash?: string): Promise<DailyBoardSnapshot> {
@@ -179,7 +218,7 @@ class PostgresDailyStore implements IDailyStore {
   }
 
   async close(): Promise<void> {
-    await this.pool.end();
+    // Shared pool lifecycle is managed by closeSharedPgPools()
   }
 }
 
@@ -216,10 +255,12 @@ export class SqliteDailyStore implements IDailyStore {
   }
 
   async init(): Promise<void> {
-    this.db().exec(`
+    const db = this.db();
+    db.exec(`
       CREATE TABLE IF NOT EXISTS daily_attempts (
         date_key TEXT NOT NULL,
         ip_hash TEXT NOT NULL,
+        client_ip_hash TEXT,
         player_name TEXT NOT NULL,
         avatar TEXT NOT NULL,
         guessed INTEGER NOT NULL,
@@ -229,7 +270,50 @@ export class SqliteDailyStore implements IDailyStore {
       );
       CREATE INDEX IF NOT EXISTS daily_attempts_board_idx
         ON daily_attempts (date_key, guessed, time_ms ASC, created_at ASC);
+
+      CREATE TABLE IF NOT EXISTS daily_songs (
+        date_key TEXT PRIMARY KEY,
+        song_id INTEGER NOT NULL,
+        created_at TEXT NOT NULL
+      );
     `);
+
+    const cols = db.prepare('PRAGMA table_info(daily_attempts)').all() as Array<{ name: string }>;
+    if (!cols.some((c) => c.name === 'client_ip_hash')) {
+      db.exec('ALTER TABLE daily_attempts ADD COLUMN client_ip_hash TEXT');
+    }
+    db.exec(
+      'CREATE INDEX IF NOT EXISTS daily_attempts_client_ip_idx ON daily_attempts (date_key, client_ip_hash)'
+    );
+  }
+
+  async countAttemptsByClientIp(dateKey: string, clientIpHash: string): Promise<number> {
+    const row = this.db()
+      .prepare(
+        `SELECT COUNT(*) AS cnt
+         FROM daily_attempts
+         WHERE date_key = ? AND (client_ip_hash = ? OR (client_ip_hash IS NULL AND ip_hash = ?))`
+      )
+      .get(dateKey, clientIpHash, clientIpHash) as { cnt: number };
+    return Number(row?.cnt || 0);
+  }
+
+  async getDailySongId(dateKey: string): Promise<number | null> {
+    const row = this.db()
+      .prepare('SELECT song_id FROM daily_songs WHERE date_key = ?')
+      .get(dateKey) as { song_id: number } | undefined;
+    return row ? Number(row.song_id) : null;
+  }
+
+  async saveDailySongId(dateKey: string, songId: number): Promise<number> {
+    this.db()
+      .prepare(
+        `INSERT OR IGNORE INTO daily_songs (date_key, song_id, created_at)
+         VALUES (?, ?, ?)`
+      )
+      .run(dateKey, songId, new Date().toISOString());
+    const saved = await this.getDailySongId(dateKey);
+    return saved ?? songId;
   }
 
   async findAttemptByIp(dateKey: string, ipHash: string): Promise<DailyAttemptRecord | null> {
@@ -265,15 +349,17 @@ export class SqliteDailyStore implements IDailyStore {
 
   async saveAttempt(record: Omit<DailyAttemptRecord, 'createdAt'>): Promise<DailyAttemptRecord> {
     const nowIso = new Date().toISOString();
+    const clientIpHash = record.clientIpHash ?? record.ipHash;
     this.db()
       .prepare(
         `INSERT OR IGNORE INTO daily_attempts
-          (date_key, ip_hash, player_name, avatar, guessed, time_ms, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`
+          (date_key, ip_hash, client_ip_hash, player_name, avatar, guessed, time_ms, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         record.dateKey,
         record.ipHash,
+        clientIpHash,
         record.playerName,
         record.avatar,
         record.guessed ? 1 : 0,
@@ -281,7 +367,7 @@ export class SqliteDailyStore implements IDailyStore {
         nowIso
       );
     const saved = await this.findAttemptByIp(record.dateKey, record.ipHash);
-    return saved ?? { ...record, createdAt: nowIso };
+    return saved ?? { ...record, clientIpHash, createdAt: nowIso };
   }
 
   async getBoardSnapshot(dateKey: string, highlightIpHash?: string): Promise<DailyBoardSnapshot> {
@@ -369,9 +455,10 @@ export class SqliteDailyStore implements IDailyStore {
 
 export async function createDailyStore(): Promise<IDailyStore> {
   const remoteUrl = (process.env.DAILY_DATABASE_URL || process.env.DATABASE_URL || '').trim();
+  const localPath = process.env.DAILY_DB_PATH || process.env.DAILY_SQLITE_PATH;
   const store: IDailyStore = remoteUrl
     ? new PostgresDailyStore(remoteUrl)
-    : new SqliteDailyStore(process.env.DAILY_DB_PATH);
+    : new SqliteDailyStore(localPath);
   await store.init();
   return store;
 }

@@ -11,19 +11,33 @@ import type { CatalogRepository, CatalogSong } from '../db/index.js';
 import type { DailyAttemptRecord, IDailyStore } from '../db/dailyStore.js';
 import type { AudioPreviewResolver } from '../services/audioResolver.js';
 
+const DAILY_COUNTDOWN_MS = 3_000;
 const DAILY_DURATION_MS = 30_000;
+const DAILY_GUESS_COOLDOWN_MS = 320;
+const DAILY_MAX_GUESSES = 45;
+const MAX_DAILY_ATTEMPTS_PER_IP = 8;
 const NETWORK_GRACE_MS = 1_500;
 const LAUNCH_DATE_UTC = Date.UTC(2026, 11, 18); // 2026-12-18 => Day #1
 const BUCHAREST_TZ = 'Europe/Bucharest';
+
+export interface DailyServiceOptions {
+  countdownMs?: number;
+  guessCooldownMs?: number;
+  maxAttemptsPerIp?: number;
+}
 
 interface ActiveDailySession {
   token: string;
   dateKey: string;
   ipHash: string;
+  clientIpHash: string;
   playerName: string;
   avatar: string;
+  countdownEndsAt: number;
   startedAt: number;
   endsAt: number;
+  lastGuessAtMs: number;
+  guessCount: number;
   expireTimer?: ReturnType<typeof setTimeout>;
 }
 
@@ -103,27 +117,48 @@ export function extractClientIp(
     return first || null;
   };
 
-  return (
-    pickFirst(headers['fly-client-ip']) ||
-    pickFirst(headers['cf-connecting-ip']) ||
-    pickFirst(headers['x-forwarded-for']) ||
-    fallbackIp ||
-    '127.0.0.1'
-  );
+  // Only trust Fly.io proxy header when actually running on Fly.io
+  if (process.env.FLY_APP_NAME) {
+    const flyIp = pickFirst(headers['fly-client-ip']);
+    if (flyIp) return flyIp;
+  }
+
+  // Only trust reverse-proxy forwarded headers when behind a configured proxy / production host
+  const trustProxy =
+    Boolean(process.env.FLY_APP_NAME) ||
+    process.env.TRUST_PROXY === '1' ||
+    process.env.NODE_ENV === 'production';
+
+  if (trustProxy) {
+    const cfIp = pickFirst(headers['cf-connecting-ip']);
+    if (cfIp) return cfIp;
+    const xff = pickFirst(headers['x-forwarded-for']);
+    if (xff) return xff;
+  }
+
+  return fallbackIp || '127.0.0.1';
 }
 
 export class DailyChallengeService {
-  // Keyed by ipHash (one active session at a time per IP, safe across midnight rollover!)
+  // Keyed by playerKey (device cookie hash — safe across shared Wi-Fi/CG-NAT and midnight rollover!)
   private readonly activeSessions = new Map<string, ActiveDailySession>();
   private readonly cachedTracks = new Map<string, ResolvedDailyTrack>();
   private readonly inFlightTracks = new Map<string, Promise<ResolvedDailyTrack>>();
   private shuffledPool: CatalogSong[] | null = null;
+  private readonly countdownMs: number;
+  private readonly guessCooldownMs: number;
+  private readonly maxAttemptsPerIp: number;
 
   constructor(
     private readonly catalog: CatalogRepository,
     private readonly resolver: AudioPreviewResolver,
-    private readonly store: IDailyStore
-  ) {}
+    private readonly store: IDailyStore,
+    options?: DailyServiceOptions
+  ) {
+    this.countdownMs = options?.countdownMs ?? DAILY_COUNTDOWN_MS;
+    this.guessCooldownMs = options?.guessCooldownMs ?? DAILY_GUESS_COOLDOWN_MS;
+    this.maxAttemptsPerIp = options?.maxAttemptsPerIp ?? MAX_DAILY_ATTEMPTS_PER_IP;
+  }
 
   private getShuffledHitsPool(): CatalogSong[] {
     if (this.shuffledPool && this.shuffledPool.length > 0) {
@@ -176,7 +211,7 @@ export class DailyChallengeService {
       throw new Error('Nu există piese disponibile pentru Maneaua Zilei.');
     }
 
-    // Keep the exact same song if we only need to refresh its expiring Deezer audio URL
+    // 1. Keep the exact same song if we only need to refresh its expiring Deezer audio URL
     if (previousCached && previousCached.dateKey === dateKey) {
       const refreshed = await this.resolver.resolve(previousCached.song);
       if (refreshed) {
@@ -192,6 +227,27 @@ export class DailyChallengeService {
       }
     }
 
+    // 2. Check persisted daily_songs table so Fly.io restarts & catalog updates NEVER change today's song!
+    const persistedSongId = await this.store.getDailySongId(dateKey);
+    if (persistedSongId !== null) {
+      const persistedSong = this.catalog.getSongById(persistedSongId);
+      if (persistedSong) {
+        const resolved = await this.resolver.resolve(persistedSong);
+        if (resolved) {
+          const entry: ResolvedDailyTrack = {
+            dateKey,
+            song: persistedSong,
+            audioUrl: resolved.url,
+            coverUrl: resolved.coverUrl || persistedSong.coverUrl,
+            resolvedAt: Date.now(),
+          };
+          this.storeCachedTrack(dateKey, entry);
+          return entry;
+        }
+      }
+    }
+
+    // 3. First resolution for this dateKey: pick from deterministic shuffled Top 400 and persist in DB
     const dayNum = getDayNumber(dateKey);
     const startIdx = (dayNum - 1) % pool.length;
 
@@ -199,24 +255,40 @@ export class DailyChallengeService {
       const candidate = pool[(startIdx + offset) % pool.length];
       const resolved = await this.resolver.resolve(candidate);
       if (resolved) {
+        const canonicalId = await this.store.saveDailySongId(dateKey, candidate.id);
+        let finalSong = candidate;
+        let finalResolved = resolved;
+        if (canonicalId !== candidate.id) {
+          const wonSong = this.catalog.getSongById(canonicalId);
+          if (wonSong) {
+            const wonResolved = await this.resolver.resolve(wonSong);
+            if (wonResolved) {
+              finalSong = wonSong;
+              finalResolved = wonResolved;
+            }
+          }
+        }
         const entry: ResolvedDailyTrack = {
           dateKey,
-          song: candidate,
-          audioUrl: resolved.url,
-          coverUrl: resolved.coverUrl || candidate.coverUrl,
+          song: finalSong,
+          audioUrl: finalResolved.url,
+          coverUrl: finalResolved.coverUrl || finalSong.coverUrl,
           resolvedAt: Date.now(),
         };
-        // Keep cache bounded to recent 3 days
-        if (this.cachedTracks.size > 3) {
-          const oldestKey = this.cachedTracks.keys().next().value;
-          if (oldestKey) this.cachedTracks.delete(oldestKey);
-        }
-        this.cachedTracks.set(dateKey, entry);
+        this.storeCachedTrack(dateKey, entry);
         return entry;
       }
     }
 
     throw new Error('Nu am putut încărca previzualizarea audio pentru Maneaua Zilei.');
+  }
+
+  private storeCachedTrack(dateKey: string, entry: ResolvedDailyTrack) {
+    if (this.cachedTracks.size > 3) {
+      const oldestKey = this.cachedTracks.keys().next().value;
+      if (oldestKey) this.cachedTracks.delete(oldestKey);
+    }
+    this.cachedTracks.set(dateKey, entry);
   }
 
   private clearActiveSession(ipHash: string) {
@@ -237,6 +309,7 @@ export class DailyChallengeService {
         .saveAttempt({
           dateKey: current.dateKey,
           ipHash: current.ipHash,
+          clientIpHash: current.clientIpHash,
           playerName: current.playerName,
           avatar: current.avatar,
           guessed: false,
@@ -253,6 +326,7 @@ export class DailyChallengeService {
       artistDisplay: track.song.artistDisplay,
       releaseYear: track.song.releaseYear,
       coverUrl: track.coverUrl || track.song.coverUrl,
+      audioUrl: track.audioUrl,
     };
   }
 
@@ -298,6 +372,7 @@ export class DailyChallengeService {
       return this.store.saveAttempt({
         dateKey,
         ipHash,
+        clientIpHash: active.clientIpHash,
         playerName: active.playerName,
         avatar: active.avatar,
         guessed: false,
@@ -340,7 +415,12 @@ export class DailyChallengeService {
     };
   }
 
-  async start(ipHash: string, playerName: string, avatar: string): Promise<DailyStartResponse> {
+  async start(
+    ipHash: string,
+    playerName: string,
+    avatar: string,
+    clientIpHash = ipHash
+  ): Promise<DailyStartResponse> {
     const dateKey = getBucharestDateKey();
 
     let existing = await this.store.findAttemptByIp(dateKey, ipHash);
@@ -350,6 +430,15 @@ export class DailyChallengeService {
     if (existing) {
       const result = await this.buildResultPayload(dateKey, existing, ipHash);
       return { alreadyPlayed: true, result };
+    }
+
+    // Anti-abuse IP cap (allows households / CG-NAT mobile networks up to maxAttemptsPerIp devices/day)
+    const activeBefore = this.activeSessions.get(ipHash);
+    if (!activeBefore || activeBefore.dateKey !== dateKey) {
+      const ipCount = await this.store.countAttemptsByClientIp(dateKey, clientIpHash);
+      if (ipCount >= this.maxAttemptsPerIp) {
+        throw new Error('S-a atins limita zilnică de încercări din această rețea.');
+      }
     }
 
     const track = await this.getResolvedDailyTrack(dateKey);
@@ -370,14 +459,20 @@ export class DailyChallengeService {
     }
 
     if (!session) {
+      const countdownEndsAt = now + this.countdownMs;
+      const startedAt = countdownEndsAt;
       session = {
         token: crypto.randomBytes(16).toString('hex'),
         dateKey,
         ipHash,
+        clientIpHash,
         playerName: playerName.trim().slice(0, 20),
         avatar,
-        startedAt: now,
-        endsAt: now + DAILY_DURATION_MS,
+        countdownEndsAt,
+        startedAt,
+        endsAt: startedAt + DAILY_DURATION_MS,
+        lastGuessAtMs: 0,
+        guessCount: 0,
       };
       this.activeSessions.set(ipHash, session);
       this.scheduleSessionAutoFinalize(session);
@@ -394,6 +489,7 @@ export class DailyChallengeService {
         audioUrl: track.audioUrl,
         audioOffsetSec: elapsedSec > 1 ? elapsedSec : 0,
         durationMs: DAILY_DURATION_MS,
+        countdownEndsAt: session.countdownEndsAt,
         startedAt: session.startedAt,
         endsAt: session.endsAt,
         serverNow: now,
@@ -429,11 +525,15 @@ export class DailyChallengeService {
     }
 
     const now = Date.now();
+    if (now < activeSession.startedAt - 250) {
+      throw new Error('Așteaptă finalul numărătorii 3-2-1!');
+    }
     if (now > activeSession.endsAt + NETWORK_GRACE_MS) {
       this.clearActiveSession(ipHash);
       const saved = await this.store.saveAttempt({
         dateKey,
         ipHash,
+        clientIpHash: activeSession.clientIpHash,
         playerName: activeSession.playerName,
         avatar: activeSession.avatar,
         guessed: false,
@@ -446,6 +546,16 @@ export class DailyChallengeService {
         result,
       };
     }
+
+    // Per-session anti-script cooldown & max guess cap
+    if (this.guessCooldownMs > 0 && now - activeSession.lastGuessAtMs < this.guessCooldownMs) {
+      throw new Error('Prea repede! Încearcă din nou.');
+    }
+    if (activeSession.guessCount >= DAILY_MAX_GUESSES) {
+      throw new Error('Ai atins limita de încercări pentru această rundă.');
+    }
+    activeSession.lastGuessAtMs = now;
+    activeSession.guessCount += 1;
 
     const track = await this.getResolvedDailyTrack(dateKey);
     const evaluation = evaluateSongGuess(
@@ -466,6 +576,7 @@ export class DailyChallengeService {
       const saved = await this.store.saveAttempt({
         dateKey,
         ipHash,
+        clientIpHash: activeSession.clientIpHash,
         playerName: activeSession.playerName,
         avatar: activeSession.avatar,
         guessed: true,
@@ -499,6 +610,7 @@ export class DailyChallengeService {
     const saved = await this.store.saveAttempt({
       dateKey,
       ipHash,
+      clientIpHash: activeSession.clientIpHash,
       playerName: activeSession.playerName,
       avatar: activeSession.avatar,
       guessed: false,

@@ -62,6 +62,7 @@ export interface InternalPlayer {
   lastGuessAtMs: number;
   frozenUntil: number | null;
   frozenByName: string | null;
+  frozenDurationMs: number | null;
   hangoverUntil: number | null;
   hangoverByName: string | null;
   privateState: PrivateRoundState;
@@ -81,7 +82,8 @@ export interface RoomEventCallbacks {
 }
 
 const COUNTDOWN_MS = 3000;
-const REVEAL_MS = 5000;
+const REVEAL_MS_CLASSIC = 5000;
+const REVEAL_MS_CHAOTIC = 8000;
 const FLASH_LISTEN_MS = 5000;
 const FLASH_ANSWER_MS = 10_000;
 const FREEZE_DURATION_MS = 10_000;
@@ -167,8 +169,11 @@ export class GameRoom {
   private chaoticTypeBag: RoundType[] = [];
   private lastChaoticType: RoundType | null = null;
   private isSingleArtistPool = false;
+  private distinctArtistCount = 0;
   private hasSongsWithYear = false;
+  private roundTaxRefundCasters = new Set<string>();
   private nextPreparedPromise: Promise<PreparedRound | null> | null = null;
+  private nextPreparedResolved: PreparedRound | null | undefined = undefined;
 
   private roundStartedAt = 0;
   private roundEndsAt = 0;
@@ -275,7 +280,7 @@ export class GameRoom {
 
     const cleanName = name.trim().slice(0, 20);
     for (const existing of this.players.values()) {
-      if (existing.name.toLowerCase() === cleanName.toLowerCase() && existing.isConnected) {
+      if (existing.name.toLowerCase() === cleanName.toLowerCase()) {
         return { error: 'Există deja un jucător cu acest nume în cameră.' };
       }
     }
@@ -318,6 +323,7 @@ export class GameRoom {
       lastGuessAtMs: 0,
       frozenUntil: null,
       frozenByName: null,
+      frozenDurationMs: null,
       hangoverUntil: null,
       hangoverByName: null,
       privateState: { usedPowerUpThisRound: false },
@@ -507,7 +513,7 @@ export class GameRoom {
       this.previousRanks.clear();
       this.roundSongHistory.clear();
 
-      // Detect single-artist rooms so Haotic skips redundant "Guess Artist" rounds
+      // Detect single-artist & small-artist rooms so Haotic skips redundant/spoiling artist rounds
       const singleArtistSlug =
         this.settings.playlistSlugs.length === 1 &&
         this.settings.playlistSlugs[0].startsWith('artist-');
@@ -516,9 +522,10 @@ export class GameRoom {
         const primary = s.artists[0] ?? s.artistDisplay;
         const norm = normalizeRomanian(primary, false);
         if (norm) distinctArtists.add(norm);
-        if (distinctArtists.size >= 2) break;
+        if (distinctArtists.size >= 4) break;
       }
-      this.isSingleArtistPool = singleArtistSlug || distinctArtists.size < 2;
+      this.distinctArtistCount = singleArtistSlug ? 1 : distinctArtists.size;
+      this.isSingleArtistPool = this.distinctArtistCount < 2;
       this.hasSongsWithYear = pool.some(
         (s) =>
           s.releaseYear !== null &&
@@ -581,9 +588,12 @@ export class GameRoom {
     this.currentPromptStatement = null;
     this.flashListening = false;
     this.flashAudioStopAt = 0;
+    this.roundTaxRefundCasters.clear();
     this.chaoticTypeBag = [];
     this.lastChaoticType = null;
+    this.roundTaxRefundCasters.clear();
     this.nextPreparedPromise = null;
+    this.nextPreparedResolved = undefined;
     this.currentReveal = null;
     this.currentPodium = null;
     this.previousRanks.clear();
@@ -906,24 +916,34 @@ export class GameRoom {
       player.powerUpsUsedTotal++;
       player.privateState.usedPowerUpThisRound = true;
 
-      // Accumulate cleanly if multiple players cast Sechestru on the same target (e.g. 2x = 20s)
-      const baseUntil = target.frozenUntil && target.frozenUntil > now ? target.frozenUntil : now;
-      target.frozenUntil = baseUntil + FREEZE_DURATION_MS;
-      target.frozenByName = player.name;
+      // If target secretly cast Taxă de Rege, keep secret intact during round and refund token at Reveal
+      if (target.taxTargetId !== null) {
+        this.roundTaxRefundCasters.add(player.id);
+      } else {
+        // Accumulate cleanly if multiple players cast Sechestru on the same target (e.g. 2x = 20s)
+        const baseUntil = target.frozenUntil && target.frozenUntil > now ? target.frozenUntil : now;
+        target.frozenUntil = baseUntil + FREEZE_DURATION_MS;
+        target.frozenByName = player.name;
 
-      this.clearFreezeTimer(target.id);
-      const remainingMs = Math.max(50, target.frozenUntil - now);
-      this.freezeTimers.set(
-        target.id,
-        setTimeout(() => {
-          target.frozenUntil = null;
-          target.frozenByName = null;
-          this.freezeTimers.delete(target.id);
-          this.callbacks.onBroadcastState(this);
-        }, remainingMs)
-      );
+        this.clearFreezeTimer(target.id);
+        const remainingMs = Math.max(50, target.frozenUntil - now);
+        target.frozenDurationMs = remainingMs;
+        this.freezeTimers.set(
+          target.id,
+          setTimeout(() => {
+            target.frozenUntil = null;
+            target.frozenByName = null;
+            target.frozenDurationMs = null;
+            this.freezeTimers.delete(target.id);
+            this.callbacks.onBroadcastState(this);
+          }, remainingMs)
+        );
+      }
 
-      const totalSecs = Math.round(remainingMs / 1000);
+      const totalSecs =
+        target.taxTargetId !== null
+          ? Math.round(FREEZE_DURATION_MS / 1000)
+          : Math.round(Math.max(50, (target.frozenUntil ?? now) - now) / 1000);
       this.callbacks.onToast(this.code, {
         type: 'freeze',
         text: `${player.name} i-a pus Sechestru lui ${target.name} (${totalSecs}s)!`,
@@ -940,25 +960,32 @@ export class GameRoom {
       player.powerUpsUsedTotal++;
       player.privateState.usedPowerUpThisRound = true;
 
-      // Accumulate cleanly if multiple players cast Mahmureală on the same target (e.g. 2x = 30s)
-      const baseUntil =
-        target.hangoverUntil && target.hangoverUntil > now ? target.hangoverUntil : now;
-      target.hangoverUntil = baseUntil + HANGOVER_DURATION_MS;
-      target.hangoverByName = player.name;
+      if (target.taxTargetId !== null) {
+        this.roundTaxRefundCasters.add(player.id);
+      } else {
+        // Accumulate cleanly if multiple players cast Mahmureală on the same target (e.g. 2x = 30s)
+        const baseUntil =
+          target.hangoverUntil && target.hangoverUntil > now ? target.hangoverUntil : now;
+        target.hangoverUntil = baseUntil + HANGOVER_DURATION_MS;
+        target.hangoverByName = player.name;
 
-      this.clearHangoverTimer(target.id);
-      const remainingMs = Math.max(50, target.hangoverUntil - now);
-      this.hangoverTimers.set(
-        target.id,
-        setTimeout(() => {
-          target.hangoverUntil = null;
-          target.hangoverByName = null;
-          this.hangoverTimers.delete(target.id);
-          this.callbacks.onBroadcastState(this);
-        }, remainingMs)
-      );
+        this.clearHangoverTimer(target.id);
+        const remainingMs = Math.max(50, target.hangoverUntil - now);
+        this.hangoverTimers.set(
+          target.id,
+          setTimeout(() => {
+            target.hangoverUntil = null;
+            target.hangoverByName = null;
+            this.hangoverTimers.delete(target.id);
+            this.callbacks.onBroadcastState(this);
+          }, remainingMs)
+        );
+      }
 
-      const totalSecs = Math.round(remainingMs / 1000);
+      const totalSecs =
+        target.taxTargetId !== null
+          ? Math.round(HANGOVER_DURATION_MS / 1000)
+          : Math.round(Math.max(50, (target.hangoverUntil ?? now) - now) / 1000);
       this.callbacks.onToast(this.code, {
         type: 'freeze',
         text: `${player.name} i-a dat Mahmureală lui ${target.name} (${totalSecs}s)!`,
@@ -975,12 +1002,16 @@ export class GameRoom {
       player.powerUpsUsedTotal++;
       player.privateState.usedPowerUpThisRound = true;
 
-      const existingBursts = target.privateState.spamBursts ?? [];
-      const count = existingBursts.length === 0 ? 10 : 6;
-      target.privateState.spamBursts = [
-        ...existingBursts,
-        { id: crypto.randomUUID(), fromName: player.name, count },
-      ];
+      if (target.taxTargetId !== null) {
+        this.roundTaxRefundCasters.add(player.id);
+      } else {
+        const existingBursts = target.privateState.spamBursts ?? [];
+        const count = existingBursts.length === 0 ? 10 : 6;
+        target.privateState.spamBursts = [
+          ...existingBursts,
+          { id: crypto.randomUUID(), fromName: player.name, count },
+        ];
+      }
 
       this.callbacks.onToast(this.code, {
         type: 'info',
@@ -1067,6 +1098,7 @@ export class GameRoom {
           lastRoundTimeMs: p.lastRoundTimeMs,
           frozenUntil: p.frozenUntil && p.frozenUntil > now ? p.frozenUntil : null,
           frozenByName: p.frozenUntil && p.frozenUntil > now ? p.frozenByName : null,
+          frozenDurationMs: p.frozenUntil && p.frozenUntil > now ? p.frozenDurationMs : null,
           hangoverUntil: p.hangoverUntil && p.hangoverUntil > now ? p.hangoverUntil : null,
           hangoverByName: p.hangoverUntil && p.hangoverUntil > now ? p.hangoverByName : null,
         };
@@ -1150,9 +1182,15 @@ export class GameRoom {
     this.clearAllEffectTimers();
   }
 
+  private hasMorePlayableSongs(): boolean {
+    if (this.candidateQueue.length > 0) return true;
+    return this.nextPreparedPromise !== null && this.nextPreparedResolved !== null;
+  }
+
   private isCurrentRoundGolden(): boolean {
     const totalRounds = Math.min(this.settings.roundsCount, this.songPool.length);
-    return totalRounds >= 2 && this.currentRoundNumber >= totalRounds;
+    if (totalRounds < 2) return false;
+    return this.currentRoundNumber >= totalRounds || !this.hasMorePlayableSongs();
   }
 
   private computeRoundBasePoints(now: number): {
@@ -1252,6 +1290,7 @@ export class GameRoom {
     this.currentPromptStatement = null;
     this.flashListening = false;
     this.flashAudioStopAt = 0;
+    this.roundTaxRefundCasters.clear();
 
     if (this.currentPrepared) {
       const song = this.currentPrepared.song;
@@ -1296,9 +1335,21 @@ export class GameRoom {
     const targetRounds = Math.min(this.settings.roundsCount, this.songPool.length);
     if (this.currentRoundNumber < targetRounds) {
       const nextType = this.drawNextRoundType();
-      this.nextPreparedPromise = this.pullNextPlayableSong(nextType);
+      this.nextPreparedResolved = undefined;
+      const gen = this.gameGeneration;
+      this.nextPreparedPromise = this.pullNextPlayableSong(nextType).then((res) => {
+        if (gen === this.gameGeneration) {
+          this.nextPreparedResolved = res;
+          // If no playable song remains for the next round, promote current round to Golden immediately!
+          if (res === null && this.candidateQueue.length === 0 && (this.phase === 'countdown' || this.phase === 'playing')) {
+            this.callbacks.onBroadcastState(this);
+          }
+        }
+        return res;
+      });
     } else {
       this.nextPreparedPromise = null;
+      this.nextPreparedResolved = null;
     }
 
     this.phaseTimer = setTimeout(() => this.enterPlayingPhase(), COUNTDOWN_MS);
@@ -1328,6 +1379,7 @@ export class GameRoom {
 
     this.flashListening = false;
     this.flashAudioStopAt = 0;
+    this.roundTaxRefundCasters.clear();
     const durationMs = this.settings.roundDurationSec * 1000;
     this.roundStartedAt = now;
     this.roundEndsAt = now + durationMs;
@@ -1507,6 +1559,7 @@ export class GameRoom {
     for (const p of this.players.values()) {
       p.frozenUntil = null;
       p.frozenByName = null;
+      p.frozenDurationMs = null;
       p.hangoverUntil = null;
       p.hangoverByName = null;
       p.privateState.spamBursts = undefined;
@@ -1536,12 +1589,35 @@ export class GameRoom {
           p.lastRoundPoints = 0;
           p.streak = 0;
         }
-      } else if (!p.hasGuessedCurrent) {
+      } else if (!p.hasGuessedCurrent && p.taxTargetId === null) {
         p.streak = 0;
       }
     }
 
     const { taxNotes, taxEvents } = this.settleTaxTransfers();
+
+    // Preserve streak when a player successfully profited from Taxă de Rege; reset if 0 or negative
+    for (const p of this.players.values()) {
+      if (p.taxTargetId !== null && p.lastRoundPoints <= 0) {
+        p.streak = 0;
+      }
+    }
+
+    // Refund tokens for sabotages that landed on a player who had secretly cast Taxă de Rege
+    if (this.roundTaxRefundCasters.size > 0) {
+      for (const casterId of this.roundTaxRefundCasters) {
+        const caster = this.players.get(casterId);
+        if (caster) {
+          caster.tokensLeft += 1;
+          caster.powerUpsUsedTotal = Math.max(0, caster.powerUpsUsedTotal - 1);
+          this.callbacks.onToast(this.code, {
+            type: 'info',
+            text: `${caster.name} a primit jetonul înapoi (ținta avea Taxă de Rege).`,
+          });
+        }
+      }
+      this.roundTaxRefundCasters.clear();
+    }
 
     this.catalog.recordSongOutcome(song.id, this.recentGuessers.length > 0 || anyoneYearCorrect);
 
@@ -1632,8 +1708,11 @@ export class GameRoom {
       if (list.length > 0) yearGuesses = list;
     }
 
-    const isFinalRound = this.currentRoundNumber >= totalRounds;
-    this.revealEndsAt = Date.now() + REVEAL_MS;
+    const isFinalRound =
+      this.currentRoundNumber >= totalRounds || !this.hasMorePlayableSongs();
+    const revealDurationMs =
+      this.settings.gameMode === 'chaotic' ? REVEAL_MS_CHAOTIC : REVEAL_MS_CLASSIC;
+    this.revealEndsAt = Date.now() + revealDurationMs;
     this.currentReveal = {
       roundNumber: this.currentRoundNumber,
       totalRounds,
@@ -1650,7 +1729,7 @@ export class GameRoom {
       optionVotes,
       yearGuesses,
       taxEvents: taxEvents.length > 0 ? taxEvents : undefined,
-      revealDurationMs: REVEAL_MS,
+      revealDurationMs,
       nextRoundAt: this.revealEndsAt,
       isFinalRound,
     };
@@ -1660,7 +1739,7 @@ export class GameRoom {
 
     this.phaseTimer = setTimeout(() => {
       void this.advanceAfterReveal();
-    }, REVEAL_MS);
+    }, revealDurationMs);
   }
 
   private async advanceAfterReveal() {
@@ -1685,6 +1764,7 @@ export class GameRoom {
         ? await this.nextPreparedPromise
         : await this.pullNextPlayableSong(this.drawNextRoundType());
       this.nextPreparedPromise = null;
+      this.nextPreparedResolved = undefined;
 
       // Guard against returnToLobby / destroy happening while awaiting next audio track
       if (gen !== this.gameGeneration || this.phase !== 'reveal') {
@@ -1797,16 +1877,14 @@ export class GameRoom {
     if (this.settings.gameMode === 'simple') return 'song_options';
     if (this.settings.gameMode === 'classic') return 'song_classic';
 
-    const eligible: RoundType[] = this.isSingleArtistPool
-      ? ['song_classic', 'song_options', 'true_false', 'flash_options']
-      : [
-          'song_classic',
-          'song_options',
-          'artist_classic',
-          'artist_options',
-          'true_false',
-          'flash_options',
-        ];
+    const eligible: RoundType[] = ['song_classic', 'song_options', 'true_false', 'flash_options'];
+    if (!this.isSingleArtistPool) {
+      eligible.push('artist_classic');
+      // Only offer 4-artist multiple choice when pool itself has >= 4 distinct artists (prevents outside spoilers!)
+      if (this.distinctArtistCount >= 4) {
+        eligible.push('artist_options');
+      }
+    }
     if (this.hasSongsWithYear) {
       eligible.push('year_slider');
     }
@@ -1903,11 +1981,12 @@ export class GameRoom {
   }
 
   private async pullNextPlayableSong(roundType: RoundType): Promise<PreparedRound | null> {
+    let effectiveType: RoundType = roundType;
     let attempts = 0;
     while (this.candidateQueue.length > 0 && attempts < 12) {
       attempts++;
       // For artist_options, prefer single-artist songs so all 4 buttons are clean single names
-      if (roundType === 'artist_options' && this.candidateQueue[0].artists.length !== 1) {
+      if (effectiveType === 'artist_options' && this.candidateQueue[0].artists.length !== 1) {
         const searchLimit = Math.min(25, this.candidateQueue.length);
         const soloIdx = this.candidateQueue
           .slice(0, searchLimit)
@@ -1918,25 +1997,24 @@ export class GameRoom {
         }
       }
 
-      // For year_slider, pick a song that has a valid release_year in 1995..2026
+      // For year_slider, scan entire remaining queue for a song with valid release_year; fallback to song_classic if none left
       if (
-        roundType === 'year_slider' &&
+        effectiveType === 'year_slider' &&
         (this.candidateQueue[0].releaseYear === null ||
           this.candidateQueue[0].releaseYear < YEAR_SLIDER_MIN ||
           this.candidateQueue[0].releaseYear > YEAR_SLIDER_MAX)
       ) {
-        const searchLimit = Math.min(30, this.candidateQueue.length);
-        const yearIdx = this.candidateQueue
-          .slice(0, searchLimit)
-          .findIndex(
-            (s) =>
-              s.releaseYear !== null &&
-              s.releaseYear >= YEAR_SLIDER_MIN &&
-              s.releaseYear <= YEAR_SLIDER_MAX
-          );
+        const yearIdx = this.candidateQueue.findIndex(
+          (s) =>
+            s.releaseYear !== null &&
+            s.releaseYear >= YEAR_SLIDER_MIN &&
+            s.releaseYear <= YEAR_SLIDER_MAX
+        );
         if (yearIdx > 0) {
           const [withYr] = this.candidateQueue.splice(yearIdx, 1);
           this.candidateQueue.unshift(withYr);
+        } else if (yearIdx === -1) {
+          effectiveType = 'song_classic';
         }
       }
 
@@ -1945,13 +2023,13 @@ export class GameRoom {
       if (audio) {
         // For flash_options (5s clip), jump 0–5s in; otherwise small randomized offset inside 30s preview
         const audioOffsetSec =
-          roundType === 'flash_options'
+          effectiveType === 'flash_options'
             ? Math.floor(Math.random() * 6)
             : (() => {
                 const maxOffset = Math.max(0, 29 - this.settings.roundDurationSec);
                 return maxOffset > 0 ? Math.floor(Math.random() * (maxOffset + 1)) : 0;
               })();
-        return { song, audio, audioOffsetSec, roundType };
+        return { song, audio, audioOffsetSec, roundType: effectiveType };
       }
     }
     return null;
@@ -2000,6 +2078,7 @@ export class GameRoom {
     p.lastRoundStreakBonus = 0;
     p.frozenUntil = null;
     p.frozenByName = null;
+    p.frozenDurationMs = null;
     p.hangoverUntil = null;
     p.hangoverByName = null;
     p.privateState = { usedPowerUpThisRound: false };
@@ -2065,6 +2144,7 @@ export class GameRoom {
   private clearActiveEffectsOnPlayer(player: InternalPlayer) {
     player.frozenUntil = null;
     player.frozenByName = null;
+    player.frozenDurationMs = null;
     player.hangoverUntil = null;
     player.hangoverByName = null;
     player.privateState.spamBursts = undefined;

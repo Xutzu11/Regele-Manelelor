@@ -912,16 +912,13 @@ export function GameScreen({
           )}
 
           {round.isGoldenRound ? (
-            <div className="mb-4 flex flex-col items-center gap-1.5">
+            <div className="mb-4 flex flex-col items-center">
               <div className="inline-flex items-center gap-2 rounded-full border border-[#FCE38A]/75 bg-gradient-to-r from-[#F5C542]/28 via-[#FCE38A]/22 to-[#F5C542]/28 px-5 py-1.5 shadow-[0_0_28px_rgba(245,197,66,0.35)]">
                 <Crown className="h-4 w-4 text-[#FCE38A]" />
                 <span className="font-royal text-sm font-black uppercase tracking-[0.2em] text-[#FFF4C2]">
-                  Runda de Aur
+                  Runda de Aur · ×2
                 </span>
               </div>
-              <span className="text-[11px] font-bold uppercase tracking-[0.22em] text-[#F5C542]/85">
-                Puncte duble
-              </span>
             </div>
           ) : (
             <div className="mb-4 rounded-full border border-[#F5C542]/40 bg-[#F5C542]/12 px-5 py-1.5 text-sm font-extrabold uppercase tracking-[0.2em] text-[#FCE38A]">
@@ -1029,7 +1026,7 @@ export function GameScreen({
               <span className="inline-flex items-center gap-1.5 rounded-full border border-[#FCE38A]/65 bg-[#F5C542]/16 px-3 py-1 shadow-[0_0_22px_rgba(245,197,66,0.28)]">
                 <Crown className="h-3.5 w-3.5 text-[#FCE38A]" />
                 <span className="font-royal text-[11px] font-black uppercase tracking-[0.16em] text-[#FFF4C2]">
-                  Runda de Aur
+                  Runda de Aur · ×2
                 </span>
               </span>
             )}
@@ -1385,7 +1382,9 @@ export function GameScreen({
                   style={{
                     width: `${Math.min(
                       100,
-                      (freezeRemainingSec / Math.max(10, Math.ceil(freezeRemainingSec / 10) * 10)) * 100
+                      (freezeRemainingSec /
+                        Math.max(10, (self?.frozenDurationMs ?? 10_000) / 1000)) *
+                        100
                     )}%`,
                   }}
                 />
@@ -1442,7 +1441,7 @@ export function GameScreen({
 
       {/* Brief intense money-rain burst right when hit by "Fără Număr!" */}
       {spamMoneyBurstKey > 0 && !isRoundFinishedForSelf && (
-        <MoneyRain key={`spam-rain-${spamMoneyBurstKey}`} active burst zIndexClass="z-[49]" />
+        <MoneyRain key={`spam-rain-${spamMoneyBurstKey}`} active burst zIndexClass="z-[43]" />
       )}
 
       {/* "Fără Număr!" Pop-up Storm Overlay — victim must dismiss every dedication to continue! */}
@@ -1452,7 +1451,7 @@ export function GameScreen({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-40 bg-black/30 backdrop-blur-[2px]"
+            className="fixed inset-0 z-30 bg-black/30 backdrop-blur-[2px]"
           >
             <div className="pointer-events-none flex justify-center pt-14">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-[#F5C542]/65 bg-[#190D2E]/95 px-3.5 py-1 text-xs font-extrabold text-[#FCE38A] shadow-xl">
@@ -1471,7 +1470,7 @@ export function GameScreen({
                 style={{
                   top: `${popup.topPct}%`,
                   left: `${popup.leftPct}%`,
-                  zIndex: 41 + idx,
+                  zIndex: 31 + Math.min(idx, 11),
                 }}
                 className="fixed w-[min(80vw,285px)] rounded-2xl border-2 border-[#F5C542] bg-gradient-to-br from-[#2B144A]/98 via-[#1A0B30]/98 to-[#2F1A06]/98 p-3.5 shadow-[0_12px_36px_rgba(0,0,0,0.8),0_0_25px_rgba(245,197,66,0.35)]"
               >

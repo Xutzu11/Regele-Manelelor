@@ -139,6 +139,7 @@ export interface PublicPlayer {
   lastRoundTimeMs: number | null;
   frozenUntil: number | null;
   frozenByName: string | null;
+  frozenDurationMs?: number | null;
   hangoverUntil: number | null;
   hangoverByName: string | null;
 }
@@ -347,6 +348,7 @@ export interface DailySongReveal {
   artistDisplay: string;
   releaseYear: number | null;
   coverUrl: string | null;
+  audioUrl?: string;
 }
 
 export interface DailyPlayerAttempt {
@@ -390,6 +392,7 @@ export interface DailyStartSession {
   audioUrl: string;
   audioOffsetSec: number;
   durationMs: number;
+  countdownEndsAt?: number;
   startedAt: number;
   endsAt: number;
   serverNow: number;
@@ -478,6 +481,11 @@ export interface ProblemReportRecord {
 export const AdminLoginPayloadSchema = z.object({
   username: z.string().trim().min(1).max(40).regex(/^[A-Za-z0-9_.-]+$/),
   password: z.string().min(1).max(128),
+});
+
+export const AdminChangePasswordPayloadSchema = z.object({
+  currentPassword: z.string().min(1).max(128),
+  newPassword: z.string().min(8).max(128),
 });
 
 export const UpdateReportStatusPayloadSchema = z.object({

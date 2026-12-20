@@ -201,6 +201,36 @@ class PodiumAudioEngine {
   private nextNoteTime = 0;
   private currentStep = 0;
   private isBeating = false;
+  private pendingVictoryBeat = false;
+  private resumeHandler: (() => void) | null = null;
+
+  private clearResumeListener() {
+    if (this.resumeHandler && typeof window !== 'undefined') {
+      window.removeEventListener('pointerdown', this.resumeHandler, true);
+      window.removeEventListener('keydown', this.resumeHandler, true);
+      this.resumeHandler = null;
+    }
+  }
+
+  private armResumeOnGesture() {
+    if (this.resumeHandler || typeof window === 'undefined') return;
+    this.resumeHandler = () => {
+      const ctx = this.ensureContext(true);
+      if (!ctx) return;
+      void ctx
+        .resume()
+        .then(() => {
+          if (this.pendingVictoryBeat && ctx.state === 'running') {
+            this.pendingVictoryBeat = false;
+            this.clearResumeListener();
+            this.startVictoryBeat();
+          }
+        })
+        .catch(() => {});
+    };
+    window.addEventListener('pointerdown', this.resumeHandler, { capture: true, passive: true });
+    window.addEventListener('keydown', this.resumeHandler, { capture: true, passive: true });
+  }
 
   private ensureContext(allowCreateIfUnlocked = true): AudioContext | null {
     if (typeof window === 'undefined') return null;
@@ -450,8 +480,15 @@ class PodiumAudioEngine {
   public startVictoryBeat() {
     this.stopVictoryBeat();
     const ctx = this.getRunningContext();
-    if (!ctx || !this.masterGain) return;
+    if (!ctx || !this.masterGain) {
+      // Mobile browser held AudioContext suspended without a recent tap — start on very first tap!
+      this.pendingVictoryBeat = true;
+      this.armResumeOnGesture();
+      return;
+    }
 
+    this.pendingVictoryBeat = false;
+    this.clearResumeListener();
     this.isBeating = true;
     this.currentStep = 0;
     this.nextNoteTime = ctx.currentTime + 0.04;
@@ -478,6 +515,8 @@ class PodiumAudioEngine {
 
   public stopVictoryBeat() {
     this.isBeating = false;
+    this.pendingVictoryBeat = false;
+    this.clearResumeListener();
     if (this.loopTimer) {
       clearInterval(this.loopTimer);
       this.loopTimer = null;

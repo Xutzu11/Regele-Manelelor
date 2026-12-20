@@ -6,9 +6,15 @@ import fs from 'node:fs';
 import Database from 'better-sqlite3';
 import { SqliteAdminStore, hashPassword, verifyPassword } from './adminStore.js';
 
+const TEST_ADMIN_USER = 'testadmin';
+const TEST_ADMIN_PASS = 'test-pass-98765';
+
 const tempFiles: string[] = [];
 
 afterEach(() => {
+  delete process.env.ADMIN_DEFAULT_USER;
+  delete process.env.ADMIN_DEFAULT_PASSWORD;
+  delete process.env.ADMIN_SYNC_PASSWORD;
   while (tempFiles.length > 0) {
     const f = tempFiles.pop()!;
     for (const suffix of ['', '-wal', '-shm']) {
@@ -20,35 +26,54 @@ afterEach(() => {
 });
 
 function createTempStore() {
+  process.env.ADMIN_DEFAULT_USER = TEST_ADMIN_USER;
+  process.env.ADMIN_DEFAULT_PASSWORD = TEST_ADMIN_PASS;
   const dbPath = path.join(os.tmpdir(), `regele-admin-${Date.now()}-${Math.random()}.db`);
   tempFiles.push(dbPath);
   return { dbPath, store: new SqliteAdminStore(dbPath) };
 }
 
 describe('AdminStore (scrypt Auth, Reports & SQL Injection Safety)', () => {
-  it('hashes passwords with salted scrypt and never stores plaintext', async () => {
+  it('hashes passwords with salted scrypt, requires explicit env seed, and supports password rotation', async () => {
+    // Without ADMIN_DEFAULT_PASSWORD, no default account should be seeded
+    const emptyPath = path.join(os.tmpdir(), `regele-admin-empty-${Date.now()}.db`);
+    tempFiles.push(emptyPath);
+    delete process.env.ADMIN_DEFAULT_PASSWORD;
+    const emptyStore = new SqliteAdminStore(emptyPath);
+    await emptyStore.init();
+    assert.equal(await emptyStore.verifyCredentials('xutzu', 'anything'), null);
+    await emptyStore.close();
+
     const { dbPath, store } = createTempStore();
     await store.init();
 
     const rawDb = new Database(dbPath, { readonly: true });
     const row = rawDb
       .prepare('SELECT username, password_hash FROM admin_users WHERE username = ?')
-      .get('xutzu') as { username: string; password_hash: string } | undefined;
+      .get(TEST_ADMIN_USER) as { username: string; password_hash: string } | undefined;
     rawDb.close();
 
-    assert.ok(row, 'default admin xutzu should be seeded');
+    assert.ok(row, 'env-configured admin should be seeded');
     assert.ok(row.password_hash.startsWith('scrypt$'));
-    assert.equal(row.password_hash.includes('regelexutzu'), false);
+    assert.equal(row.password_hash.includes(TEST_ADMIN_PASS), false);
 
     // Random salts produce distinct hashes for the same password
     assert.notEqual(hashPassword('secret123'), hashPassword('secret123'));
     assert.equal(verifyPassword('secret123', hashPassword('secret123')), true);
     assert.equal(verifyPassword('wrong', hashPassword('secret123')), false);
 
-    const okAdmin = await store.verifyCredentials('xutzu', 'regelexutzu');
-    assert.equal(okAdmin?.username, 'xutzu');
-    assert.equal(await store.verifyCredentials('xutzu', 'wrongpass'), null);
-    assert.equal(await store.verifyCredentials('unknown', 'regelexutzu'), null);
+    const okAdmin = await store.verifyCredentials(TEST_ADMIN_USER, TEST_ADMIN_PASS);
+    assert.equal(okAdmin?.username, TEST_ADMIN_USER);
+    assert.equal(await store.verifyCredentials(TEST_ADMIN_USER, 'wrongpass'), null);
+    assert.equal(await store.verifyCredentials('unknown', TEST_ADMIN_PASS), null);
+
+    // Password rotation invalidates old sessions and old password
+    const sess = await store.createSession(okAdmin!);
+    assert.equal(await store.changePassword(okAdmin!.id, 'wrong-old', 'new-secret-pass'), false);
+    assert.equal(await store.changePassword(okAdmin!.id, TEST_ADMIN_PASS, 'new-secret-pass'), true);
+    assert.equal(await store.getSession(sess.token), null);
+    assert.equal(await store.verifyCredentials(TEST_ADMIN_USER, TEST_ADMIN_PASS), null);
+    assert.ok(await store.verifyCredentials(TEST_ADMIN_USER, 'new-secret-pass'));
 
     await store.close();
   });
@@ -59,14 +84,14 @@ describe('AdminStore (scrypt Auth, Reports & SQL Injection Safety)', () => {
 
     // Classic SQLi login bypass attempts must fail cleanly
     assert.equal(await store.verifyCredentials("' OR 1=1 --", 'anything'), null);
-    assert.equal(await store.verifyCredentials("xutzu' --", 'anything'), null);
+    assert.equal(await store.verifyCredentials(`${TEST_ADMIN_USER}' --`, 'anything'), null);
     assert.equal(
-      await store.verifyCredentials("xutzu'; DROP TABLE admin_users; --", 'regelexutzu'),
+      await store.verifyCredentials(`${TEST_ADMIN_USER}'; DROP TABLE admin_users; --`, TEST_ADMIN_PASS),
       null
     );
 
     // Legitimate account must still exist and authenticate after injection attempts
-    const admin = await store.verifyCredentials('xutzu', 'regelexutzu');
+    const admin = await store.verifyCredentials(TEST_ADMIN_USER, TEST_ADMIN_PASS);
     assert.ok(admin);
 
     // SQLi inside report text fields must be stored literally without damaging schema
@@ -98,12 +123,12 @@ describe('AdminStore (scrypt Auth, Reports & SQL Injection Safety)', () => {
     const { store } = createTempStore();
     await store.init();
 
-    const admin = await store.verifyCredentials('xutzu', 'regelexutzu');
+    const admin = await store.verifyCredentials(TEST_ADMIN_USER, TEST_ADMIN_PASS);
     assert.ok(admin);
 
     const session = await store.createSession(admin);
     assert.ok(session.token.length >= 64);
-    assert.equal((await store.getSession(session.token))?.username, 'xutzu');
+    assert.equal((await store.getSession(session.token))?.username, TEST_ADMIN_USER);
 
     await store.deleteSession(session.token);
     assert.equal(await store.getSession(session.token), null);

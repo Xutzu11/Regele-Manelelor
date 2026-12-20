@@ -209,6 +209,16 @@ export function ReportProblemButton({ context, hideTrigger = false }: ReportProb
                     </div>
                   )}
 
+                  {/* Optional short detail note above the 1-tap category options */}
+                  <input
+                    type="text"
+                    value={details}
+                    onChange={(e) => setDetails(e.target.value)}
+                    maxLength={240}
+                    placeholder="Detalii opționale..."
+                    className="mb-2.5 w-full rounded-xl border border-white/10 bg-black/45 px-3 py-2 text-xs text-[#FBF7EE] placeholder:text-[#A99B7D]/50 focus:border-rose-400/55 focus:outline-none"
+                  />
+
                   {/* Quick 1-tap category options */}
                   <div className="space-y-1.5">
                     {options.map((opt) => {
@@ -227,16 +237,6 @@ export function ReportProblemButton({ context, hideTrigger = false }: ReportProb
                       );
                     })}
                   </div>
-
-                  {/* Optional short detail note (typed before tapping an option) */}
-                  <input
-                    type="text"
-                    value={details}
-                    onChange={(e) => setDetails(e.target.value)}
-                    maxLength={240}
-                    placeholder="Detalii opționale (înainte să alegi opțiunea)..."
-                    className="mt-3 w-full rounded-xl border border-white/10 bg-black/45 px-3 py-2 text-xs text-[#FBF7EE] placeholder:text-[#A99B7D]/50 focus:border-rose-400/55 focus:outline-none"
-                  />
 
                   {error && (
                     <p className="mt-2 text-center text-[11px] font-semibold text-rose-300">

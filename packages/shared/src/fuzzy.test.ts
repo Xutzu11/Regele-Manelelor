@@ -132,5 +132,35 @@ describe('Romanian Fuzzy Song Matching Engine', () => {
     assert.equal(evaluateArtistGuess('salam', salam).status, 'correct');
     assert.equal(evaluateArtistGuess('florin salam', salam).status, 'correct');
     assert.equal(evaluateArtistGuess('Nicolae Guta', salam).status, 'wrong');
+
+    // Ambiguous family surnames (cercel/pustiu/minune) should not blindly match wrong siblings
+    assert.notEqual(
+      evaluateArtistGuess('cercel', { title: 'Made in Romania', artists: ['Ionuț Cercel'] }).status,
+      'correct'
+    );
+    assert.equal(
+      evaluateArtistGuess('ionut cercel', { title: 'Made in Romania', artists: ['Ionuț Cercel'] }).status,
+      'correct'
+    );
+    assert.equal(
+      evaluateArtistGuess('ciorba', { title: 'Dalibomba', artists: ['Sandu Ciorbă'] }).status,
+      'correct'
+    );
+    assert.equal(
+      evaluateArtistGuess('susanu', { title: 'Test', artists: ['Play AJ'] }).status,
+      'correct'
+    );
+  });
+
+  it('normalizes larger Romanian numbers and does not rewrite Romanian "st" to "saint"', () => {
+    assert.equal(normalizeRomanian('st ceva'), 'st ceva');
+    assert.equal(
+      evaluateSongGuess('cinci sute de euro', {
+        title: '500 de euro',
+        aliases: [],
+        artists: ['Nicolae Guță'],
+      }).status,
+      'correct'
+    );
   });
 });

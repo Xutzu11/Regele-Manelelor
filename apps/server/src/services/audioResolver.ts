@@ -1,3 +1,4 @@
+import { computeTitleSimilarity, normalizeRomanian } from '@regele/shared';
 import type { CatalogSong } from '../db/index.js';
 
 export interface ResolvedAudio {
@@ -10,15 +11,35 @@ export interface ResolvedAudio {
 
 const DEEZER_CACHE_TTL_MS = 10 * 60 * 1000; // Refresh before Deezer's ~15-min token expires
 const ITUNES_CACHE_TTL_MS = 60 * 60 * 1000;
+const MAX_CACHE_ENTRIES = 800;
 
 export class AudioPreviewResolver {
   private readonly cache = new Map<string, ResolvedAudio>();
 
+  private pruneExpiredCache(now: number) {
+    if (this.cache.size <= MAX_CACHE_ENTRIES / 2) return;
+    for (const [k, v] of this.cache.entries()) {
+      if (v.expiresAt <= now) {
+        this.cache.delete(k);
+      }
+    }
+    // Hard cap oldest entries if still above MAX_CACHE_ENTRIES
+    while (this.cache.size > MAX_CACHE_ENTRIES) {
+      const oldestKey = this.cache.keys().next().value;
+      if (!oldestKey) break;
+      this.cache.delete(oldestKey);
+    }
+  }
+
   async resolve(song: CatalogSong): Promise<ResolvedAudio | null> {
+    const now = Date.now();
     const cacheKey = `${song.audioProvider}:${song.externalId}`;
     const cached = this.cache.get(cacheKey);
-    if (cached && cached.expiresAt > Date.now() + 30_000) {
+    if (cached && cached.expiresAt > now + 30_000) {
       return cached;
+    }
+    if (cached) {
+      this.cache.delete(cacheKey);
     }
 
     let resolved: ResolvedAudio | null = null;
@@ -62,6 +83,7 @@ export class AudioPreviewResolver {
 
     if (resolved) {
       this.cache.set(cacheKey, resolved);
+      this.pruneExpiredCache(Date.now());
     }
     return resolved;
   }
@@ -159,26 +181,62 @@ export class AudioPreviewResolver {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 5000);
       const resp = await fetch(
-        `https://itunes.apple.com/search?country=ro&entity=song&limit=1&term=${encodeURIComponent(query)}`,
+        `https://itunes.apple.com/search?country=ro&entity=song&limit=5&term=${encodeURIComponent(query)}`,
         { signal: controller.signal }
       );
       clearTimeout(timeout);
       if (!resp.ok) return null;
       const data = (await resp.json()) as {
         results?: Array<{
+          trackName?: string;
+          artistName?: string;
           previewUrl?: string;
           trackViewUrl?: string;
           artworkUrl100?: string;
         }>;
       };
-      const track = data.results?.[0];
-      if (!track?.previewUrl) return null;
+      const results = data.results ?? [];
+      if (results.length === 0) return null;
+
+      const expectedArtists = [song.artistDisplay, ...song.artists]
+        .map((a) => normalizeRomanian(a, false))
+        .filter(Boolean);
+
+      let bestTrack: (typeof results)[number] | null = null;
+      let bestCombined = 0;
+
+      for (const candidate of results) {
+        if (!candidate.previewUrl || !candidate.trackName) continue;
+        const titleSim = computeTitleSimilarity(candidate.trackName, song.title);
+        if (titleSim < 0.72) continue;
+
+        const candArtistNorm = normalizeRomanian(candidate.artistName ?? '', false);
+        let artistSim = 0;
+        if (candArtistNorm) {
+          for (const exp of expectedArtists) {
+            if (candArtistNorm.includes(exp) || exp.includes(candArtistNorm)) {
+              artistSim = Math.max(artistSim, 0.95);
+            } else {
+              artistSim = Math.max(artistSim, computeTitleSimilarity(candArtistNorm, exp));
+            }
+          }
+        }
+        if (artistSim < 0.65) continue;
+
+        const combined = titleSim * 0.6 + artistSim * 0.4;
+        if (combined > bestCombined) {
+          bestCombined = combined;
+          bestTrack = candidate;
+        }
+      }
+
+      if (!bestTrack?.previewUrl) return null;
       return {
-        url: track.previewUrl,
+        url: bestTrack.previewUrl,
         provider: 'itunes',
-        externalUrl: track.trackViewUrl || song.externalUrl,
-        coverUrl: track.artworkUrl100
-          ? track.artworkUrl100.replace('100x100bb', '600x600bb')
+        externalUrl: bestTrack.trackViewUrl || song.externalUrl,
+        coverUrl: bestTrack.artworkUrl100
+          ? bestTrack.artworkUrl100.replace('100x100bb', '600x600bb')
           : song.coverUrl,
         expiresAt: Date.now() + ITUNES_CACHE_TTL_MS,
       };

@@ -38,6 +38,7 @@ export interface ICatalogRepository {
   getPlaylists(): PlaylistSummary[];
   getSongsForSelection(playlistSlugs: string[], difficulty: Difficulty): CatalogSong[];
   getTopSongs(limit: number): CatalogSong[];
+  getSongById?(id: number): CatalogSong | null;
   getDistractorTitles(excludeSong: CatalogSong, pool: CatalogSong[], count?: number): string[];
   getDistractorArtists(excludeSong: CatalogSong, pool: CatalogSong[], count?: number): string[];
   recordSongOutcome(songId: number, guessedByAnyone: boolean): void;

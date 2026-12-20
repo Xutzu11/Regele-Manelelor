@@ -2,13 +2,14 @@ import crypto from 'node:crypto';
 import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import path from 'node:path';
-import { Pool } from 'pg';
+import type { Pool } from 'pg';
 import type {
   ProblemReportRecord,
   ReportCategory,
   ReportContextScreen,
   ReportStatus,
 } from '@regele/shared';
+import { getSharedPgPool } from './pgPool.js';
 
 export interface AdminUserPublic {
   id: number;
@@ -39,6 +40,7 @@ export interface IAdminStore {
   readonly backendLabel: string;
   init(): Promise<void>;
   verifyCredentials(username: string, password: string): Promise<AdminUserPublic | null>;
+  changePassword(adminId: number, currentPassword: string, newPassword: string): Promise<boolean>;
   createSession(admin: AdminUserPublic): Promise<{ token: string; expiresAt: number }>;
   getSession(token: string): Promise<AdminUserPublic | null>;
   deleteSession(token: string): Promise<void>;
@@ -95,11 +97,13 @@ function sanitizeText(val: string | null | undefined, maxLen: number): string | 
   return cleaned.slice(0, maxLen);
 }
 
-function getDefaultAdminSeed(): { username: string; password: string } {
-  return {
-    username: (process.env.ADMIN_DEFAULT_USER || 'xutzu').trim().toLowerCase(),
-    password: process.env.ADMIN_DEFAULT_PASSWORD || 'regelexutzu',
-  };
+function getDefaultAdminSeed(): { username: string; password: string; forceSync: boolean } | null {
+  const password = (process.env.ADMIN_DEFAULT_PASSWORD || '').trim();
+  if (!password) return null;
+  const username = (process.env.ADMIN_DEFAULT_USER || 'xutzu').trim().toLowerCase();
+  const forceSync =
+    process.env.ADMIN_SYNC_PASSWORD === '1' || process.env.ADMIN_SYNC_PASSWORD === 'true';
+  return { username, password, forceSync };
 }
 
 interface RawReportRow {
@@ -147,15 +151,7 @@ class PostgresAdminStore implements IAdminStore {
   private readonly pool: Pool;
 
   constructor(connectionString: string) {
-    const isLocal =
-      connectionString.includes('localhost') || connectionString.includes('127.0.0.1');
-    this.pool = new Pool({
-      connectionString,
-      max: 5,
-      idleTimeoutMillis: 30_000,
-      connectionTimeoutMillis: 10_000,
-      ssl: isLocal ? undefined : { rejectUnauthorized: false },
-    });
+    this.pool = getSharedPgPool(connectionString);
   }
 
   async init(): Promise<void> {
@@ -200,18 +196,28 @@ class PostgresAdminStore implements IAdminStore {
     `);
 
     const seed = getDefaultAdminSeed();
-    const existing = await this.pool.query(
-      'SELECT id FROM admin_users WHERE username = $1',
-      [seed.username]
-    );
-    if (existing.rows.length === 0) {
-      const pwHash = hashPassword(seed.password);
-      await this.pool.query(
-        `INSERT INTO admin_users (username, password_hash, role)
-         VALUES ($1, $2, 'admin')
-         ON CONFLICT (username) DO NOTHING`,
-        [seed.username, pwHash]
+    if (seed) {
+      const existing = await this.pool.query(
+        'SELECT id FROM admin_users WHERE username = $1',
+        [seed.username]
       );
+      if (existing.rows.length === 0) {
+        const pwHash = hashPassword(seed.password);
+        await this.pool.query(
+          `INSERT INTO admin_users (username, password_hash, role)
+           VALUES ($1, $2, 'admin')
+           ON CONFLICT (username) DO NOTHING`,
+          [seed.username, pwHash]
+        );
+      } else if (seed.forceSync) {
+        const pwHash = hashPassword(seed.password);
+        const adminId = Number(existing.rows[0].id);
+        await this.pool.query('UPDATE admin_users SET password_hash = $1 WHERE id = $2', [
+          pwHash,
+          adminId,
+        ]);
+        await this.pool.query('DELETE FROM admin_sessions WHERE admin_id = $1', [adminId]);
+      }
     }
   }
 
@@ -231,6 +237,26 @@ class PostgresAdminStore implements IAdminStore {
     }
     if (!verifyPassword(password, row.password_hash)) return null;
     return { id: Number(row.id), username: row.username, role: row.role };
+  }
+
+  async changePassword(
+    adminId: number,
+    currentPassword: string,
+    newPassword: string
+  ): Promise<boolean> {
+    const res = await this.pool.query(
+      'SELECT password_hash FROM admin_users WHERE id = $1',
+      [adminId]
+    );
+    const row = res.rows[0] as { password_hash: string } | undefined;
+    if (!row || !verifyPassword(currentPassword, row.password_hash)) return false;
+    const nextHash = hashPassword(newPassword);
+    await this.pool.query('UPDATE admin_users SET password_hash = $1 WHERE id = $2', [
+      nextHash,
+      adminId,
+    ]);
+    await this.pool.query('DELETE FROM admin_sessions WHERE admin_id = $1', [adminId]);
+    return true;
   }
 
   async createSession(admin: AdminUserPublic): Promise<{ token: string; expiresAt: number }> {
@@ -375,12 +401,12 @@ class PostgresAdminStore implements IAdminStore {
   }
 
   async close(): Promise<void> {
-    await this.pool.end();
+    // Shared pool lifecycle is managed by closeSharedPgPools()
   }
 }
 
 function resolveLocalAdminDbPath(): string {
-  const configured = process.env.DAILY_SQLITE_PATH || './data/daily.db';
+  const configured = process.env.DAILY_DB_PATH || process.env.DAILY_SQLITE_PATH || './data/daily.db';
   if (path.isAbsolute(configured)) return configured;
   const cwd = process.cwd();
   if (cwd.endsWith(path.join('apps', 'server'))) {
@@ -447,17 +473,25 @@ export class SqliteAdminStore implements IAdminStore {
     `);
 
     const seed = getDefaultAdminSeed();
-    const existing = this.sqlite
-      .prepare('SELECT id FROM admin_users WHERE username = ?')
-      .get(seed.username) as { id: number } | undefined;
-    if (!existing) {
-      const pwHash = hashPassword(seed.password);
-      this.sqlite
-        .prepare(
-          `INSERT OR IGNORE INTO admin_users (username, password_hash, role, created_at)
-           VALUES (?, ?, 'admin', ?)`
-        )
-        .run(seed.username, pwHash, new Date().toISOString());
+    if (seed) {
+      const existing = this.sqlite
+        .prepare('SELECT id FROM admin_users WHERE username = ?')
+        .get(seed.username) as { id: number } | undefined;
+      if (!existing) {
+        const pwHash = hashPassword(seed.password);
+        this.sqlite
+          .prepare(
+            `INSERT OR IGNORE INTO admin_users (username, password_hash, role, created_at)
+             VALUES (?, ?, 'admin', ?)`
+          )
+          .run(seed.username, pwHash, new Date().toISOString());
+      } else if (seed.forceSync) {
+        const pwHash = hashPassword(seed.password);
+        this.sqlite
+          .prepare('UPDATE admin_users SET password_hash = ? WHERE id = ?')
+          .run(pwHash, existing.id);
+        this.sqlite.prepare('DELETE FROM admin_sessions WHERE admin_id = ?').run(existing.id);
+      }
     }
   }
 
@@ -474,6 +508,23 @@ export class SqliteAdminStore implements IAdminStore {
     }
     if (!verifyPassword(password, row.password_hash)) return null;
     return { id: row.id, username: row.username, role: row.role };
+  }
+
+  async changePassword(
+    adminId: number,
+    currentPassword: string,
+    newPassword: string
+  ): Promise<boolean> {
+    const row = this.sqlite
+      .prepare('SELECT password_hash FROM admin_users WHERE id = ?')
+      .get(adminId) as { password_hash: string } | undefined;
+    if (!row || !verifyPassword(currentPassword, row.password_hash)) return false;
+    const nextHash = hashPassword(newPassword);
+    this.sqlite
+      .prepare('UPDATE admin_users SET password_hash = ? WHERE id = ?')
+      .run(nextHash, adminId);
+    this.sqlite.prepare('DELETE FROM admin_sessions WHERE admin_id = ?').run(adminId);
+    return true;
   }
 
   async createSession(admin: AdminUserPublic): Promise<{ token: string; expiresAt: number }> {

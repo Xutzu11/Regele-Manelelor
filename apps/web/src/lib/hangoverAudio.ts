@@ -259,6 +259,10 @@ class HangoverAudioController {
     }
   }
 
+  public isGraphAttached(): boolean {
+    return this.source !== null;
+  }
+
   public resumeIfNeeded() {
     if (this.ctx && this.ctx.state === 'suspended') {
       void this.ctx.resume().catch(() => {});

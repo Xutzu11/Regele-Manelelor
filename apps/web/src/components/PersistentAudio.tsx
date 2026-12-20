@@ -27,8 +27,10 @@ function safeSetVolume(audio: HTMLAudioElement, value: number) {
 export function PersistentAudio({ room }: PersistentAudioProps) {
   const [muted, setMuted] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [audioFailed, setAudioFailed] = useState(false);
 
   const loadedUrlRef = useRef<string | null>(null);
+  const retryCountRef = useRef<number>(0);
   const startedRoundRef = useRef<number>(0);
   const fadeTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const flashStopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -114,12 +116,36 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
     const audio = getSharedAudio();
     const onPlay = () => {
       setIsPlaying(true);
+      setAudioFailed(false);
       needsGestureResumeRef.current = false;
     };
     const onPause = () => setIsPlaying(false);
     const onEnded = () => {
       stopFade();
       setIsPlaying(false);
+    };
+    const onError = () => {
+      const baseUrl = loadedUrlRef.current;
+      if (!baseUrl) return;
+      if (retryCountRef.current < 2) {
+        retryCountRef.current += 1;
+        // On retry #2, try without crossOrigin if Web Audio graph is not attached
+        if (retryCountRef.current === 2 && !hangoverAudio.isGraphAttached()) {
+          try {
+            audio.removeAttribute('crossorigin');
+          } catch {}
+        }
+        const sep = baseUrl.includes('?') ? '&' : '?';
+        audio.src = `${baseUrl}${sep}r=${retryCountRef.current}`;
+        audio.load();
+        if (phaseRef.current === 'playing') {
+          audio.play().catch(() => {
+            needsGestureResumeRef.current = true;
+          });
+        }
+      } else {
+        setAudioFailed(true);
+      }
     };
     const onTimeUpdate = () => {
       // Smoothly fade out during the final 5s of the 30s audio clip if still playing
@@ -135,6 +161,7 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
     audio.addEventListener('play', onPlay);
     audio.addEventListener('pause', onPause);
     audio.addEventListener('ended', onEnded);
+    audio.addEventListener('error', onError);
     audio.addEventListener('timeupdate', onTimeUpdate);
     return () => {
       stopFade();
@@ -144,6 +171,7 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
       audio.removeEventListener('play', onPlay);
       audio.removeEventListener('pause', onPause);
       audio.removeEventListener('ended', onEnded);
+      audio.removeEventListener('error', onError);
       audio.removeEventListener('timeupdate', onTimeUpdate);
     };
   }, []);
@@ -205,6 +233,11 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
     if (loadedUrlRef.current !== audioUrl) {
       stopFade();
       loadedUrlRef.current = audioUrl;
+      retryCountRef.current = 0;
+      setAudioFailed(false);
+      if (isRemoteAudio) {
+        audio.crossOrigin = 'anonymous';
+      }
       audio.pause();
       safeSetVolume(audio, 1);
       audio.src = audioUrl;
@@ -391,6 +424,11 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
         phase === 'countdown' ? 'right-3.5' : 'right-14'
       }`}
     >
+      {audioFailed && phase === 'playing' && (
+        <span className="rounded-full border border-rose-500/45 bg-rose-950/90 px-2.5 py-1 text-[10px] font-bold text-rose-200 shadow-lg backdrop-blur-md">
+          Audio indisponibil
+        </span>
+      )}
       <button
         type="button"
         onClick={() => setMuted((m) => !m)}

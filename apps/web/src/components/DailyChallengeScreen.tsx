@@ -4,7 +4,6 @@ import confetti from 'canvas-confetti';
 import {
   ArrowLeft,
   Crown,
-  Flag,
   RotateCcw,
   Send,
   Volume2,
@@ -20,6 +19,7 @@ import type {
 } from '@regele/shared';
 import { DailyResultView } from './DailyResultView.js';
 import { getSharedAudio, unlockMobileAudio } from '../lib/audioUnlock.js';
+import { hangoverAudio } from '../lib/hangoverAudio.js';
 import { sfx } from '../lib/sfx.js';
 
 interface DailyChallengeScreenProps {
@@ -36,8 +36,9 @@ function safeSetVolume(audio: HTMLAudioElement, v: number) {
 
 /**
  * Instant-start Maneaua Zilei screen:
- * - Immediately starts today's 30s challenge on mount (zero extra briefing click)
- * - If this IP already played today, immediately opens DailyResultView (Top 5 + stats)
+ * - Preloads today's 30s audio preview during a snappy 3-2-1 countdown so mobile 4G never loses seconds
+ * - Resumes Web Audio context cleanly so prior Haotic Mahmureală never leaves Daily muted
+ * - If this device already played today, opens DailyResultView directly (with looping 30s audio)
  */
 export function DailyChallengeScreen({
   playerName,
@@ -55,69 +56,41 @@ export function DailyChallengeScreen({
   const [feedback, setFeedback] = useState<GuessEvaluation | null>(null);
   const [shakeKey, setShakeKey] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [audioLoadError, setAudioLoadError] = useState(false);
 
   const [muted, setMuted] = useState(false);
 
   const inputRef = useRef<HTMLInputElement>(null);
   const finishingRef = useRef(false);
   const lastTickSecRef = useRef(-1);
-  const fadeTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const lastCountdownBeepRef = useRef(-1);
   const bootAttemptRef = useRef(0);
   const mountedRef = useRef(true);
   const needsGestureResumeRef = useRef(false);
+  const audioRetryCountRef = useRef(0);
+  const startedPlaybackTokenRef = useRef<string | null>(null);
 
-  const stopFade = useCallback(() => {
-    if (fadeTimerRef.current) {
-      clearInterval(fadeTimerRef.current);
-      fadeTimerRef.current = null;
-    }
-  }, []);
-
-  const fadeOutAndStopAudio = useCallback(
-    (fadeMs = 2600) => {
-      stopFade();
-      const audio = getSharedAudio();
-      if (audio.paused) {
-        safeSetVolume(audio, 1);
-        return;
-      }
-      const startVol = audio.volume > 0 ? audio.volume : 1;
-      const startTs = Date.now();
-      fadeTimerRef.current = setInterval(() => {
-        const progress = Math.min(1, (Date.now() - startTs) / fadeMs);
-        safeSetVolume(audio, startVol * Math.pow(1 - progress, 1.5));
-        if (progress >= 1) {
-          stopFade();
-          audio.pause();
-          safeSetVolume(audio, 1);
-        }
-      }, 50);
-    },
-    [stopFade]
-  );
-
-  // Stop daily audio cleanly when leaving screen
+  // Stop daily audio cleanly when leaving Maneaua Zilei completely
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
       bootAttemptRef.current += 1;
-      stopFade();
       const audio = getSharedAudio();
       audio.pause();
       safeSetVolume(audio, 1);
     };
-  }, [stopFade]);
+  }, []);
 
   const bootDaily = useCallback(async () => {
     const attemptId = ++bootAttemptRef.current;
     setLoading(true);
     setError(null);
+    setAudioLoadError(false);
 
     try {
       const trimmed = playerName.trim();
       if (!trimmed) {
-        // Only possible when already played today and opening results directly
         const resp = await fetch('/api/daily/status');
         const data = (await resp.json()) as DailyStatusResponse & { error?: string };
         if (attemptId !== bootAttemptRef.current) return;
@@ -145,6 +118,8 @@ export function DailyChallengeScreen({
         const offset = data.session.serverNow - Date.now();
         setClockOffsetMs(offset);
         setNowMs(Date.now() + offset);
+        startedPlaybackTokenRef.current = null;
+        audioRetryCountRef.current = 0;
         setSession(data.session);
       }
     } catch (err) {
@@ -164,19 +139,72 @@ export function DailyChallengeScreen({
     getSharedAudio().muted = muted;
   }, [muted]);
 
-  // Start / manage audio immediately when session arrives
+  const countdownRemainingMs = session?.countdownEndsAt
+    ? Math.max(0, session.countdownEndsAt - nowMs)
+    : 0;
+  const inCountdown = Boolean(session && countdownRemainingMs > 0);
+  const countdownSec = Math.max(1, Math.ceil(countdownRemainingMs / 1000));
+
+  // Countdown tick sound (3, 2, 1)
+  useEffect(() => {
+    if (!inCountdown) {
+      lastCountdownBeepRef.current = -1;
+      return;
+    }
+    if (countdownSec !== lastCountdownBeepRef.current) {
+      lastCountdownBeepRef.current = countdownSec;
+      sfx.playTick(false);
+    }
+  }, [inCountdown, countdownSec]);
+
+  // Preload audio immediately during 3-2-1 countdown & attach resilient error retry
   useEffect(() => {
     if (!session) return;
     const audio = getSharedAudio();
-    stopFade();
+    hangoverAudio.setEnabled(false);
     audio.pause();
     safeSetVolume(audio, 1);
     audio.preload = 'auto';
     audio.src = session.audioUrl;
     audio.load();
+    setAudioLoadError(false);
+    audioRetryCountRef.current = 0;
+
+    const onError = () => {
+      if (!mountedRef.current) return;
+      if (audioRetryCountRef.current < 2) {
+        audioRetryCountRef.current += 1;
+        // On retry #2, try dropping crossOrigin in case a CDN edge lacks CORS headers
+        if (audioRetryCountRef.current === 2 && !hangoverAudio.isGraphAttached()) {
+          try {
+            audio.removeAttribute('crossorigin');
+          } catch {}
+        }
+        const sep = session.audioUrl.includes('?') ? '&' : '?';
+        audio.src = `${session.audioUrl}${sep}r=${audioRetryCountRef.current}`;
+        audio.load();
+      } else {
+        setAudioLoadError(true);
+      }
+    };
+
+    audio.addEventListener('error', onError);
+    return () => {
+      audio.removeEventListener('error', onError);
+    };
+  }, [session]);
+
+  // Start playback right when 3-2-1 countdown finishes
+  useEffect(() => {
+    if (!session || inCountdown) return;
+    if (startedPlaybackTokenRef.current === session.token) return;
+    startedPlaybackTokenRef.current = session.token;
+
+    const audio = getSharedAudio();
 
     const tryPlaySynced = (initialOffsetSec?: number) => {
       if (!mountedRef.current || audio.muted) return;
+      hangoverAudio.resumeIfNeeded();
       const syncedNow = Date.now() + clockOffsetMs;
       const elapsedSec =
         initialOffsetSec !== undefined
@@ -192,6 +220,7 @@ export function DailyChallengeScreen({
         .play()
         .then(() => {
           needsGestureResumeRef.current = false;
+          setAudioLoadError(false);
         })
         .catch(() => {
           needsGestureResumeRef.current = true;
@@ -206,6 +235,7 @@ export function DailyChallengeScreen({
       tryPlaySynced();
     };
     const onFirstGesture = () => {
+      hangoverAudio.resumeIfNeeded();
       if (needsGestureResumeRef.current && audio.paused && !audio.ended) {
         tryPlaySynced();
       }
@@ -237,7 +267,7 @@ export function DailyChallengeScreen({
     }
     audio.addEventListener('timeupdate', onTimeUpdate);
 
-    setTimeout(() => inputRef.current?.focus(), 120);
+    setTimeout(() => inputRef.current?.focus(), 100);
 
     return () => {
       document.removeEventListener('visibilitychange', onVisibility);
@@ -247,36 +277,32 @@ export function DailyChallengeScreen({
       audio.removeEventListener('canplay', onReady);
       audio.removeEventListener('timeupdate', onTimeUpdate);
     };
-  }, [session, clockOffsetMs, stopFade]);
+  }, [session, inCountdown, clockOffsetMs]);
 
-  const handleFinishMissed = useCallback(
-    async (activeToken: string) => {
-      if (finishingRef.current) return;
-      finishingRef.current = true;
-      fadeOutAndStopAudio(2200);
-      try {
-        const resp = await fetch('/api/daily/finish', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ token: activeToken }),
-        });
-        const data = (await resp.json()) as { result?: DailyResultPayload; error?: string };
-        if (data.result) {
-          setSession(null);
-          setResult(data.result);
-        } else if (data.error) {
-          setError(data.error);
-        }
-      } catch {
-        setError('Eroare de conexiune la finalizare.');
-      } finally {
-        finishingRef.current = false;
+  const handleFinishMissed = useCallback(async (activeToken: string) => {
+    if (finishingRef.current) return;
+    finishingRef.current = true;
+    try {
+      const resp = await fetch('/api/daily/finish', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: activeToken }),
+      });
+      const data = (await resp.json()) as { result?: DailyResultPayload; error?: string };
+      if (data.result) {
+        setSession(null);
+        setResult(data.result);
+      } else if (data.error) {
+        setError(data.error);
       }
-    },
-    [fadeOutAndStopAudio]
-  );
+    } catch {
+      setError('Eroare de conexiune la finalizare.');
+    } finally {
+      finishingRef.current = false;
+    }
+  }, []);
 
-  // Synced countdown timer while playing
+  // Synced countdown + active timer
   useEffect(() => {
     if (!session) return;
     const id = setInterval(() => {
@@ -289,7 +315,11 @@ export function DailyChallengeScreen({
     return () => clearInterval(id);
   }, [session, clockOffsetMs, handleFinishMissed]);
 
-  const remainingMs = session ? Math.max(0, session.endsAt - nowMs) : 0;
+  const remainingMs = session
+    ? inCountdown
+      ? session.durationMs
+      : Math.max(0, session.endsAt - nowMs)
+    : 0;
   const remainingSec = Math.ceil(remainingMs / 1000);
   const progressRatio = useMemo(() => {
     if (!session?.durationMs) return 1;
@@ -297,7 +327,7 @@ export function DailyChallengeScreen({
   }, [remainingMs, session?.durationMs]);
 
   useEffect(() => {
-    if (!session) {
+    if (!session || inCountdown) {
       lastTickSecRef.current = -1;
       return;
     }
@@ -305,11 +335,11 @@ export function DailyChallengeScreen({
       lastTickSecRef.current = remainingSec;
       sfx.playTick(true);
     }
-  }, [session, remainingSec]);
+  }, [session, inCountdown, remainingSec]);
 
   const handleGuessSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!session || submitting) return;
+    if (!session || inCountdown || submitting) return;
     const cleaned = guessText.trim();
     if (!cleaned) return;
 
@@ -321,7 +351,14 @@ export function DailyChallengeScreen({
         body: JSON.stringify({ token: session.token, guess: cleaned }),
       });
       const data = (await resp.json()) as DailyGuessResponse & { error?: string };
-      if (!resp.ok) throw new Error(data.error || 'Eroare la trimiterea răspunsului.');
+      if (!resp.ok) {
+        if (resp.status === 429) {
+          setFeedback({ status: 'wrong', score: 0, message: data.error || 'Prea repede!' });
+          setShakeKey((k) => k + 1);
+          return;
+        }
+        throw new Error(data.error || 'Eroare la trimiterea răspunsului.');
+      }
 
       setFeedback(data.evaluation);
 
@@ -335,7 +372,6 @@ export function DailyChallengeScreen({
             colors: ['#FCE38A', '#F5C542', '#D49B1A', '#FFF4C2'],
           });
         }
-        fadeOutAndStopAudio(3200);
         setSession(null);
         setResult(data.result);
         return;
@@ -358,7 +394,7 @@ export function DailyChallengeScreen({
     }
   };
 
-  // 1. Brief loading spinner while fetching preview URL / checking IP status
+  // 1. Brief loading spinner while fetching preview URL / checking status
   if (loading) {
     return (
       <div className="flex min-h-[100dvh] flex-col items-center justify-center px-4 text-center">
@@ -370,12 +406,40 @@ export function DailyChallengeScreen({
     );
   }
 
-  // 2. Results + Stats + Top 5 View
+  // 2. Results + Stats + Top 5 View (takes over audio cleanly with smooth looping 30s playback)
   if (result) {
     return <DailyResultView result={result} onBack={onBack} />;
   }
 
-  // 3. Active Playing View
+  // 3. Pre-round 3-2-1 Countdown while audio preloads cleanly
+  if (session && inCountdown) {
+    return (
+      <div className="mx-auto flex h-[100dvh] max-w-xl flex-col items-center justify-center px-4 text-center">
+        <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-[#F5C542]/40 bg-[#F5C542]/12 px-4 py-1.5">
+          <Crown className="h-3.5 w-3.5 text-[#F5C542]" />
+          <span className="font-royal text-xs font-extrabold tracking-[0.14em] text-[#FCE38A]">
+            MANEAUA ZILEI #{session.dayNumber}
+          </span>
+        </div>
+
+        <motion.div
+          key={countdownSec}
+          initial={{ scale: 0.72, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }}
+          transition={{ duration: 0.22 }}
+          className="font-royal text-8xl sm:text-9xl font-black leading-none text-gold-24k drop-shadow-[0_0_32px_rgba(245,197,66,0.4)] tabular-nums"
+        >
+          {countdownSec}
+        </motion.div>
+
+        <p className="mt-5 text-xs font-bold uppercase tracking-[0.22em] text-[#E6D5A9]/70">
+          Ghicește piesa
+        </p>
+      </div>
+    );
+  }
+
+  // 4. Active 30s Playing View (no "Nu știu" button — full 30 seconds!)
   if (session) {
     const urgent = remainingSec <= 5;
     const ringRadius = 56;
@@ -383,7 +447,7 @@ export function DailyChallengeScreen({
     const dashOffset = ringCircumference * (1 - progressRatio);
 
     return (
-      <div className="mx-auto flex h-[100dvh] max-w-xl flex-col justify-between overflow-hidden px-3.5 pb-3 pt-3">
+      <div className="mx-auto flex h-[100dvh] max-w-xl flex-col justify-between overflow-hidden px-3.5 pb-4 pt-3">
         {/* Top Bar (Report button sits fixed top-right) */}
         <div className="flex shrink-0 items-center justify-between gap-2 pr-12">
           <div className="flex items-center gap-2 rounded-xl border border-[#F5C542]/40 bg-[#1B1030]/90 px-3 py-2">
@@ -474,6 +538,12 @@ export function DailyChallengeScreen({
               />
             ))}
           </div>
+
+          {audioLoadError && (
+            <div className="mt-3 rounded-xl border border-rose-500/40 bg-rose-950/60 px-3 py-1 text-[11px] font-semibold text-rose-200">
+              Sunetul nu s-a putut încărca — verifică conexiunea.
+            </div>
+          )}
         </div>
 
         {/* Bottom Guess Input Area */}
@@ -523,21 +593,12 @@ export function DailyChallengeScreen({
               <Send className="h-5 w-5" />
             </button>
           </motion.form>
-
-          <button
-            type="button"
-            onClick={() => void handleFinishMissed(session.token)}
-            className="flex w-full items-center justify-center gap-1.5 rounded-2xl border border-white/10 bg-black/35 py-2.5 text-xs font-bold text-[#C8B998]/80 transition-colors hover:border-rose-400/40 hover:text-rose-200 active:scale-98"
-          >
-            <Flag className="h-3.5 w-3.5" />
-            Nu știu
-          </button>
         </div>
       </div>
     );
   }
 
-  // 4. Compact fallback error state
+  // 5. Compact fallback error state
   return (
     <div className="flex min-h-[100dvh] flex-col items-center justify-center px-4">
       <div className="card-royal-glow w-full max-w-sm rounded-3xl p-6 text-center">

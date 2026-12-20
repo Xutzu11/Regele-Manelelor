@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowLeft,
@@ -8,16 +8,22 @@ import {
   Crown,
   Disc3,
   Download,
+  Eye,
+  EyeOff,
   Flame,
   Loader2,
   Share2,
   Trophy,
   Users,
+  Volume2,
+  VolumeX,
   X,
   Zap,
 } from 'lucide-react';
 import type { DailyResultPayload } from '@regele/shared';
 import { PlayerAvatar } from './PlayerAvatar.js';
+import { getSharedAudio } from '../lib/audioUnlock.js';
+import { hangoverAudio } from '../lib/hangoverAudio.js';
 import {
   formatStreakDays,
   recordDailyOutcome,
@@ -133,16 +139,30 @@ function FallenRoyalCrown() {
   );
 }
 
+function safeSetAudioVolume(audio: HTMLAudioElement, v: number) {
+  try {
+    audio.volume = Math.max(0, Math.min(1, v));
+  } catch {}
+}
+
 export function DailyResultView({ result, onBack }: DailyResultViewProps) {
   const [streak, setStreak] = useState<DailyStreakState>(() =>
     recordDailyOutcome(result.dateKey, result.attempt.guessed)
   );
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [muted, setMuted] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [showSongOnCard, setShowSongOnCard] = useState(false);
   const [generatingCard, setGeneratingCard] = useState(false);
-  const [shareCard, setShareCard] = useState<GeneratedShareCard | null>(null);
+  const [shareCards, setShareCards] = useState<{
+    hidden: GeneratedShareCard | null;
+    revealed: GeneratedShareCard | null;
+  }>({ hidden: null, revealed: null });
   const [downloaded, setDownloaded] = useState(false);
   const [copiedText, setCopiedText] = useState(false);
+
+  const shareCardsRef = useRef(shareCards);
+  shareCardsRef.current = shareCards;
 
   useEffect(() => {
     setStreak(recordDailyOutcome(result.dateKey, result.attempt.guessed));
@@ -155,54 +175,225 @@ export function DailyResultView({ result, onBack }: DailyResultViewProps) {
 
   useEffect(() => {
     return () => {
-      if (shareCard?.objectUrl) URL.revokeObjectURL(shareCard.objectUrl);
+      if (shareCardsRef.current.hidden?.objectUrl) {
+        URL.revokeObjectURL(shareCardsRef.current.hidden.objectUrl);
+      }
+      if (shareCardsRef.current.revealed?.objectUrl) {
+        URL.revokeObjectURL(shareCardsRef.current.revealed.objectUrl);
+      }
     };
-  }, [shareCard]);
+  }, []);
+
+  // Mute sync for the looping 30s song preview
+  useEffect(() => {
+    getSharedAudio().muted = muted;
+  }, [muted]);
+
+  // Smooth infinite 30s loop with gentle fade-in (1.4s) & fade-out (2.6s) on every cycle
+  useEffect(() => {
+    const url = result.song.audioUrl;
+    if (!url) return;
+
+    const audio = getSharedAudio();
+    hangoverAudio.setEnabled(false);
+
+    let cancelled = false;
+    let retries = 0;
+    let needsGesture = false;
+    const FADE_IN_SEC = 1.4;
+    const FADE_OUT_SEC = 2.6;
+
+    const applyEnvelope = () => {
+      if (!Number.isFinite(audio.duration) || audio.duration <= 4) {
+        safeSetAudioVolume(audio, 1);
+        return;
+      }
+      const t = audio.currentTime;
+      const rem = Math.max(0, audio.duration - t);
+      if (t < FADE_IN_SEC) {
+        const p = Math.max(0, Math.min(1, t / FADE_IN_SEC));
+        safeSetAudioVolume(audio, p * p);
+      } else if (rem < FADE_OUT_SEC) {
+        const p = Math.max(0, Math.min(1, rem / FADE_OUT_SEC));
+        safeSetAudioVolume(audio, Math.pow(p, 1.5));
+      } else {
+        safeSetAudioVolume(audio, 1);
+      }
+    };
+
+    const startCycle = (fromBeginning: boolean) => {
+      if (cancelled || audio.muted) return;
+      hangoverAudio.resumeIfNeeded();
+      if (fromBeginning) {
+        try {
+          audio.currentTime = 0;
+        } catch {}
+        safeSetAudioVolume(audio, 0.02);
+      } else {
+        applyEnvelope();
+      }
+      audio
+        .play()
+        .then(() => {
+          needsGesture = false;
+        })
+        .catch(() => {
+          needsGesture = true;
+        });
+    };
+
+    // Always start cleanly with fade-in (both right after finishing AND when reopening Daily!)
+    audio.pause();
+    audio.preload = 'auto';
+    audio.src = url;
+    audio.load();
+    safeSetAudioVolume(audio, 0.02);
+
+    const onCanPlay = () => {
+      audio.removeEventListener('canplay', onCanPlay);
+      startCycle(true);
+    };
+
+    const onEnded = () => {
+      if (cancelled) return;
+      startCycle(true);
+    };
+
+    const onError = () => {
+      if (cancelled) return;
+      if (retries < 2) {
+        retries += 1;
+        if (retries === 2 && !hangoverAudio.isGraphAttached()) {
+          try {
+            audio.removeAttribute('crossorigin');
+          } catch {}
+        }
+        const sep = url.includes('?') ? '&' : '?';
+        audio.src = `${url}${sep}rl=${retries}`;
+        audio.load();
+        audio.addEventListener('canplay', onCanPlay);
+      }
+    };
+
+    const onFirstGesture = () => {
+      hangoverAudio.resumeIfNeeded();
+      if (needsGesture && audio.paused) {
+        startCycle(false);
+      }
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible' && !cancelled && audio.paused && !audio.muted) {
+        startCycle(false);
+      }
+    };
+
+    // High-frequency envelope tick for buttery-smooth fade-in / fade-out
+    const envTimer = setInterval(() => {
+      if (!cancelled && !audio.paused) applyEnvelope();
+    }, 50);
+
+    audio.addEventListener('canplay', onCanPlay);
+    audio.addEventListener('ended', onEnded);
+    audio.addEventListener('error', onError);
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pointerdown', onFirstGesture, { capture: true, passive: true });
+    window.addEventListener('keydown', onFirstGesture, { capture: true, passive: true });
+
+    if (audio.readyState >= 2) {
+      startCycle(true);
+    }
+
+    return () => {
+      cancelled = true;
+      clearInterval(envTimer);
+      audio.removeEventListener('canplay', onCanPlay);
+      audio.removeEventListener('ended', onEnded);
+      audio.removeEventListener('error', onError);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pointerdown', onFirstGesture, true);
+      window.removeEventListener('keydown', onFirstGesture, true);
+      audio.pause();
+      safeSetAudioVolume(audio, 1);
+    };
+  }, [result.song.audioUrl]);
 
   const { attempt, song, stats, top5, dayNumber, dateKey, nextResetAt } = result;
   const remainingUntilNext = Math.max(0, nextResetAt - nowMs);
   const isOutsideTop5 = Boolean(attempt.guessed && attempt.rank && attempt.rank > 5);
+  const activeShareCard = showSongOnCard ? shareCards.revealed : shareCards.hidden;
 
   const canNativeShareFile = (() => {
-    if (!shareCard || typeof navigator === 'undefined') return false;
+    if (!activeShareCard || typeof navigator === 'undefined') return false;
     if (typeof navigator.share !== 'function' || typeof navigator.canShare !== 'function') {
       return false;
     }
     try {
-      const testFile = new File([shareCard.blob], shareCard.filename, { type: 'image/png' });
+      const testFile = new File([activeShareCard.blob], activeShareCard.filename, {
+        type: 'image/png',
+      });
       return navigator.canShare({ files: [testFile] });
     } catch {
       return false;
     }
   })();
 
+  const ensureShareCard = useCallback(
+    async (withSong: boolean): Promise<GeneratedShareCard> => {
+      const cached = withSong ? shareCardsRef.current.revealed : shareCardsRef.current.hidden;
+      if (cached) return cached;
+      const generated = await generateDailyShareCard(result, streak.currentStreak, {
+        showSong: withSong,
+      });
+      setShareCards((prev) =>
+        withSong ? { ...prev, revealed: generated } : { ...prev, hidden: generated }
+      );
+      return generated;
+    },
+    [result, streak.currentStreak]
+  );
+
   const handleOpenShare = async () => {
-    if (shareCard) {
-      setShareOpen(true);
-      return;
-    }
     setGeneratingCard(true);
     try {
-      const generated = await generateDailyShareCard(result, streak.currentStreak);
-      setShareCard(generated);
+      // Pre-generate both variants in parallel so toggling Fără spoiler <-> Arată piesa is 0ms instant!
+      await Promise.all([ensureShareCard(false), ensureShareCard(true)]);
       setShareOpen(true);
     } catch {
-      // Graceful fallback to text clipboard if canvas export somehow fails
+      // Fallback: try generating at least the active variant, else copy text
       try {
-        await navigator.clipboard.writeText(buildDailyShareText(result, streak.currentStreak));
-        setCopiedText(true);
-        setTimeout(() => setCopiedText(false), 2000);
-      } catch {}
+        await ensureShareCard(showSongOnCard);
+        setShareOpen(true);
+      } catch {
+        try {
+          await navigator.clipboard.writeText(buildDailyShareText(result, streak.currentStreak));
+          setCopiedText(true);
+          setTimeout(() => setCopiedText(false), 2000);
+        } catch {}
+      }
+    } finally {
+      setGeneratingCard(false);
+    }
+  };
+
+  const handleToggleSpoilerMode = async (withSong: boolean) => {
+    if (withSong === showSongOnCard) return;
+    setShowSongOnCard(withSong);
+    const cached = withSong ? shareCardsRef.current.revealed : shareCardsRef.current.hidden;
+    if (cached) return;
+    setGeneratingCard(true);
+    try {
+      await ensureShareCard(withSong);
     } finally {
       setGeneratingCard(false);
     }
   };
 
   const handleDownloadCard = () => {
-    if (!shareCard) return;
+    if (!activeShareCard) return;
     const link = document.createElement('a');
-    link.href = shareCard.objectUrl;
-    link.download = shareCard.filename;
+    link.href = activeShareCard.objectUrl;
+    link.download = activeShareCard.filename;
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -211,13 +402,15 @@ export function DailyResultView({ result, onBack }: DailyResultViewProps) {
   };
 
   const handleNativeShareCard = async () => {
-    if (!shareCard) return;
+    if (!activeShareCard) return;
     try {
-      const file = new File([shareCard.blob], shareCard.filename, { type: 'image/png' });
+      const file = new File([activeShareCard.blob], activeShareCard.filename, {
+        type: 'image/png',
+      });
       if (navigator.share && navigator.canShare?.({ files: [file] })) {
         await navigator.share({
           files: [file],
-          text: shareCard.text,
+          text: activeShareCard.text,
         });
         return;
       }
@@ -228,7 +421,7 @@ export function DailyResultView({ result, onBack }: DailyResultViewProps) {
   };
 
   const handleCopyText = async () => {
-    const text = shareCard?.text ?? buildDailyShareText(result, streak.currentStreak);
+    const text = activeShareCard?.text ?? buildDailyShareText(result, streak.currentStreak);
     try {
       await navigator.clipboard.writeText(text);
       setCopiedText(true);
@@ -238,7 +431,7 @@ export function DailyResultView({ result, onBack }: DailyResultViewProps) {
 
   return (
     <div className="mx-auto flex min-h-[100dvh] max-w-xl flex-col px-4 pb-8 pt-3">
-      {/* Top Bar (Report button sits fixed top-right) */}
+      {/* Top Bar (Report button sits absolute top-right) */}
       <div className="mb-4 flex items-center justify-between gap-2 pr-12">
         <button
           type="button"
@@ -249,11 +442,28 @@ export function DailyResultView({ result, onBack }: DailyResultViewProps) {
           Înapoi
         </button>
 
-        <div className="flex items-center gap-2 rounded-full border border-[#F5C542]/40 bg-[#F5C542]/12 px-3.5 py-1.5">
-          <Crown className="h-3.5 w-3.5 text-[#F5C542]" />
-          <span className="font-royal text-[11px] font-extrabold tracking-[0.14em] text-[#FCE38A]">
-            MANEAUA ZILEI #{dayNumber}
-          </span>
+        <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 rounded-full border border-[#F5C542]/40 bg-[#F5C542]/12 px-3 py-1.5">
+            <Crown className="h-3.5 w-3.5 text-[#F5C542]" />
+            <span className="font-royal text-[11px] font-extrabold tracking-[0.12em] text-[#FCE38A]">
+              MANEAUA ZILEI #{dayNumber}
+            </span>
+          </div>
+
+          {song.audioUrl && (
+            <button
+              type="button"
+              onClick={() => setMuted((m) => !m)}
+              aria-label={muted ? 'Pornește sunetul' : 'Oprește sunetul'}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#F5C542]/35 bg-[#160D28]/90 text-[#FCE38A] shadow-lg active:scale-95"
+            >
+              {muted ? (
+                <VolumeX className="h-4 w-4 text-rose-400" />
+              ) : (
+                <Volume2 className="h-4 w-4 text-[#F5C542]" />
+              )}
+            </button>
+          )}
         </div>
       </div>
 
@@ -567,13 +777,13 @@ export function DailyResultView({ result, onBack }: DailyResultViewProps) {
 
       {/* Share Card Image Preview Modal */}
       <AnimatePresence>
-        {shareOpen && shareCard && (
+        {shareOpen && (activeShareCard || generatingCard) && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={() => setShareOpen(false)}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 px-4 py-6 backdrop-blur-md"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 px-4 py-5 backdrop-blur-md"
           >
             <motion.div
               initial={{ opacity: 0, scale: 0.94, y: 12 }}
@@ -581,28 +791,82 @@ export function DailyResultView({ result, onBack }: DailyResultViewProps) {
               exit={{ opacity: 0, scale: 0.94, y: 12 }}
               transition={{ duration: 0.18 }}
               onClick={(e) => e.stopPropagation()}
-              className="relative flex w-full max-w-sm flex-col items-center gap-3.5"
+              className="relative flex w-full max-w-sm flex-col items-center gap-3"
             >
-              <button
-                type="button"
-                onClick={() => setShareOpen(false)}
-                aria-label="Închide"
-                className="absolute -right-1 -top-1 z-10 flex h-9 w-9 items-center justify-center rounded-full border border-[#F5C542]/45 bg-[#120822]/95 text-[#FCE38A] shadow-lg transition-transform hover:scale-105 active:scale-95"
-              >
-                <X className="h-4 w-4" />
-              </button>
+              {/* Minimalist Spoiler Toggle + Close Button */}
+              <div className="flex w-full items-center justify-between gap-2">
+                <div className="inline-flex items-center rounded-full border border-[#F5C542]/30 bg-[#120822]/95 p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => void handleToggleSpoilerMode(false)}
+                    className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-bold transition-colors ${
+                      !showSongOnCard
+                        ? 'bg-[#F5C542]/22 text-[#FCE38A]'
+                        : 'text-[#C8B998]/70 hover:text-[#FBF7EE]'
+                    }`}
+                  >
+                    <EyeOff className="h-3.5 w-3.5" />
+                    Fără spoiler
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleToggleSpoilerMode(true)}
+                    className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-bold transition-colors ${
+                      showSongOnCard
+                        ? 'bg-[#F5C542]/22 text-[#FCE38A]'
+                        : 'text-[#C8B998]/70 hover:text-[#FBF7EE]'
+                    }`}
+                  >
+                    <Eye className="h-3.5 w-3.5" />
+                    Arată piesa
+                  </button>
+                </div>
 
-              <img
-                src={shareCard.objectUrl}
-                alt={`Maneaua Zilei #${dayNumber}`}
-                className="max-h-[68dvh] w-auto rounded-2xl border border-[#F5C542]/45 shadow-[0_24px_60px_rgba(0,0,0,0.85)]"
-              />
+                <button
+                  type="button"
+                  onClick={() => setShareOpen(false)}
+                  aria-label="Închide"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#F5C542]/45 bg-[#120822]/95 text-[#FCE38A] shadow-lg transition-transform hover:scale-105 active:scale-95"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="relative flex items-center justify-center">
+                {shareCards.hidden || shareCards.revealed ? (
+                  <div className="relative grid place-items-center">
+                    {shareCards.hidden && (
+                      <img
+                        src={shareCards.hidden.objectUrl}
+                        alt={`Maneaua Zilei #${dayNumber}`}
+                        className={`col-start-1 row-start-1 max-h-[62dvh] w-auto rounded-2xl border border-[#F5C542]/45 shadow-[0_24px_60px_rgba(0,0,0,0.85)] transition-opacity duration-150 ${
+                          !showSongOnCard ? 'opacity-100' : 'pointer-events-none opacity-0'
+                        }`}
+                      />
+                    )}
+                    {shareCards.revealed && (
+                      <img
+                        src={shareCards.revealed.objectUrl}
+                        alt={`Maneaua Zilei #${dayNumber}`}
+                        className={`col-start-1 row-start-1 max-h-[62dvh] w-auto rounded-2xl border border-[#F5C542]/45 shadow-[0_24px_60px_rgba(0,0,0,0.85)] transition-opacity duration-150 ${
+                          showSongOnCard ? 'opacity-100' : 'pointer-events-none opacity-0'
+                        }`}
+                      />
+                    )}
+                  </div>
+                ) : (
+                  <div className="flex h-[56dvh] w-64 items-center justify-center rounded-2xl border border-[#F5C542]/35 bg-[#120822]/90">
+                    <Loader2 className="h-7 w-7 animate-spin text-[#F5C542]" />
+                  </div>
+                )}
+              </div>
 
               <div className="grid w-full grid-cols-2 gap-2.5">
                 {canNativeShareFile ? (
                   <>
                     <button
                       type="button"
+                      disabled={!activeShareCard || generatingCard}
                       onClick={() => void handleNativeShareCard()}
                       className="btn-gold-24k flex items-center justify-center gap-1.5 rounded-2xl py-3.5 text-xs font-extrabold uppercase tracking-wider"
                     >
@@ -611,6 +875,7 @@ export function DailyResultView({ result, onBack }: DailyResultViewProps) {
                     </button>
                     <button
                       type="button"
+                      disabled={!activeShareCard || generatingCard}
                       onClick={handleDownloadCard}
                       className="flex items-center justify-center gap-1.5 rounded-2xl border border-[#F5C542]/40 bg-[#140B24]/90 py-3.5 text-xs font-bold uppercase tracking-wider text-[#FCE38A] transition-colors hover:bg-[#F5C542]/16 active:scale-98"
                     >
@@ -626,6 +891,7 @@ export function DailyResultView({ result, onBack }: DailyResultViewProps) {
                   <>
                     <button
                       type="button"
+                      disabled={!activeShareCard || generatingCard}
                       onClick={handleDownloadCard}
                       className="btn-gold-24k flex items-center justify-center gap-1.5 rounded-2xl py-3.5 text-xs font-extrabold uppercase tracking-wider"
                     >

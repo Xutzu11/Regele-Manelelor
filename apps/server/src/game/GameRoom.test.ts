@@ -904,4 +904,62 @@ describe('GameRoom Engine', () => {
     assert.equal(room.submitOption('y1', song.title).ok, true);
     assert.ok(p1.player.score > beforeScore + 900, 'Full speed points over 10s flash window');
   });
+
+  it('uses 8s reveal in Chaotic, blocks duplicate disconnected names, preserves Taxă streak, and refunds wasted sabotages', async () => {
+    const { appDb, dbPath } = createTempDbWithSongs();
+    const catalog = new CatalogRepository(appDb);
+    const room = new GameRoom('EDG1', catalog, mockResolver, {
+      onBroadcastState: () => {},
+      onToast: () => {},
+      onPlayerFeedback: () => {},
+    });
+    cleanups.push(() => {
+      room.destroy();
+      appDb.sqlite.close();
+      try { fs.unlinkSync(dbPath); } catch {}
+    });
+
+    const p1 = room.addPlayer('e1', 'Alex', '👑', true);
+    const p2 = room.addPlayer('e2', 'Maria', '🦁', false);
+    const p3 = room.addPlayer('e3', 'Dani', '💎', false);
+    assert.ok('player' in p1 && 'player' in p2 && 'player' in p3);
+
+    // Disconnected player's name cannot be stolen by another joining player
+    room.disconnectSocket('e2');
+    assert.ok('error' in room.addPlayer('e9', 'Maria', '🔥', false));
+    room.reconnectPlayer('e2', p2.player.sessionToken);
+
+    room.updateSettings('e1', { gameMode: 'chaotic', roundsCount: 10 });
+    await room.startGame('e1');
+
+    const priv = room as unknown as {
+      enterPlayingPhase: () => void;
+      enterRevealPhase: () => void;
+      currentRoundType: string;
+      currentRoundOptions: string[] | null;
+      currentPrepared: { song: CatalogSong };
+    };
+    priv.currentRoundType = 'song_classic';
+    priv.currentRoundOptions = null;
+    priv.enterPlayingPhase();
+
+    // Give p1 an active streak of 3; p1 secretly casts Taxă de Rege on p2
+    p1.player.streak = 3;
+    const p3TokensBefore = p3.player.tokensLeft;
+    assert.equal(room.usePowerUp('e1', 'tax', p2.player.id).ok, true);
+    // p3 unknowingly casts Sechestru on p1 (who has secret Taxă) -> token refunded at Reveal!
+    assert.equal(room.usePowerUp('e3', 'freeze', p1.player.id).ok, true);
+    assert.equal(p3.player.tokensLeft, p3TokensBefore - 1);
+
+    // p2 guesses correctly -> p1 collects Taxă de Rege positive points
+    const song = priv.currentPrepared.song;
+    assert.equal(room.submitGuess('e2', song.title).ok, true);
+    priv.enterRevealPhase();
+
+    assert.equal(p1.player.streak, 3, 'Profitable Taxă de Rege should preserve streak');
+    assert.equal(p3.player.tokensLeft, p3TokensBefore, 'Sabotage on secret Taxă caster should refund token at Reveal');
+
+    const snap = room.getSnapshotForPlayer(p1.player.id);
+    assert.equal(snap.reveal?.revealDurationMs, 8000, 'Chaotic mode should use 8s reveal');
+  });
 });

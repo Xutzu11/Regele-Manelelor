@@ -58,7 +58,16 @@ function createFixture() {
     },
   } as unknown as AudioPreviewResolver;
 
-  return { appDb, store, service: new DailyChallengeService(catalog, fakeResolver, store) };
+  return {
+    appDb,
+    catalog,
+    store,
+    fakeResolver,
+    service: new DailyChallengeService(catalog, fakeResolver, store, {
+      countdownMs: 0,
+      guessCooldownMs: 0,
+    }),
+  };
 }
 
 afterEach(() => {
@@ -190,7 +199,10 @@ describe('DailyChallengeService (Maneaua Zilei)', () => {
         };
       },
     } as unknown as AudioPreviewResolver;
-    const service = new DailyChallengeService(new CatalogRepository(appDb), slowResolver, store);
+    const service = new DailyChallengeService(new CatalogRepository(appDb), slowResolver, store, {
+      countdownMs: 0,
+      guessCooldownMs: 0,
+    });
     const ipHash = hashClientIp('86.120.10.99');
 
     const [s1, s2] = await Promise.all([
@@ -203,6 +215,53 @@ describe('DailyChallengeService (Maneaua Zilei)', () => {
     assert.ok(s1.session?.token);
     assert.equal(s1.session?.token, s2.session?.token);
     assert.equal(s1.session?.startedAt, s2.session?.startedAt);
+
+    await store.close();
+    appDb.sqlite.close();
+  });
+
+  it('persists daily song in DB across restarts, enforces guess cooldown, and supports shared Wi-Fi devices with IP cap', async () => {
+    const { appDb, catalog, store, fakeResolver } = createFixture();
+    await store.init();
+
+    const service = new DailyChallengeService(catalog, fakeResolver, store, {
+      countdownMs: 0,
+      guessCooldownMs: 300,
+      maxAttemptsPerIp: 2,
+    });
+
+    const sharedIpHash = hashClientIp('86.120.10.50');
+    const devA = hashClientIp('dev:device-a');
+    const devB = hashClientIp('dev:device-b');
+    const devC = hashClientIp('dev:device-c');
+
+    // Device A starts and hits anti-script cooldown on immediate second guess
+    const startA = await service.start(devA, 'Maria', 'av1:f:1:0:1:0', sharedIpHash);
+    assert.equal(startA.alreadyPlayed, false);
+    const tokenA = startA.session!.token;
+    await service.submitGuess(devA, tokenA, 'Gresit 1');
+    await assert.rejects(() => service.submitGuess(devA, tokenA, 'Saint Tropez'), /Prea repede/);
+
+    // Verify daily song was persisted in daily_songs table
+    const persistedId = await store.getDailySongId(getBucharestDateKey());
+    assert.ok(persistedId !== null && persistedId > 0);
+
+    // Finish Device A as missed -> Device B on the SAME Wi-Fi IP can still play independently!
+    await service.finishMissed(devA, tokenA);
+    const statusB = await service.getStatus(devB);
+    assert.equal(statusB.alreadyPlayed, false);
+
+    const startB = await service.start(devB, 'Alex', 'av1:m:1:0:1:0', sharedIpHash);
+    assert.equal(startB.alreadyPlayed, false);
+    const winB = await service.submitGuess(devB, startB.session!.token, 'saint tropez');
+    assert.equal(winB.finished, true);
+    assert.ok(winB.result?.song.audioUrl, 'result should include audioUrl for result loop');
+
+    // Device C exceeds maxAttemptsPerIp (2) on the same shared IP -> rejected cleanly
+    await assert.rejects(
+      () => service.start(devC, 'Spammer', 'av1:m:1:0:1:0', sharedIpHash),
+      /limita zilnică/
+    );
 
     await store.close();
     appDb.sqlite.close();
