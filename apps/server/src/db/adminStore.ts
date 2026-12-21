@@ -64,9 +64,24 @@ const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 const SCRYPT_KEYLEN = 64;
 const SCRYPT_OPTIONS = { N: 16384, r: 8, p: 1 } as const;
 
+function scryptAsync(password: string, salt: string): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    crypto.scrypt(password, salt, SCRYPT_KEYLEN, SCRYPT_OPTIONS, (err, derivedKey) => {
+      if (err) reject(err);
+      else resolve(derivedKey);
+    });
+  });
+}
+
 export function hashPassword(password: string): string {
   const salt = crypto.randomBytes(16).toString('hex');
   const derived = crypto.scryptSync(password, salt, SCRYPT_KEYLEN, SCRYPT_OPTIONS).toString('hex');
+  return `scrypt$${salt}$${derived}`;
+}
+
+export async function hashPasswordAsync(password: string): Promise<string> {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = (await scryptAsync(password, salt)).toString('hex');
   return `scrypt$${salt}$${derived}`;
 }
 
@@ -77,6 +92,21 @@ export function verifyPassword(password: string, storedHash: string): boolean {
   if (!salt || !expectedHex) return false;
   try {
     const derived = crypto.scryptSync(password, salt, SCRYPT_KEYLEN, SCRYPT_OPTIONS);
+    const expected = Buffer.from(expectedHex, 'hex');
+    if (derived.length !== expected.length) return false;
+    return crypto.timingSafeEqual(derived, expected);
+  } catch {
+    return false;
+  }
+}
+
+export async function verifyPasswordAsync(password: string, storedHash: string): Promise<boolean> {
+  const parts = storedHash.split('$');
+  if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
+  const [, salt, expectedHex] = parts;
+  if (!salt || !expectedHex) return false;
+  try {
+    const derived = await scryptAsync(password, salt);
     const expected = Buffer.from(expectedHex, 'hex');
     if (derived.length !== expected.length) return false;
     return crypto.timingSafeEqual(derived, expected);
@@ -202,7 +232,7 @@ class PostgresAdminStore implements IAdminStore {
         [seed.username]
       );
       if (existing.rows.length === 0) {
-        const pwHash = hashPassword(seed.password);
+        const pwHash = await hashPasswordAsync(seed.password);
         await this.pool.query(
           `INSERT INTO admin_users (username, password_hash, role)
            VALUES ($1, $2, 'admin')
@@ -210,7 +240,7 @@ class PostgresAdminStore implements IAdminStore {
           [seed.username, pwHash]
         );
       } else if (seed.forceSync) {
-        const pwHash = hashPassword(seed.password);
+        const pwHash = await hashPasswordAsync(seed.password);
         const adminId = Number(existing.rows[0].id);
         await this.pool.query('UPDATE admin_users SET password_hash = $1 WHERE id = $2', [
           pwHash,
@@ -232,10 +262,10 @@ class PostgresAdminStore implements IAdminStore {
       | undefined;
     if (!row) {
       // Constant-time dummy scrypt to prevent username enumeration via timing
-      verifyPassword(password, 'scrypt$00000000000000000000000000000000$' + '0'.repeat(128));
+      await verifyPasswordAsync(password, 'scrypt$00000000000000000000000000000000$' + '0'.repeat(128));
       return null;
     }
-    if (!verifyPassword(password, row.password_hash)) return null;
+    if (!(await verifyPasswordAsync(password, row.password_hash))) return null;
     return { id: Number(row.id), username: row.username, role: row.role };
   }
 
@@ -249,8 +279,8 @@ class PostgresAdminStore implements IAdminStore {
       [adminId]
     );
     const row = res.rows[0] as { password_hash: string } | undefined;
-    if (!row || !verifyPassword(currentPassword, row.password_hash)) return false;
-    const nextHash = hashPassword(newPassword);
+    if (!row || !(await verifyPasswordAsync(currentPassword, row.password_hash))) return false;
+    const nextHash = await hashPasswordAsync(newPassword);
     await this.pool.query('UPDATE admin_users SET password_hash = $1 WHERE id = $2', [
       nextHash,
       adminId,
@@ -478,7 +508,7 @@ export class SqliteAdminStore implements IAdminStore {
         .prepare('SELECT id FROM admin_users WHERE username = ?')
         .get(seed.username) as { id: number } | undefined;
       if (!existing) {
-        const pwHash = hashPassword(seed.password);
+        const pwHash = await hashPasswordAsync(seed.password);
         this.sqlite
           .prepare(
             `INSERT OR IGNORE INTO admin_users (username, password_hash, role, created_at)
@@ -486,7 +516,7 @@ export class SqliteAdminStore implements IAdminStore {
           )
           .run(seed.username, pwHash, new Date().toISOString());
       } else if (seed.forceSync) {
-        const pwHash = hashPassword(seed.password);
+        const pwHash = await hashPasswordAsync(seed.password);
         this.sqlite
           .prepare('UPDATE admin_users SET password_hash = ? WHERE id = ?')
           .run(pwHash, existing.id);
@@ -503,10 +533,10 @@ export class SqliteAdminStore implements IAdminStore {
       | { id: number; username: string; password_hash: string; role: string }
       | undefined;
     if (!row) {
-      verifyPassword(password, 'scrypt$00000000000000000000000000000000$' + '0'.repeat(128));
+      await verifyPasswordAsync(password, 'scrypt$00000000000000000000000000000000$' + '0'.repeat(128));
       return null;
     }
-    if (!verifyPassword(password, row.password_hash)) return null;
+    if (!(await verifyPasswordAsync(password, row.password_hash))) return null;
     return { id: row.id, username: row.username, role: row.role };
   }
 
@@ -518,8 +548,8 @@ export class SqliteAdminStore implements IAdminStore {
     const row = this.sqlite
       .prepare('SELECT password_hash FROM admin_users WHERE id = ?')
       .get(adminId) as { password_hash: string } | undefined;
-    if (!row || !verifyPassword(currentPassword, row.password_hash)) return false;
-    const nextHash = hashPassword(newPassword);
+    if (!row || !(await verifyPasswordAsync(currentPassword, row.password_hash))) return false;
+    const nextHash = await hashPasswordAsync(newPassword);
     this.sqlite
       .prepare('UPDATE admin_users SET password_hash = ? WHERE id = ?')
       .run(nextHash, adminId);

@@ -104,6 +104,9 @@ export class RoomManager {
       ) {
         room.destroy();
         this.rooms.delete(code);
+        for (const [sockId, mappedCode] of this.socketRoomMap.entries()) {
+          if (mappedCode === code) this.socketRoomMap.delete(sockId);
+        }
       }
     }
   }

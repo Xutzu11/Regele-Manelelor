@@ -55,6 +55,9 @@ export function DailyChallengeScreen({
 
   const inputRef = useRef<HTMLInputElement>(null);
   const finishingRef = useRef(false);
+  const submittingRef = useRef(false);
+  const finishRetryCountRef = useRef(0);
+  const nextFinishRetryAtRef = useRef(0);
   const lastTickSecRef = useRef(-1);
   const lastCountdownBeepRef = useRef(-1);
   const bootAttemptRef = useRef(0);
@@ -113,6 +116,8 @@ export function DailyChallengeScreen({
         setNowMs(Date.now() + offset);
         startedPlaybackTokenRef.current = null;
         audioRetryCountRef.current = 0;
+        finishRetryCountRef.current = 0;
+        nextFinishRetryAtRef.current = 0;
         setSession(data.session);
       }
     } catch (err) {
@@ -275,6 +280,7 @@ export function DailyChallengeScreen({
   const handleFinishMissed = useCallback(async (activeToken: string) => {
     if (finishingRef.current) return;
     finishingRef.current = true;
+    finishRetryCountRef.current += 1;
     try {
       const resp = await fetch('/api/daily/finish', {
         method: 'POST',
@@ -282,14 +288,20 @@ export function DailyChallengeScreen({
         body: JSON.stringify({ token: activeToken }),
       });
       const data = (await resp.json()) as { result?: DailyResultPayload; error?: string };
+      if (!mountedRef.current) return;
       if (data.result) {
         setSession(null);
         setResult(data.result);
-      } else if (data.error) {
-        setError(data.error);
+      } else {
+        // Back off 2.5s before retrying so flaky mobile networks never spam /api/daily/finish
+        nextFinishRetryAtRef.current = Date.now() + 2500;
+        if (data.error) setError(data.error);
       }
     } catch {
-      setError('Eroare de conexiune la finalizare.');
+      if (mountedRef.current) {
+        nextFinishRetryAtRef.current = Date.now() + 2500;
+        setError('Eroare de conexiune la finalizare.');
+      }
     } finally {
       finishingRef.current = false;
     }
@@ -301,7 +313,14 @@ export function DailyChallengeScreen({
     const id = setInterval(() => {
       const syncedNow = Date.now() + clockOffsetMs;
       setNowMs(syncedNow);
-      if (syncedNow >= session.endsAt && !finishingRef.current) {
+      // Allow a brief 350ms settle beat + never cut off an in-flight buzzer-beater guess
+      if (
+        syncedNow >= session.endsAt + 350 &&
+        !submittingRef.current &&
+        !finishingRef.current &&
+        finishRetryCountRef.current < 4 &&
+        Date.now() >= nextFinishRetryAtRef.current
+      ) {
         void handleFinishMissed(session.token);
       }
     }, 60);
@@ -337,6 +356,7 @@ export function DailyChallengeScreen({
     if (!cleaned) return;
 
     setSubmitting(true);
+    submittingRef.current = true;
     try {
       const resp = await fetch('/api/daily/guess', {
         method: 'POST',
@@ -383,6 +403,7 @@ export function DailyChallengeScreen({
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Eroare de conexiune.');
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };

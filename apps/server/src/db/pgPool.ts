@@ -19,6 +19,9 @@ export function getSharedPgPool(connectionString: string): Pool {
     connectionTimeoutMillis: 10_000,
     ssl: isLocal ? undefined : { rejectUnauthorized: true },
   });
+  pool.on('error', (err) => {
+    console.error('[pgPool] Unexpected idle client error:', err.message);
+  });
   sharedPools.set(connectionString, pool);
   return pool;
 }

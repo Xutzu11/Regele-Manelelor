@@ -210,11 +210,10 @@ export function DailyResultView({
         await ensureShareCard(showSongOnCard);
         setShareOpen(true);
       } catch {
-        try {
-          await navigator.clipboard.writeText(buildDailyShareText(result, streak.currentStreak));
+        if (await copyTextToClipboard(buildDailyShareText(result, streak.currentStreak))) {
           setCopiedText(true);
           setTimeout(() => setCopiedText(false), 2000);
-        } catch {}
+        }
       }
     } finally {
       setGeneratingCard(false);

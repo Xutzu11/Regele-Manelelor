@@ -415,7 +415,7 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
       .catch(() => {
         needsGestureResumeRef.current = true;
       });
-  }, [shouldPlay, phase, audioUrl, audioOffsetSec, muted, room?.round?.startedAt]);
+  }, [shouldPlay, phase, audioUrl, audioOffsetSec, muted, flashSilent, room?.round?.startedAt]);
 
   // Automatically resync & resume when returning to the tab OR on the very first touch/key if browser held autoplay
   useEffect(() => {

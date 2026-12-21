@@ -202,8 +202,13 @@ export function registerRoomSocket(
     socket.on('room:start', async (ack?: (res: RoomActionAck) => void) => {
       const room = roomManager.getRoomForSocket(socket.id);
       if (!room) return ack?.({ ok: false, error: 'Nu ești într-o cameră.' });
-      const res = await room.startGame(socket.id);
-      ack?.(res);
+      try {
+        const res = await room.startGame(socket.id);
+        ack?.(res);
+      } catch (err) {
+        console.error('[socket] room:start error:', err);
+        ack?.({ ok: false, error: 'Nu s-a putut porni jocul. Încearcă din nou.' });
+      }
     });
 
     socket.on('room:next-round', (ack?: (res: RoomActionAck) => void) => {

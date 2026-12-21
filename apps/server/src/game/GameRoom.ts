@@ -490,6 +490,9 @@ export class GameRoom {
       this.currentPrepared = firstPrepared;
       this.startCountdownForCurrent();
       return { ok: true };
+    } catch (err) {
+      console.error(`[GameRoom ${this.code}] startGame error:`, err);
+      return { ok: false, error: 'Nu s-a putut porni jocul. Încearcă din nou.' };
     } finally {
       this.isStarting = false;
     }
@@ -564,7 +567,7 @@ export class GameRoom {
     const now = Date.now();
     if (player.frozenUntil && now < player.frozenUntil) {
       const secs = Math.ceil((player.frozenUntil - now) / 1000);
-      return { ok: false, error: `Ești înghețat încă ${secs}s!` };
+      return { ok: false, error: `Ai Sechestru încă ${secs}s!` };
     }
     if (now - player.lastGuessAtMs < GUESS_COOLDOWN_MS) {
       return { ok: false, error: 'Prea repede! Încearcă din nou.' };
@@ -628,7 +631,7 @@ export class GameRoom {
 
     const now = Date.now();
     if (player.frozenUntil && now < player.frozenUntil) {
-      return { ok: false, error: 'Ești înghețat! Așteaptă să expire blocarea.' };
+      return { ok: false, error: 'Ai Sechestru! Așteaptă să expire blocarea.' };
     }
     const availableOptions = player.privateState.options ?? this.currentRoundOptions;
     if (!availableOptions || !availableOptions.includes(chosenOption)) {
@@ -1054,7 +1057,10 @@ export class GameRoom {
             : FLASH_ANSWER_MS
           : this.settings.roundDurationSec * 1000;
       const totalRounds = Math.min(this.settings.roundsCount, this.songPool.length);
-      const isOptionRound = Boolean(this.currentRoundOptions || self?.privateState.options);
+      const isOptionRound = Boolean(
+        this.currentRoundOptions ||
+          (self?.privateState.options && this.settings.gameMode !== 'classic')
+      );
       const wrongPenaltyFactor =
         this.currentRoundType === 'true_false' ? 1 : isOptionRound ? 0.3 : 0;
       const rewardMultiplier = 1;
@@ -1587,6 +1593,11 @@ export class GameRoom {
 
       this.currentPrepared = next;
       this.startCountdownForCurrent();
+    } catch (err) {
+      console.error(`[GameRoom ${this.code}] advanceAfterReveal error:`, err);
+      if (gen === this.gameGeneration && this.phase === 'reveal') {
+        this.enterPodiumPhase();
+      }
     } finally {
       this.isAdvancing = false;
     }

@@ -162,7 +162,7 @@ describe('GameRoom Engine', () => {
     // Host cannot guess while frozen
     const blockedGuess = room.submitGuess('sock-1', 'anything');
     assert.equal(blockedGuess.ok, false);
-    assert.ok(blockedGuess.error?.includes('înghețat'));
+    assert.ok(blockedGuess.error?.includes('Sechestru'));
 
     // Clear host freeze and let Host guess correctly
     hostRes.player.frozenUntil = null;

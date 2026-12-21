@@ -182,6 +182,13 @@ export function useGameSession() {
     };
 
     const onDisconnect = () => {
+      if (settingsFlushTimerRef.current) {
+        clearTimeout(settingsFlushTimerRef.current);
+        settingsFlushTimerRef.current = null;
+      }
+      pendingSettingsPatchRef.current = {};
+      optimisticSettingsRef.current = null;
+      inFlightSettingsRef.current = 0;
       setSocketConnected(false);
       setStarting(false);
       setLoading(false);
@@ -295,14 +302,16 @@ export function useGameSession() {
       pendingSettingsPatchRef.current = {};
       inFlightSettingsRef.current += 1;
 
-      getSocket().emit('room:settings', patchToSend, (res: RoomActionAck) => {
-        inFlightSettingsRef.current = Math.max(0, inFlightSettingsRef.current - 1);
-        if (inFlightSettingsRef.current === 0 && !settingsFlushTimerRef.current) {
-          optimisticSettingsRef.current = null;
-        }
-        if (!res.ok && res.error) pushToast('error', res.error);
-        onDone?.();
-      });
+      getSocket()
+        .timeout(8_000)
+        .emit('room:settings', patchToSend, (err: Error | null, res?: RoomActionAck) => {
+          inFlightSettingsRef.current = Math.max(0, inFlightSettingsRef.current - 1);
+          if (inFlightSettingsRef.current === 0 && !settingsFlushTimerRef.current) {
+            optimisticSettingsRef.current = null;
+          }
+          if (!err && res && !res.ok && res.error) pushToast('error', res.error);
+          onDone?.();
+        });
     },
     [pushToast]
   );

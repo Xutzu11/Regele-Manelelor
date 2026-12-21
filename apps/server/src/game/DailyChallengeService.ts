@@ -438,8 +438,14 @@ export class DailyChallengeService {
     // Anti-abuse IP cap (allows households / CG-NAT mobile networks up to maxAttemptsPerIp devices/day)
     const activeBefore = this.activeSessions.get(ipHash);
     if (!activeBefore || activeBefore.dateKey !== dateKey) {
-      const ipCount = await this.store.countAttemptsByClientIp(dateKey, clientIpHash);
-      if (ipCount >= this.maxAttemptsPerIp) {
+      const persistedIpCount = await this.store.countAttemptsByClientIp(dateKey, clientIpHash);
+      let inFlightIpCount = 0;
+      for (const s of this.activeSessions.values()) {
+        if (s.dateKey === dateKey && s.clientIpHash === clientIpHash) {
+          inFlightIpCount += 1;
+        }
+      }
+      if (persistedIpCount + inFlightIpCount >= this.maxAttemptsPerIp) {
         throw new Error('S-a atins limita zilnică de încercări din această rețea.');
       }
     }

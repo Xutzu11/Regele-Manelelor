@@ -219,7 +219,7 @@ export function HomeScreen({
 
             <button
               type="submit"
-              disabled={loading || !name.trim() || (mode === 'join' && roomCode.trim().length < 3)}
+              disabled={loading || (mode === 'join' && Boolean(name.trim()) && roomCode.trim().length < 3)}
               className="btn-gold-24k flex w-full items-center justify-center gap-2 rounded-2xl py-4 text-sm font-extrabold uppercase tracking-widest"
             >
               {loading ? (
