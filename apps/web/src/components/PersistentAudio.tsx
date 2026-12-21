@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PublicRoomSnapshot } from '@regele/shared';
-import { getSharedAudio, isIOSDevice, safeSetVolume } from '../lib/audioUnlock.js';
+import { getSharedAudio, isAppMuted, isIOSDevice, safeSetVolume, setAppMuted } from '../lib/audioUnlock.js';
 import { hangoverAudio } from '../lib/hangoverAudio.js';
+import { podiumAudio } from '../lib/podiumAudio.js';
 import { MuteToggleButton } from './MuteToggleButton.js';
 
 interface PersistentAudioProps {
@@ -19,7 +20,7 @@ const FADE_OUT_MS = 5000;
  * - Cleanly stops on 'lobby' / 'podium'
  */
 export function PersistentAudio({ room }: PersistentAudioProps) {
-  const [muted, setMuted] = useState(false);
+  const [muted, setMuted] = useState(isAppMuted);
   const [isPlaying, setIsPlaying] = useState(false);
   const [audioFailed, setAudioFailed] = useState(false);
 
@@ -230,8 +231,10 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
 
   useEffect(() => {
     const audio = getSharedAudio();
+    setAppMuted(muted);
     audio.muted = muted;
     hangoverAudio.setMuted(muted);
+    podiumAudio.setMuted(muted);
   }, [muted]);
 
   useEffect(() => {

@@ -17,7 +17,7 @@ import type { DailyResultPayload } from '@regele/shared';
 import { PlayerAvatar } from './PlayerAvatar.js';
 import { MuteToggleButton } from './MuteToggleButton.js';
 import { DailyShareModal } from './daily/DailyShareModal.js';
-import { isIOSDevice } from '../lib/audioUnlock.js';
+import { isIOSDevice, setAppMuted } from '../lib/audioUnlock.js';
 import {
   copyTextToClipboard,
   formatAvgSeconds,
@@ -158,6 +158,10 @@ export function DailyResultView({
       }
     };
   }, []);
+
+  useEffect(() => {
+    setAppMuted(muted);
+  }, [muted]);
 
   useDailyLoopAudio(result.song.audioUrl, muted);
 

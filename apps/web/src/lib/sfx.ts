@@ -1,4 +1,4 @@
-import { getSharedAudioContext, resumeSharedAudioContext } from './audioUnlock.js';
+import { getSharedAudioContext, isAppMuted, resumeSharedAudioContext } from './audioUnlock.js';
 
 /**
  * Lightweight Web Audio synthesizer for crisp royal party SFX (zero external audio files needed).
@@ -8,7 +8,7 @@ class SoundEffects {
   public enabled = true;
 
   private ensureContext(): AudioContext | null {
-    if (!this.enabled || typeof window === 'undefined') return null;
+    if (!this.enabled || isAppMuted() || typeof window === 'undefined') return null;
     const ctx = getSharedAudioContext();
     if (!ctx) return null;
     if (ctx.state !== 'running') {

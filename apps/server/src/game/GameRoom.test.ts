@@ -404,10 +404,10 @@ describe('GameRoom Engine', () => {
     const p3 = room.addPlayer('s3', 'Trei', '💎', false);
     assert.ok('player' in p1 && 'player' in p2 && 'player' in p3);
 
-    // Switch to Simplu -> 0 tokens for everyone
+    // Switch to Simplu -> 2 tokens per 10 rounds (Doi Ași + Sechestru)
     room.updateSettings('s1', { gameMode: 'simple' });
-    assert.equal(p1.player.tokensLeft, 0);
-    assert.equal(p2.player.tokensLeft, 0);
+    assert.equal(p1.player.tokensLeft, 2);
+    assert.equal(p2.player.tokensLeft, 2);
 
     await room.startGame('s1');
     // Seed p2 with 500 pts so we can observe the -30% penalty cleanly; p3 stays at 0
@@ -427,9 +427,22 @@ describe('GameRoom Engine', () => {
     assert.equal(snapPlay.round?.roundType, 'song_options');
     assert.equal(snapPlay.round?.options?.length, 4);
     assert.equal(snapPlay.round?.wrongPenaltyFactor, 0.3);
+    // Simplu only allows Doi Ași (fifty_fifty) & Sechestru (freeze)
     assert.equal(room.usePowerUp('s1', 'hint').ok, false);
+    assert.equal(room.usePowerUp('s1', 'tax', p2.player.id).ok, false);
+    assert.equal(room.usePowerUp('s1', 'fifty_fifty').ok, true);
+    const after50 = room.getSnapshotForPlayer(p1.player.id);
+    const eliminated = after50.privateState.eliminatedOptions ?? [];
+    assert.equal(eliminated.length, 2);
 
     const correctTitle = priv.currentPrepared.song.title;
+    assert.equal(eliminated.includes(correctTitle), false);
+    // Eliminated options are rejected by server
+    assert.equal(room.submitOption('s1', eliminated[0]).ok, false);
+    // Sechestru works in Simplu
+    assert.equal(room.usePowerUp('s2', 'freeze', p3.player.id).ok, true);
+    p3.player.frozenUntil = null;
+
     const wrongTitle = snapPlay.round!.options!.find((o) => o !== correctTitle)!;
 
     assert.equal(room.submitOption('s1', correctTitle).ok, true);

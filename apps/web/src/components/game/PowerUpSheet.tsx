@@ -1,13 +1,13 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { Coins, Crown, Lightbulb, ListChecks, Lock, Megaphone, Sparkles, Wine, X } from 'lucide-react';
-import type { PowerUpType, PublicPlayer } from '@regele/shared';
+import type { GameMode, PowerUpType, PublicPlayer } from '@regele/shared';
 import { PlayerAvatar } from '../PlayerAvatar.js';
 import { SABOTAGE_META, type SabotageType } from './gameConstants.js';
 
 interface PowerUpSheetProps {
   open: boolean;
   tokensLeft: number;
-  isChaoticMode: boolean;
+  gameMode: GameMode;
   targetPickerType: SabotageType | null;
   targetableRivals: PublicPlayer[];
   leaderScore: number;
@@ -20,7 +20,7 @@ interface PowerUpSheetProps {
 export function PowerUpSheet({
   open,
   tokensLeft,
-  isChaoticMode,
+  gameMode,
   targetPickerType,
   targetableRivals,
   leaderScore,
@@ -139,7 +139,37 @@ export function PowerUpSheet({
                   ← Înapoi
                 </button>
               </div>
-            ) : isChaoticMode ? (
+            ) : gameMode === 'simple' ? (
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUsePowerUp('fifty_fifty');
+                    onClose();
+                  }}
+                  className="flex flex-col items-start rounded-2xl border border-fuchsia-400/35 bg-fuchsia-950/35 p-3.5 text-left transition-all hover:border-fuchsia-300 active:scale-95"
+                >
+                  <ListChecks className="mb-1.5 h-5 w-5 text-fuchsia-300" />
+                  <span className="text-sm font-extrabold text-[#FBF7EE]">Doi Ași</span>
+                  <span className="mt-0.5 text-[11px] text-[#C8B998]">
+                    Elimină 2 variante greșite
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={targetableRivals.length === 0}
+                  onClick={() => onSelectTargetPicker('freeze')}
+                  className="flex flex-col items-start rounded-2xl border border-slate-400/40 bg-slate-900/55 p-3.5 text-left transition-all hover:border-slate-300 disabled:opacity-40 active:scale-95"
+                >
+                  <Lock className="mb-1.5 h-5 w-5 text-slate-200" />
+                  <span className="text-sm font-extrabold text-[#FBF7EE]">Sechestru</span>
+                  <span className="mt-0.5 text-[11px] text-[#C8B998]">
+                    Blochează un rival 10s
+                  </span>
+                </button>
+              </div>
+            ) : gameMode === 'chaotic' ? (
               <div className="grid grid-cols-2 gap-2.5">
                 <button
                   type="button"

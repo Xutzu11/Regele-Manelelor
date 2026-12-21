@@ -40,6 +40,7 @@ import {
   HOST_TRANSFER_LOBBY_GRACE_MS,
   REVEAL_MS_CHAOTIC,
   REVEAL_MS_CLASSIC,
+  SIMPLE_POWERUPS,
   shuffleArray,
   weightedShuffleByRank,
   type InternalPlayer,
@@ -184,7 +185,6 @@ export class GameRoom {
   }
 
   private computeEffectiveTokens(): number {
-    if (this.settings.gameMode === 'simple') return 0;
     return computeStartingTokens(this.settings.roundsCount, this.settings.powerUpsEnabled);
   }
 
@@ -637,6 +637,9 @@ export class GameRoom {
     if (!availableOptions || !availableOptions.includes(chosenOption)) {
       return { ok: false, error: 'Opțiune invalidă.' };
     }
+    if (player.privateState.eliminatedOptions?.includes(chosenOption)) {
+      return { ok: false, error: 'Această variantă a fost eliminată.' };
+    }
 
     player.chosenOption = chosenOption;
     player.privateState.selectedOption = chosenOption;
@@ -799,9 +802,6 @@ export class GameRoom {
     targetPlayerId?: string
   ): { ok: boolean; error?: string } {
     this.touch();
-    if (this.settings.gameMode === 'simple') {
-      return { ok: false, error: 'Modul Simplu nu folosește șmecherii.' };
-    }
     if (!this.settings.powerUpsEnabled) {
       return { ok: false, error: 'Șmecheriile sunt dezactivate în această cameră.' };
     }
@@ -813,7 +813,11 @@ export class GameRoom {
     }
 
     const allowedSet =
-      this.settings.gameMode === 'chaotic' ? CHAOTIC_POWERUPS : CLASSIC_POWERUPS;
+      this.settings.gameMode === 'simple'
+        ? SIMPLE_POWERUPS
+        : this.settings.gameMode === 'chaotic'
+          ? CHAOTIC_POWERUPS
+          : CLASSIC_POWERUPS;
     if (!allowedSet.has(type)) {
       return { ok: false, error: 'Această șmecherie nu este disponibilă în modul curent.' };
     }
@@ -998,6 +1002,25 @@ export class GameRoom {
       player.powerUpsUsedTotal++;
       player.privateState.usedPowerUpThisRound = true;
       player.privateState.options = options;
+      this.callbacks.onBroadcastState(this);
+      return { ok: true };
+    }
+
+    if (type === 'fifty_fifty') {
+      if (
+        !this.currentRoundOptions ||
+        this.currentRoundOptions.length < 4 ||
+        !this.currentCorrectOption
+      ) {
+        return { ok: false, error: 'Nu poți folosi Doi Ași în această rundă.' };
+      }
+      const wrongOptions = shuffleArray(
+        this.currentRoundOptions.filter((opt) => opt !== this.currentCorrectOption)
+      );
+      player.tokensLeft--;
+      player.powerUpsUsedTotal++;
+      player.privateState.usedPowerUpThisRound = true;
+      player.privateState.eliminatedOptions = wrongOptions.slice(0, 2);
       this.callbacks.onBroadcastState(this);
       return { ok: true };
     }

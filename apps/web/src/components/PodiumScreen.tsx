@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import confetti from 'canvas-confetti';
 import { ListMusic, RotateCcw } from 'lucide-react';
 import { parseAvatar, type PublicRoomSnapshot } from '@regele/shared';
+import { isAppMuted, setAppMuted } from '../lib/audioUnlock.js';
 import { podiumAudio } from '../lib/podiumAudio.js';
 import { PlayerAvatar } from './PlayerAvatar.js';
 import { MoneyRain } from './MoneyRain.js';
@@ -42,7 +43,7 @@ export function PodiumScreen({
   const [showSecond, setShowSecond] = useState(false);
   const [showFirst, setShowFirst] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
-  const [muted, setMuted] = useState(() => podiumAudio.isMuted());
+  const [muted, setMuted] = useState(isAppMuted);
 
   // Stable key per completed match so players disconnecting/reconnecting on the Podium
   // NEVER restart the 3->2->1 choreography, confetti, or looping victory beat!
@@ -140,22 +141,23 @@ export function PodiumScreen({
     };
   }, [podiumKey, shouldPlayAudio]);
 
-  // Mute victory beat cleanly while phone screen is locked / tab is backgrounded
+  // Keep podiumAudio synced with app mute & temporarily silence while screen is locked/backgrounded
   useEffect(() => {
+    podiumAudio.setMuted(document.visibilityState === 'hidden' ? true : muted);
     const onVisibility = () => {
-      if (document.visibilityState === 'hidden') {
-        podiumAudio.setMuted(true);
-      } else {
-        podiumAudio.setMuted(muted);
-      }
+      podiumAudio.setMuted(document.visibilityState === 'hidden' ? true : muted);
     };
     document.addEventListener('visibilitychange', onVisibility);
-    return () => document.removeEventListener('visibilitychange', onVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      podiumAudio.setMuted(isAppMuted());
+    };
   }, [muted]);
 
   const toggleMute = () => {
     const next = !muted;
     setMuted(next);
+    setAppMuted(next);
     podiumAudio.setMuted(next);
   };
 
@@ -168,7 +170,7 @@ export function PodiumScreen({
 
       {shouldPlayAudio && <MuteToggleButton muted={muted} onToggle={toggleMute} />}
 
-      <div className="relative z-10 mx-auto flex min-h-[100dvh] max-w-xl flex-col justify-between px-4 pb-safe-5 pt-safe-4 sm:pt-5">
+      <div className="relative z-10 mx-auto flex min-h-[100dvh] max-w-xl flex-col justify-between px-4 pb-safe-5 pt-safe-14 sm:pt-5">
       <div>
         {/* Royal Header */}
         <motion.div
@@ -176,14 +178,7 @@ export function PodiumScreen({
           animate={{ opacity: 1, y: 0 }}
           className="mb-3 text-center"
         >
-          <p
-            className={`${
-              shouldPlayAudio ? 'px-24' : 'px-14'
-            } text-[11px] font-bold uppercase tracking-[0.22em] text-[#E6D5A9]/65 truncate`}
-          >
-            {podium.playlistLabel} · {podium.roundsPlayed} runde
-          </p>
-          <h1 className="font-royal mt-1 text-3xl sm:text-4xl font-black tracking-[0.12em] text-gold-24k">
+          <h1 className="font-royal text-3xl sm:text-4xl font-black tracking-[0.12em] text-gold-24k">
             REGELE MANELELOR
           </h1>
         </motion.div>

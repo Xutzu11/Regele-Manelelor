@@ -65,9 +65,8 @@ const GAME_MODES: Array<{
     Icon: ListChecks,
     description: (
       <>
-        Alege numele piesei din{' '}
-        <span className="font-bold text-[#FCE38A]">4 variante</span>,{' '}
-        <span className="font-bold text-[#FCE38A]">fără șmecherii</span>.
+        Alege <span className="font-bold text-[#FCE38A]">numele piesei</span> din{' '}
+        <span className="font-bold text-[#FCE38A]">4 variante</span>.
       </>
     ),
   },
@@ -357,12 +356,10 @@ export function LobbyScreen({
               <span className="text-[11px] font-bold uppercase tracking-wider text-[#E6D5A9]/75">
                 Runde
               </span>
-              {(settings.gameMode ?? 'classic') !== 'simple' && (
-                <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#F5C542]/85">
-                  <Zap className="h-3 w-3 text-[#F5C542]" />
-                  {tokenCount} {tokenCount === 1 ? 'șmecherie' : 'șmecherii'}
-                </span>
-              )}
+              <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#F5C542]/85">
+                <Zap className="h-3 w-3 text-[#F5C542]" />
+                {tokenCount} {tokenCount === 1 ? 'șmecherie' : 'șmecherii'}
+              </span>
             </div>
             <div className="grid grid-cols-4 gap-1 rounded-xl bg-black/40 p-1 border border-white/8">
               {([5, 10, 20, 30] as RoundsCount[]).map((r) => (

@@ -17,7 +17,7 @@ import type {
 } from '@regele/shared';
 import { DailyResultView } from './DailyResultView.js';
 import { MuteToggleButton } from './MuteToggleButton.js';
-import { getSharedAudio, safeSetVolume, unlockMobileAudio } from '../lib/audioUnlock.js';
+import { getSharedAudio, isAppMuted, safeSetVolume, setAppMuted, unlockMobileAudio } from '../lib/audioUnlock.js';
 import { hangoverAudio } from '../lib/hangoverAudio.js';
 import { sfx } from '../lib/sfx.js';
 
@@ -53,7 +53,7 @@ export function DailyChallengeScreen({
   const [error, setError] = useState<string | null>(null);
   const [audioLoadError, setAudioLoadError] = useState(false);
 
-  const [muted, setMuted] = useState(false);
+  const [muted, setMuted] = useState(isAppMuted);
 
   const inputRef = useRef<HTMLInputElement>(null);
   const onBackRef = useRef(onBack);
@@ -140,6 +140,7 @@ export function DailyChallengeScreen({
 
   // Mute sync
   useEffect(() => {
+    setAppMuted(muted);
     getSharedAudio().muted = muted;
   }, [muted]);
 

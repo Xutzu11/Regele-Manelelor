@@ -7,6 +7,15 @@ let sharedAudio: HTMLAudioElement | null = null;
 let sharedAudioCtx: AudioContext | null = null;
 let visibilityBound = false;
 let unlocked = false;
+let appMuted = false;
+
+export function isAppMuted(): boolean {
+  return appMuted;
+}
+
+export function setAppMuted(muted: boolean) {
+  appMuted = muted;
+}
 
 export function isIOSDevice(): boolean {
   if (typeof navigator === 'undefined') return false;

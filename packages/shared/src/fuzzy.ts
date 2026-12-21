@@ -328,9 +328,13 @@ function scoreNormalizedPair(g: string, t: string): number {
 
   const tokScore = 0.72 * recall + 0.28 * precision;
   const blended = 0.45 * cSim + 0.55 * tokScore;
+  const orderAgnostic =
+    tTokens.length >= 3 && matchedContentCount >= 2 && recall >= 0.92 && precision >= 0.88
+      ? tokScore * 0.94
+      : 0;
 
-  // If no-space char similarity itself is very strong (e.g. missing spaces only), allow it
-  return Math.max(blended, compactSim >= 0.86 ? compactSim * 0.97 : 0);
+  // If no-space char similarity or full-word match is very strong, allow it
+  return Math.max(blended, orderAgnostic, compactSim >= 0.86 ? compactSim * 0.97 : 0);
 }
 
 /**

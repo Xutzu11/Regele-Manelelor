@@ -291,7 +291,6 @@ export function GameScreen({
   );
 
   const modeHasPowerUps =
-    room.settings.gameMode !== 'simple' &&
     room.settings.powerUpsEnabled &&
     round?.roundType !== 'flash_options';
 
@@ -597,27 +596,40 @@ export function GameScreen({
             </div>
           )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 sm:gap-2">
-            {options.map((opt, idx) => (
-              <button
-                key={opt}
-                type="button"
-                tabIndex={isGhost ? -1 : undefined}
-                disabled={!isGhost && isFrozen}
-                onClick={isGhost ? undefined : () => onSubmitOption(opt)}
-                className="flex items-center gap-2.5 rounded-2xl border border-[#F5C542]/38 bg-black/50 px-3 py-2.5 text-left text-xs sm:text-sm font-bold text-[#FBF7EE] transition-all hover:border-[#F5C542] hover:bg-[#F5C542]/15 active:scale-[0.98]"
-              >
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#F5C542]/20 text-xs font-extrabold text-[#FCE38A]">
-                  {String.fromCharCode(65 + idx)}
-                </span>
-                <span
-                  className={`line-clamp-2 leading-tight transition-all ${
-                    isHungover ? 'blur-[8.5px] select-none' : ''
+            {options.map((opt, idx) => {
+              const isEliminated = Boolean(room.privateState.eliminatedOptions?.includes(opt));
+              return (
+                <button
+                  key={opt}
+                  type="button"
+                  tabIndex={isGhost || isEliminated ? -1 : undefined}
+                  disabled={isEliminated || (!isGhost && isFrozen)}
+                  onClick={isGhost || isEliminated ? undefined : () => onSubmitOption(opt)}
+                  className={`flex items-center gap-2.5 rounded-2xl border px-3 py-2.5 text-left text-xs sm:text-sm font-bold transition-all ${
+                    isEliminated
+                      ? 'border-white/8 bg-black/20 text-[#C8B998]/35 line-through opacity-35 cursor-not-allowed'
+                      : 'border-[#F5C542]/38 bg-black/50 text-[#FBF7EE] hover:border-[#F5C542] hover:bg-[#F5C542]/15 active:scale-[0.98]'
                   }`}
                 >
-                  {opt}
-                </span>
-              </button>
-            ))}
+                  <span
+                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-xs font-extrabold ${
+                      isEliminated
+                        ? 'bg-white/5 text-[#C8B998]/35'
+                        : 'bg-[#F5C542]/20 text-[#FCE38A]'
+                    }`}
+                  >
+                    {String.fromCharCode(65 + idx)}
+                  </span>
+                  <span
+                    className={`line-clamp-2 leading-tight transition-all ${
+                      isHungover && !isEliminated ? 'blur-[8.5px] select-none' : ''
+                    }`}
+                  >
+                    {opt}
+                  </span>
+                </button>
+              );
+            })}
 
             <button
               type="button"
@@ -1203,7 +1215,7 @@ export function GameScreen({
       <PowerUpSheet
         open={powerUpOpen}
         tokensLeft={self.tokensLeft}
-        isChaoticMode={isChaoticMode}
+        gameMode={room.settings.gameMode ?? 'classic'}
         targetPickerType={targetPickerType}
         targetableRivals={targetableRivals}
         leaderScore={leaderScore}

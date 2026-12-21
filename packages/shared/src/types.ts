@@ -50,6 +50,7 @@ export const PowerUpTypeSchema = z.enum([
   'spam',
   'hint',
   'options',
+  'fifty_fifty',
 ]);
 export type PowerUpType = z.infer<typeof PowerUpTypeSchema>;
 
@@ -243,6 +244,7 @@ export interface GuessEvaluation {
 export interface PrivateRoundState {
   revealedHint?: string;
   options?: string[];
+  eliminatedOptions?: string[];
   selectedOption?: string;
   submittedYear?: number;
   taxTargetName?: string;

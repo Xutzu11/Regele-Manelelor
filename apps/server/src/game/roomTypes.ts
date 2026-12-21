@@ -74,6 +74,11 @@ export const HOST_TRANSFER_LOBBY_GRACE_MS = 6_000;
 export const HOST_TRANSFER_GAME_GRACE_MS = 20_000;
 export const EMPTY_ROOM_ABORT_MS = 30_000;
 
+export const SIMPLE_POWERUPS: ReadonlySet<PowerUpType> = new Set([
+  'fifty_fifty',
+  'freeze',
+]);
+
 export const CLASSIC_POWERUPS: ReadonlySet<PowerUpType> = new Set([
   'options',
   'hint',

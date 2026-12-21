@@ -206,4 +206,15 @@ describe('Romanian Fuzzy Song Matching Engine', () => {
       'correct'
     );
   });
+
+  it('accepts reordered words when all content words match strongly', () => {
+    assert.equal(
+      evaluateSongGuess('imi bate soarele in fata', {
+        title: 'Soarele îmi bate în față',
+        aliases: [],
+        artists: ['Nicolae Guță'],
+      }).status,
+      'correct'
+    );
+  });
 });

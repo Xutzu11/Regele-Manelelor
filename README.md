@@ -16,7 +16,7 @@ Create a room with a 4-character code, invite link, or scannable QR code. Before
   - **Mod Online (Remote):** Synchronized playback on every player's phone.
 
 ### Game Modes
-1. **Simplu** — Pick the song title from 4 choices (plus a safe *Nu știu* pass). Wrong choices carry a `−30%` penalty (score floor `0`); votes are revealed after each round. No power-ups.
+1. **Simplu** — Pick the song title from 4 choices (plus a safe *Nu știu* pass). Wrong choices carry a `−30%` penalty (score floor `0`); votes are revealed after each round. Includes 2 power-ups (**Doi Ași** and **Sechestru**).
 2. **Clasic** — Type the song title freely with smart Romanian fuzzy matching. Includes 4 tactical power-ups (2 helpers + 2 sabotages) and no negative-point penalties.
 3. **Haotic** — Every round draws a surprise challenge type from a balanced shuffle bag:
    - Classic Song Guess (typing) / 4-Choice Song Guess
@@ -27,9 +27,10 @@ Create a room with a 4-character code, invite link, or scannable QR code. Before
 
 ### Power-Ups (*Șmecherii*)
 Players receive 2 tokens per 10 rounds (max 1 power-up per round):
+- **Doi Ași** *(Simplu)* — Eliminates 2 wrong choices privately (50/50).
 - **Patru Ași** *(Clasic)* — Reveals 4 song title choices privately (1 final pick, no point penalty if wrong).
 - **La Ureche** *(Clasic)* — Reveals ~45% of the letters in the title privately.
-- **Sechestru** *(Clasic & Haotic)* — Locks a rival's controls behind iron bars for 10s (stackable across multiple attackers).
+- **Sechestru** *(Simplu, Clasic & Haotic)* — Locks a rival's controls behind iron bars for 10s (stackable across multiple attackers).
 - **Taxă de Rege** *(Clasic & Haotic)* — Secretly claims a rival's round points (supports equal splits, transitive chains `C → A → B`, backfires on negative scores in Haotic, and `0 pt` cancellation on cycles).
 - **Mahmureală** *(Haotic)* — Blurs text with dizzy multi-vision visuals and real-time Web Audio distortion (lowpass muffle, cavern echo, stereo pan, pitch wobble) for 15s.
 - **Fără Număr!** *(Haotic)* — Floods a rival's screen with 10 dedication pop-ups (5 immediately + 5 after 1s) that must be dismissed to answer.
