@@ -80,7 +80,7 @@ export function DailyShareModal({
                   <span
                     className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
                       showSongOnCard
-                        ? 'translate-x-[17px] bg-[#160C02]'
+                        ? 'translate-x-[18px] bg-[#160C02]'
                         : 'translate-x-[2px] bg-[#C8B998]/80'
                     }`}
                   />

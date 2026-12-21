@@ -92,7 +92,7 @@ const GAME_MODES: Array<{
         <span className="font-bold text-[#FCE38A]">piesa</span>,{' '}
         <span className="font-bold text-[#FCE38A]">artistul</span>,{' '}
         <span className="font-bold text-[#FCE38A]">anul</span> și descoperă{' '}
-        <span className="font-bold text-[#FCE38A]">provocări speciale</span>..
+        <span className="font-bold text-[#FCE38A]">provocări speciale</span>.
       </>
     ),
   },
