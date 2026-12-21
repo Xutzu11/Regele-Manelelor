@@ -7,7 +7,7 @@ import {
   type Difficulty,
   type PlaylistSummary,
 } from '@regele/shared';
-import { getArtistWeight } from './artistWeights.js';
+import { getArtistSortRank, getArtistWeight } from './artistWeights.js';
 
 export function computeDifficultyPoolSize(totalCount: number, difficulty: Difficulty): number {
   if (difficulty === 'hits' && totalCount > 30) {
@@ -280,12 +280,28 @@ export class CatalogRepository implements ICatalogRepository {
       });
     }
 
-    summaries.sort(
-      (a, b) =>
+    summaries.sort((a, b) => {
+      const aIsArtist = a.category === 'artist';
+      const bIsArtist = b.category === 'artist';
+      if (aIsArtist && bIsArtist) {
+        const rankA = getArtistSortRank(a.name);
+        const rankB = getArtistSortRank(b.name);
+        return (
+          rankB.weight - rankA.weight ||
+          rankA.tierOrder - rankB.tierOrder ||
+          b.songCount - a.songCount ||
+          a.name.localeCompare(b.name, 'ro')
+        );
+      }
+      if (aIsArtist !== bIsArtist) {
+        return aIsArtist ? 1 : -1;
+      }
+      return (
         a.sortOrder - b.sortOrder ||
         b.songCount - a.songCount ||
         a.name.localeCompare(b.name, 'ro')
-    );
+      );
+    });
 
     this.playlistsCache = [
       {

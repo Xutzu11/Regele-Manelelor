@@ -27,6 +27,7 @@ export default function App() {
 function GameApp() {
   useVisualViewport();
   const [homeView, setHomeView] = useState<'home' | 'daily'>('home');
+  const [dailyHideReport, setDailyHideReport] = useState(false);
   const game = useGameSession();
   const { room, profile } = game;
 
@@ -63,6 +64,14 @@ function GameApp() {
   }
 
   const selfPlayer = room?.players.find((p) => p.id === room.selfPlayerId);
+  const hasActiveSabotagePill = Boolean(
+    room?.phase === 'playing' &&
+      selfPlayer &&
+      !selfPlayer.hasGuessedCurrent &&
+      !selfPlayer.lockedOutCurrent &&
+      ((selfPlayer.hangoverUntil && selfPlayer.hangoverUntil > Date.now() + game.clockOffsetMs) ||
+        (room.privateState.spamBursts && room.privateState.spamBursts.length > 0))
+  );
   const reportContext: ReportContextSnapshot = !room
     ? {
         contextScreen: homeView === 'daily' ? 'daily' : 'home',
@@ -100,14 +109,18 @@ function GameApp() {
           >
             <div className="inline-flex items-center gap-2 rounded-full border border-[#F5C542]/45 bg-[#160D28]/95 px-4 py-1.5 text-xs font-bold text-[#FCE38A] shadow-xl backdrop-blur-md">
               <span className="h-2 w-2 rounded-full bg-[#F5C542] animate-ping" />
-              Se conectează la masa regală...
+              Se reconectează...
             </div>
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* Live Royal Toast Notifications */}
-      <div className="pointer-events-none fixed inset-x-0 top-safe-14 z-40 flex flex-col items-center gap-1.5 px-4">
+      {/* Live Royal Toast Notifications (slides cleanly below sabotage pills so they never overlap) */}
+      <div
+        className={`pointer-events-none fixed inset-x-0 z-40 flex flex-col items-center gap-1.5 px-4 transition-[top] duration-200 ${
+          hasActiveSabotagePill ? 'top-safe-24' : 'top-safe-14'
+        }`}
+      >
         <AnimatePresence>
           {game.toasts.map((t) => (
             <motion.div
@@ -117,12 +130,14 @@ function GameApp() {
               exit={{ opacity: 0, y: -10, scale: 0.94 }}
               className={`max-w-sm rounded-full border px-4 py-1.5 text-center text-xs font-extrabold shadow-xl backdrop-blur-md ${
                 t.type === 'freeze'
-                  ? 'border-cyan-300/60 bg-cyan-950/90 text-cyan-100'
-                  : t.type === 'guess'
-                    ? 'border-[#F5C542]/55 bg-[#1B1030]/92 text-[#FCE38A]'
-                    : t.type === 'error'
-                      ? 'border-rose-400/60 bg-rose-950/90 text-rose-100'
-                      : 'border-white/20 bg-black/80 text-white'
+                  ? 'border-slate-300/45 bg-[#191D28]/95 text-slate-100'
+                  : t.type === 'hangover'
+                    ? 'border-purple-400/55 bg-[#23103A]/95 text-purple-100'
+                    : t.type === 'guess'
+                      ? 'border-[#F5C542]/55 bg-[#1B1030]/92 text-[#FCE38A]'
+                      : t.type === 'error'
+                        ? 'border-rose-400/60 bg-rose-950/90 text-rose-100'
+                        : 'border-white/20 bg-black/80 text-white'
               }`}
             >
               {t.text}
@@ -137,7 +152,9 @@ function GameApp() {
           <DailyChallengeScreen
             playerName={profile.playerName}
             avatar={profile.avatar}
+            onHideReportChange={setDailyHideReport}
             onBack={() => {
+              setDailyHideReport(false);
               setHomeView('home');
               game.refreshDailyBadge();
             }}
@@ -201,7 +218,7 @@ function GameApp() {
 
       <ReportProblemButton
         context={reportContext}
-        hideTrigger={room?.phase === 'countdown'}
+        hideTrigger={room?.phase === 'countdown' || (!room && homeView === 'daily' && dailyHideReport)}
       />
     </div>
   );

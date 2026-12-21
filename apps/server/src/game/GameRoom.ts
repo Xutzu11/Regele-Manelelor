@@ -928,7 +928,7 @@ export class GameRoom {
           ? Math.round(HANGOVER_DURATION_MS / 1000)
           : Math.round(Math.max(50, (target.hangoverUntil ?? now) - now) / 1000);
       this.callbacks.onToast(this.code, {
-        type: 'freeze',
+        type: 'hangover',
         text: `${player.name} i-a dat Mahmureală lui ${target.name} (${totalSecs}s)!`,
       });
       this.callbacks.onBroadcastState(this);

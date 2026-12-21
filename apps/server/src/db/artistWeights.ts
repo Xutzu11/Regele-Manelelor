@@ -122,6 +122,16 @@ const TIER_7 = new Set([
 const COLIND_PATTERN =
   /\b(colind|colinde|colindam|craciun|lerui|domn\s+domn|mos\s+craciun|steaua\s+sus|florile\s+dalbe|betleem|iesle|iisus|isus|hristos|plugusor|sorcova)\b/i;
 
+const ARTIST_TIER_ORDER = new Map<string, number>();
+[TIER_1, TIER_2, TIER_3, TIER_4, TIER_5, TIER_6, TIER_7].forEach((tierSet) => {
+  let idx = 0;
+  for (const name of tierSet) {
+    if (!ARTIST_TIER_ORDER.has(name)) {
+      ARTIST_TIER_ORDER.set(name, idx++);
+    }
+  }
+});
+
 function scoreSingleArtist(rawName: string): number {
   const norm = normalizeRomanian(rawName);
   if (!norm) return TIER_WEIGHTS.T7;
@@ -133,6 +143,17 @@ function scoreSingleArtist(rawName: string): number {
   if (TIER_6.has(norm)) return TIER_WEIGHTS.T6;
   if (TIER_7.has(norm)) return TIER_WEIGHTS.T7;
   return TIER_WEIGHTS.T7;
+}
+
+/**
+ * Returns the curated T1->T7 weight and within-tier order for sorting artist playlists in Lobby.
+ */
+export function getArtistSortRank(rawName: string): { weight: number; tierOrder: number } {
+  const norm = normalizeRomanian(rawName);
+  return {
+    weight: scoreSingleArtist(rawName),
+    tierOrder: norm ? (ARTIST_TIER_ORDER.get(norm) ?? Number.MAX_SAFE_INTEGER) : Number.MAX_SAFE_INTEGER,
+  };
 }
 
 /**

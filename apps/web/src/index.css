@@ -37,6 +37,7 @@
 .pb-safe-6 { padding-bottom: calc(var(--sab) + 1.5rem); }
 .top-safe-3 { top: calc(var(--sat) + 0.75rem); }
 .top-safe-14 { top: calc(var(--sat) + 3.5rem); }
+.top-safe-24 { top: calc(var(--sat) + 5.75rem); }
 
 /* Visual-viewport height utilities (shrinks cleanly on iOS when virtual keyboard opens) */
 .h-vvh { height: var(--vvh, 100dvh); }

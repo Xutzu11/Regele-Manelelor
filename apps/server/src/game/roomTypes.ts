@@ -57,7 +57,7 @@ export interface RoomEventCallbacks {
   onBroadcastState: (room: GameRoom) => void;
   onToast: (
     roomCode: string,
-    payload: { type: 'info' | 'freeze' | 'guess' | 'error'; text: string }
+    payload: { type: 'info' | 'freeze' | 'hangover' | 'guess' | 'error'; text: string }
   ) => void;
   onPlayerFeedback: (socketId: string, evaluation: GuessEvaluation) => void;
 }

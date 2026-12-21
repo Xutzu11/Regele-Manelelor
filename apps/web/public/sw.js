@@ -20,7 +20,7 @@ const OFFLINE_HTML = `<!doctype html>
 <body>
   <div class="card">
     <h1>Fără conexiune</h1>
-    <p>Verifică internetul și reîncearcă să intri la masa regală.</p>
+    <p>Verifică internetul și reîncearcă.</p>
     <button onclick="location.reload()">Reîncearcă</button>
   </div>
 </body>

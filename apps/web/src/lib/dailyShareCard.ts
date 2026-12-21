@@ -247,20 +247,16 @@ export async function generateDailyShareCard(
     artistY = textCursorY + 46;
     ctx.fillText(truncateText(ctx, artistLine, maxTextW), cx, artistY);
   } else {
-    // Spoiler-Free Mystery Showcase
-    ctx.font = `800 38px ${FONT_DISPLAY}`;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#FBF7EE';
-    drawTrackedText(ctx, `PIESA ZILEI #${dayNumber}`, cx, textCursorY, 3.2);
-
+    // Spoiler-Free Mystery Showcase (no duplicate day number — already shown in header pill)
     const teaser = attempt.guessed
       ? 'POȚI SĂ O GHICEȘTI MAI REPEDE?'
       : 'TU O RECUNOȘTI DIN PRIMELE SECUNDE?';
-    ctx.font = `700 22px ${FONT_SANS}`;
-    ctx.fillStyle = 'rgba(252, 227, 138, 0.85)';
-    artistY = textCursorY + 46;
-    drawTrackedText(ctx, teaser, cx, artistY, 1.8);
+    ctx.font = `700 24px ${FONT_SANS}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'rgba(252, 227, 138, 0.88)';
+    artistY = textCursorY + 14;
+    drawTrackedText(ctx, teaser, cx, artistY, 2.0);
   }
 
   // Decorative Gold Divider

@@ -176,7 +176,11 @@ export function PodiumScreen({
           animate={{ opacity: 1, y: 0 }}
           className="mb-3 text-center"
         >
-          <p className="px-16 text-[11px] font-bold uppercase tracking-[0.22em] text-[#E6D5A9]/65 truncate">
+          <p
+            className={`${
+              shouldPlayAudio ? 'px-24' : 'px-14'
+            } text-[11px] font-bold uppercase tracking-[0.22em] text-[#E6D5A9]/65 truncate`}
+          >
             {podium.playlistLabel} · {podium.roundsPlayed} runde
           </p>
           <h1 className="font-royal mt-1 text-3xl sm:text-4xl font-black tracking-[0.12em] text-gold-24k">
@@ -471,7 +475,7 @@ export function PodiumScreen({
               className="flex items-center justify-center gap-1.5 rounded-2xl border border-[#F5C542]/45 bg-black/45 py-3.5 text-xs sm:text-sm font-bold text-[#FCE38A] hover:bg-[#F5C542]/15 active:scale-98 disabled:opacity-50"
             >
               <ListMusic className="h-4 w-4" />
-              Schimbă Playlist-ul
+              Înapoi în Lobby
             </button>
           </div>
         ) : (

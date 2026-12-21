@@ -110,7 +110,7 @@ export function PowerUpSheet({
                             <div className="flex items-center gap-2 text-[11px] text-[#D8C9A4]/80">
                               <span>{rival.score.toLocaleString('ro-RO')} pct</span>
                               {rivalFrozenSec > 0 && (
-                                <span className="font-bold text-cyan-300">
+                                <span className="font-bold text-slate-300">
                                   · Sechestru {rivalFrozenSec}s
                                 </span>
                               )}

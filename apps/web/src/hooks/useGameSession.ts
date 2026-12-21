@@ -25,7 +25,7 @@ import { getActiveDailyStreak, recordDailyOutcome } from '../lib/dailyStreak.js'
 
 export interface RoomToast {
   id: number;
-  type: 'info' | 'freeze' | 'guess' | 'error';
+  type: 'info' | 'freeze' | 'hangover' | 'guess' | 'error';
   text: string;
 }
 

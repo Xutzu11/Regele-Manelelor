@@ -41,7 +41,7 @@ export const SPAM_HEADLINES = [
   'DEDICAȚIE SPECIALĂ!',
   'SĂ CÂNTE FORMAȚIA!',
   'DIN SUFLET ȘI VALOARE!',
-  'LA MULTI ANI, BOSS!',
+  'LA MULȚI ANI, BOSS!',
 ];
 
 export const SABOTAGE_META: Record<
@@ -105,6 +105,6 @@ export function getRoundChallengeMeta(roundType: RoundType) {
       return { title: 'Rundă Fulger', placeholder: '', Icon: Zap };
     case 'song_classic':
     default:
-      return { title: 'Ghicește Piesa', placeholder: 'Numele manelei...', Icon: Music };
+      return { title: 'Ghicește Piesa', placeholder: 'Numele piesei...', Icon: Music };
   }
 }

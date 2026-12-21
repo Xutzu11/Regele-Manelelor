@@ -280,19 +280,19 @@ export function DailyResultView({
 
       <div className="mx-auto flex min-h-[100dvh] max-w-xl flex-col px-4 pb-safe-6 pt-safe-3">
       {/* Top Bar (Mute + Report sit absolute top-right) */}
-      <div className={`mb-4 flex items-center justify-between gap-2 ${song.audioUrl ? 'pr-24' : 'pr-12'}`}>
+      <div className={`mb-4 flex items-center justify-between gap-2 ${song.audioUrl ? 'pr-[84px]' : 'pr-12'}`}>
         <button
           type="button"
           onClick={onBack}
-          className="flex h-9 items-center gap-1.5 rounded-xl border border-white/12 bg-black/35 px-3 text-xs font-bold text-[#E6D5A9] transition-colors hover:border-[#F5C542]/45 hover:text-[#FCE38A] active:scale-95"
+          className="flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-white/12 bg-black/35 px-3 text-xs font-bold text-[#E6D5A9] transition-colors hover:border-[#F5C542]/45 hover:text-[#FCE38A] active:scale-95"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           Înapoi
         </button>
 
-        <div className="flex items-center gap-2 rounded-full border border-[#F5C542]/40 bg-[#F5C542]/12 px-3 py-1.5">
-          <Crown className="h-3.5 w-3.5 text-[#F5C542]" />
-          <span className="font-royal text-[11px] font-extrabold tracking-[0.12em] text-[#FCE38A]">
+        <div className="flex items-center gap-1.5 rounded-full border border-[#F5C542]/40 bg-[#F5C542]/12 px-2.5 sm:px-3 py-1.5 whitespace-nowrap">
+          <Crown className="h-3.5 w-3.5 shrink-0 text-[#F5C542]" />
+          <span className="font-royal text-[10px] sm:text-[11px] font-extrabold tracking-[0.1em] sm:tracking-[0.12em] text-[#FCE38A]">
             MANEAUA ZILEI #{dayNumber}
           </span>
         </div>
@@ -463,16 +463,13 @@ export function DailyResultView({
         transition={{ delay: 0.14 }}
         className="card-royal mb-5 rounded-3xl p-4"
       >
-        <div className="mb-3 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <span className="flex h-7 w-7 items-center justify-center rounded-xl border border-[#F5C542]/45 bg-[#F5C542]/16 text-[#FCE38A]">
-              <Trophy className="h-3.5 w-3.5" />
-            </span>
-            <h3 className="font-royal text-sm font-black tracking-[0.12em] text-[#FCE38A]">
-              TOP 5 ASTĂZI
-            </h3>
-          </div>
-          <span className="text-[11px] font-semibold text-[#C8B998]/65">Cei mai rapizi</span>
+        <div className="mb-3 flex items-center gap-2">
+          <span className="flex h-7 w-7 items-center justify-center rounded-xl border border-[#F5C542]/45 bg-[#F5C542]/16 text-[#FCE38A]">
+            <Trophy className="h-3.5 w-3.5" />
+          </span>
+          <h3 className="font-royal text-sm font-black tracking-[0.12em] text-[#FCE38A]">
+            TOP 5 ASTĂZI
+          </h3>
         </div>
 
         {top5.length === 0 ? (
@@ -600,13 +597,13 @@ export function DailyResultView({
         )}
       </motion.div>
 
-      {/* Bottom Action Bar */}
-      <div className="mt-auto grid grid-cols-2 gap-2.5">
+      {/* Bottom Primary Share CTA */}
+      <div className="mt-auto">
         <button
           type="button"
           disabled={generatingCard}
           onClick={() => void handleOpenShare()}
-          className="btn-gold-24k flex items-center justify-center gap-1.5 rounded-2xl py-3.5 text-xs sm:text-sm font-extrabold uppercase tracking-wider"
+          className="btn-gold-24k flex w-full items-center justify-center gap-2 rounded-2xl py-3.5 text-xs sm:text-sm font-extrabold uppercase tracking-widest"
         >
           {generatingCard ? (
             <Loader2 className="h-4 w-4 animate-spin" />
@@ -616,15 +613,6 @@ export function DailyResultView({
             <Share2 className="h-4 w-4" />
           )}
           {generatingCard ? 'Se creează...' : copiedText && !shareOpen ? 'Copiat!' : 'Distribuie'}
-        </button>
-
-        <button
-          type="button"
-          onClick={onBack}
-          className="flex items-center justify-center gap-1.5 rounded-2xl border border-[#F5C542]/40 bg-black/45 py-3.5 text-xs sm:text-sm font-bold text-[#FCE38A] transition-colors hover:bg-[#F5C542]/14 active:scale-98"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          Înapoi acasă
         </button>
       </div>
 

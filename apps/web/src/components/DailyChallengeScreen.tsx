@@ -25,6 +25,7 @@ interface DailyChallengeScreenProps {
   playerName: string;
   avatar: string;
   onBack: () => void;
+  onHideReportChange?: (hide: boolean) => void;
 }
 
 /**
@@ -37,6 +38,7 @@ export function DailyChallengeScreen({
   playerName,
   avatar,
   onBack,
+  onHideReportChange,
 }: DailyChallengeScreenProps) {
   const [loading, setLoading] = useState(true);
   const [result, setResult] = useState<DailyResultPayload | null>(null);
@@ -142,6 +144,17 @@ export function DailyChallengeScreen({
     : 0;
   const inCountdown = Boolean(session && countdownRemainingMs > 0);
   const countdownSec = Math.max(1, Math.ceil(countdownRemainingMs / 1000));
+
+  // Hide floating report button during loading spinner & 3-2-1 countdown (matching multiplayer)
+  useEffect(() => {
+    onHideReportChange?.(loading || inCountdown);
+  }, [loading, inCountdown, onHideReportChange]);
+
+  useEffect(() => {
+    return () => {
+      onHideReportChange?.(false);
+    };
+  }, [onHideReportChange]);
 
   // Countdown tick sound (3, 2, 1)
   useEffect(() => {
@@ -605,7 +618,7 @@ export function DailyChallengeScreen({
                 if (error) setError(null);
                 setGuessText(e.target.value);
               }}
-              placeholder="Scrie titlul piesei..."
+              placeholder="Numele piesei..."
               autoComplete="off"
               autoCorrect="off"
               autoCapitalize="off"

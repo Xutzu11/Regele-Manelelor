@@ -11,9 +11,7 @@ import {
   Minus,
   Plus,
   Send,
-  Smartphone,
   Square,
-  Volume2,
   XCircle,
   Zap,
 } from 'lucide-react';
@@ -573,44 +571,29 @@ export function GameScreen({
       return (
         /* 4-Option Multiple-Choice Grid + Translucent 5th "Nu știu" Card */
         <div className={`${cardSurface} rounded-3xl p-2.5 sm:p-3`}>
-          {(!isChaoticMode || modeHasPowerUps) && (
-            <div
-              className={`mb-1.5 flex items-center gap-2 px-1 ${
-                !isChaoticMode ? 'justify-between' : 'justify-end'
-              }`}
-            >
-              {!isChaoticMode && (
-                <span
-                  className={`text-[11px] font-extrabold uppercase tracking-wider text-[#FCE38A] transition-all ${
-                    isHungover ? 'blur-[6px] select-none' : ''
-                  }`}
-                >
-                  Alege piesa
-                </span>
-              )}
-              {modeHasPowerUps && (
-                <button
-                  type="button"
-                  tabIndex={isGhost ? -1 : undefined}
-                  disabled={isGhost || !canUsePowerUp}
-                  onClick={
-                    isGhost
-                      ? undefined
-                      : () => {
-                          setTargetPickerType(null);
-                          setPowerUpOpen(true);
-                        }
-                  }
-                  className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-xs font-extrabold transition-all active:scale-95 ${
-                    canUsePowerUp
-                      ? 'border-[#F5C542]/60 bg-[#F5C542]/20 text-[#FCE38A]'
-                      : 'border-white/10 bg-black/35 text-[#C8B998]/40'
-                  }`}
-                >
-                  <Zap className="h-3.5 w-3.5 text-[#F5C542]" />
-                  <span>{self.tokensLeft}</span>
-                </button>
-              )}
+          {modeHasPowerUps && (
+            <div className="mb-1.5 flex items-center justify-end gap-2 px-1">
+              <button
+                type="button"
+                tabIndex={isGhost ? -1 : undefined}
+                disabled={isGhost || !canUsePowerUp}
+                onClick={
+                  isGhost
+                    ? undefined
+                    : () => {
+                        setTargetPickerType(null);
+                        setPowerUpOpen(true);
+                      }
+                }
+                className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-xs font-extrabold transition-all active:scale-95 ${
+                  canUsePowerUp
+                    ? 'border-[#F5C542]/60 bg-[#F5C542]/20 text-[#FCE38A]'
+                    : 'border-white/10 bg-black/35 text-[#C8B998]/40'
+                }`}
+              >
+                <Zap className="h-3.5 w-3.5 text-[#F5C542]" />
+                <span>{self.tokensLeft}</span>
+              </button>
             </div>
           )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 sm:gap-2">
@@ -746,7 +729,7 @@ export function GameScreen({
               spellCheck={false}
               enterKeyHint="send"
               placeholder={
-                isHungover ? '••••••••••••' : challengeMeta.placeholder || 'Numele manelei...'
+                isHungover ? '••••••••••••' : challengeMeta.placeholder || 'Numele piesei...'
               }
               className={`h-14 min-w-0 flex-1 rounded-2xl border border-[#F5C542]/40 bg-[#120920]/95 px-4 text-base font-semibold text-[#FBF7EE] placeholder:text-[#A99B7D]/55 focus:border-[#F5C542] focus:outline-none focus:ring-2 focus:ring-[#F5C542]/25 ${
                 isHungover ? 'hangover-input-mask' : ''
@@ -793,19 +776,26 @@ export function GameScreen({
           className="relative flex min-h-vvh flex-col items-center justify-center px-6 text-center"
         >
           {isHost && (
-            <div className="absolute top-safe-3 left-3.5 z-40">
-              <button
-                type="button"
-                onClick={handleEndClick}
-                className={`flex h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-bold backdrop-blur-md transition-all active:scale-95 ${
-                  confirmEnd
-                    ? 'border-rose-400 bg-rose-600/90 text-white'
-                    : 'border-white/15 bg-black/45 text-[#C8B998] hover:border-rose-400/50 hover:text-rose-200'
+            <div className="pointer-events-none absolute inset-x-0 top-safe-3 z-40">
+              <div
+                className={`mx-auto flex max-w-xl items-center justify-end px-3.5 ${
+                  round.shouldPlayAudio ? 'pr-16' : ''
                 }`}
               >
-                <Square className="h-3 w-3 fill-current" />
-                {confirmEnd ? 'Sigur?' : 'Încheie'}
-              </button>
+                <button
+                  type="button"
+                  onClick={handleEndClick}
+                  title="Încheie jocul"
+                  className={`pointer-events-auto flex h-9 items-center gap-1 rounded-xl border px-2.5 text-xs font-bold backdrop-blur-md transition-all active:scale-95 ${
+                    confirmEnd
+                      ? 'border-rose-400 bg-rose-600/90 text-white'
+                      : 'border-white/12 bg-black/40 text-[#C8B998]/85 hover:border-rose-400/50 hover:text-rose-200'
+                  }`}
+                >
+                  <Square className="h-3 w-3 fill-current" />
+                  {confirmEnd ? 'Sigur?' : 'Încheie'}
+                </button>
+              </div>
             </div>
           )}
 
@@ -845,20 +835,6 @@ export function GameScreen({
               </motion.div>
             </AnimatePresence>
           </div>
-
-          <p className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-[#E6D5A9]/80">
-            {round.shouldPlayAudio ? (
-              <>
-                <Volume2 className="h-4 w-4 text-[#F5C542]" />
-                Pregătește boxa!
-              </>
-            ) : (
-              <>
-                <Smartphone className="h-4 w-4 text-[#F5C542]" />
-                Ascultă și fii gata!
-              </>
-            )}
-          </p>
         </motion.div>
       ) : (
         <motion.div
@@ -1110,9 +1086,7 @@ export function GameScreen({
               </span>
             </div>
             <p className="mt-1 text-xs text-[#E6D5A9]/80">
-              {round.shouldPlayAudio
-                ? 'Muzica continuă pentru ceilalți jucători...'
-                : 'Așteptăm să ghicească și ceilalți...'}
+              Așteptăm ceilalți jucători...
             </p>
           </motion.div>
         ) : room.privateState.taxTargetName ? (

@@ -92,7 +92,7 @@ const GAME_MODES: Array<{
         <span className="font-bold text-[#FCE38A]">piesa</span>,{' '}
         <span className="font-bold text-[#FCE38A]">artistul</span>,{' '}
         <span className="font-bold text-[#FCE38A]">anul</span> și descoperă{' '}
-        <span className="font-bold text-[#FCE38A]">provocări speciale</span>.
+        <span className="font-bold text-[#FCE38A]">provocări speciale</span>..
       </>
     ),
   },
@@ -204,7 +204,7 @@ export function LobbyScreen({
   const tokenCount = computeStartingTokens(settings.roundsCount, true);
 
   return (
-    <div className="mx-auto flex min-h-[100dvh] max-w-xl flex-col px-4 pb-24 pt-safe-3">
+    <div className="mx-auto flex min-h-[100dvh] max-w-xl flex-col px-4 pb-[calc(var(--sab)+7rem)] pt-safe-3">
       {/* Minimal Top Bar */}
       <div className="mb-4 flex items-center justify-between pr-12">
         <GoldCrownLogo compact />

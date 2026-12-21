@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { Check, Copy, Download, Eye, EyeOff, Loader2, Share2, X } from 'lucide-react';
+import { Check, Copy, Download, Loader2, Share2, X } from 'lucide-react';
 import type { GeneratedShareCard } from '../../lib/dailyShareCard.js';
 
 interface DailyShareModalProps {
@@ -58,34 +58,34 @@ export function DailyShareModal({
             onClick={(e) => e.stopPropagation()}
             className="relative flex w-full max-w-sm flex-col items-center gap-3"
           >
-            {/* Spoiler Toggle + Close */}
+            {/* Include Song Toggle + Close */}
             <div className="flex w-full items-center justify-between gap-2">
-              <div className="inline-flex items-center rounded-full border border-[#F5C542]/30 bg-[#120822]/95 p-0.5">
-                <button
-                  type="button"
-                  onClick={() => onToggleSpoilerMode(false)}
-                  className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-bold transition-colors ${
-                    !showSongOnCard
-                      ? 'bg-[#F5C542]/22 text-[#FCE38A]'
-                      : 'text-[#C8B998]/70 hover:text-[#FBF7EE]'
-                  }`}
-                >
-                  <EyeOff className="h-3.5 w-3.5" />
-                  Fără spoiler
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onToggleSpoilerMode(true)}
-                  className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-bold transition-colors ${
+              <button
+                type="button"
+                role="switch"
+                aria-checked={showSongOnCard}
+                onClick={() => onToggleSpoilerMode(!showSongOnCard)}
+                className="inline-flex items-center gap-2.5 rounded-full border border-[#F5C542]/30 bg-[#120822]/95 py-1.5 pl-3.5 pr-2 text-xs font-bold transition-colors hover:border-[#F5C542]/55 active:scale-98"
+              >
+                <span className={showSongOnCard ? 'text-[#FCE38A]' : 'text-[#E6D5A9]/80'}>
+                  Include piesa
+                </span>
+                <span
+                  className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors ${
                     showSongOnCard
-                      ? 'bg-[#F5C542]/22 text-[#FCE38A]'
-                      : 'text-[#C8B998]/70 hover:text-[#FBF7EE]'
+                      ? 'border-[#FCE38A]/70 bg-[#F5C542]'
+                      : 'border-white/15 bg-black/55'
                   }`}
                 >
-                  <Eye className="h-3.5 w-3.5" />
-                  Arată piesa
-                </button>
-              </div>
+                  <span
+                    className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
+                      showSongOnCard
+                        ? 'translate-x-[17px] bg-[#160C02]'
+                        : 'translate-x-[2px] bg-[#C8B998]/80'
+                    }`}
+                  />
+                </span>
+              </button>
 
               <button
                 type="button"
