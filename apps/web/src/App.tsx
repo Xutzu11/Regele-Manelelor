@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { PersistentAudio } from './components/PersistentAudio.js';
 import { HomeScreen } from './components/HomeScreen.js';
@@ -29,7 +29,13 @@ function GameApp() {
   const [homeView, setHomeView] = useState<'home' | 'daily'>('home');
   const [dailyHideReport, setDailyHideReport] = useState(false);
   const game = useGameSession();
-  const { room, profile } = game;
+  const { room, profile, refreshDailyBadge } = game;
+
+  const handleBackFromDaily = useCallback(() => {
+    setDailyHideReport(false);
+    setHomeView('home');
+    refreshDailyBadge();
+  }, [refreshDailyBadge]);
 
   if (game.sessionReplaced) {
     return (
@@ -153,11 +159,7 @@ function GameApp() {
             playerName={profile.playerName}
             avatar={profile.avatar}
             onHideReportChange={setDailyHideReport}
-            onBack={() => {
-              setDailyHideReport(false);
-              setHomeView('home');
-              game.refreshDailyBadge();
-            }}
+            onBack={handleBackFromDaily}
           />
         ) : (
           <HomeScreen

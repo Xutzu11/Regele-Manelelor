@@ -56,6 +56,10 @@ export function DailyChallengeScreen({
   const [muted, setMuted] = useState(false);
 
   const inputRef = useRef<HTMLInputElement>(null);
+  const onBackRef = useRef(onBack);
+  onBackRef.current = onBack;
+  const onHideReportChangeRef = useRef(onHideReportChange);
+  onHideReportChangeRef.current = onHideReportChange;
   const finishingRef = useRef(false);
   const submittingRef = useRef(false);
   const finishRetryCountRef = useRef(0);
@@ -96,7 +100,7 @@ export function DailyChallengeScreen({
         if (data.alreadyPlayed && data.result) {
           setResult(data.result);
         } else {
-          onBack();
+          onBackRef.current();
         }
         return;
       }
@@ -128,7 +132,7 @@ export function DailyChallengeScreen({
     } finally {
       if (attemptId === bootAttemptRef.current) setLoading(false);
     }
-  }, [playerName, avatar, onBack]);
+  }, [playerName, avatar]);
 
   useEffect(() => {
     void bootDaily();
@@ -147,14 +151,14 @@ export function DailyChallengeScreen({
 
   // Hide floating report button during loading spinner & 3-2-1 countdown (matching multiplayer)
   useEffect(() => {
-    onHideReportChange?.(loading || inCountdown);
-  }, [loading, inCountdown, onHideReportChange]);
+    onHideReportChangeRef.current?.(loading || inCountdown);
+  }, [loading, inCountdown]);
 
   useEffect(() => {
     return () => {
-      onHideReportChange?.(false);
+      onHideReportChangeRef.current?.(false);
     };
-  }, [onHideReportChange]);
+  }, []);
 
   // Countdown tick sound (3, 2, 1)
   useEffect(() => {
