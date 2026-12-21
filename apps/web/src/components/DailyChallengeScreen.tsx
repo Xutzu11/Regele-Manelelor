@@ -17,9 +17,10 @@ import type {
 } from '@regele/shared';
 import { DailyResultView } from './DailyResultView.js';
 import { MuteToggleButton } from './MuteToggleButton.js';
-import { getSharedAudio, isAppMuted, safeSetVolume, setAppMuted, unlockMobileAudio } from '../lib/audioUnlock.js';
+import { getSharedAudio, isAppMuted, isIOSDevice, safeSetVolume, setAppMuted, unlockMobileAudio } from '../lib/audioUnlock.js';
 import { hangoverAudio } from '../lib/hangoverAudio.js';
 import { sfx } from '../lib/sfx.js';
+import { useLockVisualViewport } from '../hooks/useVisualViewport.js';
 
 interface DailyChallengeScreenProps {
   playerName: string;
@@ -78,6 +79,7 @@ export function DailyChallengeScreen({
     return () => {
       mountedRef.current = false;
       bootAttemptRef.current += 1;
+      hangoverAudio.stopSmoothFadeOut();
       const audio = getSharedAudio();
       audio.pause();
       safeSetVolume(audio, 1);
@@ -142,6 +144,7 @@ export function DailyChallengeScreen({
   useEffect(() => {
     setAppMuted(muted);
     getSharedAudio().muted = muted;
+    hangoverAudio.setMuted(muted);
   }, [muted]);
 
   const countdownRemainingMs = session?.countdownEndsAt
@@ -149,6 +152,8 @@ export function DailyChallengeScreen({
     : 0;
   const inCountdown = Boolean(session && countdownRemainingMs > 0);
   const countdownSec = Math.max(1, Math.ceil(countdownRemainingMs / 1000));
+
+  useLockVisualViewport(Boolean(session && !inCountdown));
 
   // Hide floating report button during loading spinner & 3-2-1 countdown (matching multiplayer)
   useEffect(() => {
@@ -178,6 +183,10 @@ export function DailyChallengeScreen({
     if (!session) return;
     const audio = getSharedAudio();
     hangoverAudio.setEnabled(false);
+    hangoverAudio.stopSmoothFadeOut();
+    if (isIOSDevice()) {
+      hangoverAudio.preloadBufferForUrl(session.audioUrl);
+    }
     audio.pause();
     safeSetVolume(audio, 1);
     audio.preload = 'auto';
@@ -270,7 +279,13 @@ export function DailyChallengeScreen({
       if (Number.isFinite(audio.duration) && audio.duration > 6) {
         const rem = audio.duration - audio.currentTime;
         if (rem <= 5) {
-          safeSetVolume(audio, Math.max(0, rem / 5));
+          if (isIOSDevice()) {
+            if (!hangoverAudio.isFadeOutPlaying()) {
+              hangoverAudio.startSmoothFadeOut(session.audioUrl, audio.currentTime, rem * 1000);
+            }
+          } else {
+            safeSetVolume(audio, Math.max(0, rem / 5));
+          }
         }
       }
     };
@@ -283,7 +298,7 @@ export function DailyChallengeScreen({
     }
     audio.addEventListener('timeupdate', onTimeUpdate);
 
-    setTimeout(() => inputRef.current?.focus(), 100);
+    setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 100);
 
     return () => {
       document.removeEventListener('visibilitychange', onVisibility);
@@ -308,6 +323,7 @@ export function DailyChallengeScreen({
       const data = (await resp.json()) as { result?: DailyResultPayload; error?: string };
       if (!mountedRef.current) return;
       if (data.result) {
+        hangoverAudio.stopSmoothFadeOut();
         setSession(null);
         setResult(data.result);
       } else {
@@ -394,6 +410,7 @@ export function DailyChallengeScreen({
       setFeedback(data.evaluation);
 
       if (data.finished && data.result) {
+        hangoverAudio.stopSmoothFadeOut();
         if (data.evaluation.status === 'correct') {
           sfx.playCorrect();
           confetti({
@@ -411,12 +428,12 @@ export function DailyChallengeScreen({
       if (data.evaluation.status === 'close' || data.evaluation.status === 'artist') {
         sfx.playClose();
         setShakeKey((k) => k + 1);
-        inputRef.current?.focus();
+        inputRef.current?.focus({ preventScroll: true });
       } else {
         sfx.playWrong();
         setGuessText('');
         setShakeKey((k) => k + 1);
-        inputRef.current?.focus();
+        inputRef.current?.focus({ preventScroll: true });
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Eroare de conexiune.');
@@ -493,7 +510,7 @@ export function DailyChallengeScreen({
     const dashOffset = ringCircumference * (1 - progressRatio);
 
     return (
-      <div className="relative h-vvh w-full overflow-y-auto overflow-x-hidden">
+      <div className="relative h-full w-full overflow-y-auto overflow-x-hidden">
         <MuteToggleButton muted={muted} onToggle={() => setMuted((m) => !m)} />
 
         <div className="mx-auto flex min-h-full max-w-xl flex-col justify-between px-3.5 pb-safe-4 pt-safe-3">
@@ -554,16 +571,16 @@ export function DailyChallengeScreen({
             </div>
 
             <div className="pointer-events-none absolute flex h-[36%] w-[36%] flex-col items-center justify-center rounded-full border border-[#FFF4C2]/65 bg-gradient-to-br from-[#FCE38A] via-[#F5C542] to-[#B47812] text-[#140B02] shadow-[0_0_24px_rgba(245,197,66,0.45),inset_0_1px_2px_rgba(255,255,255,0.65)]">
-              <span className="text-3xl sm:text-4xl font-black leading-none tabular-nums">
+              <span className="kb-timer-num text-3xl sm:text-4xl font-black leading-none tabular-nums">
                 {remainingSec}
               </span>
-              <span className="mt-0.5 text-[9px] sm:text-[10px] font-extrabold uppercase tracking-widest opacity-80">
+              <span className="kb-timer-unit mt-0.5 text-[9px] sm:text-[10px] font-extrabold uppercase tracking-widest opacity-80">
                 sec
               </span>
             </div>
           </div>
 
-          <div className="mt-3 flex h-5 items-end gap-1.5">
+          <div className="kb-hide mt-3 flex h-5 items-end gap-1.5">
             {[0, 0.14, 0.28, 0.08, 0.36, 0.18, 0.32, 0.12, 0.24].map((delay, i) => (
               <span
                 key={i}

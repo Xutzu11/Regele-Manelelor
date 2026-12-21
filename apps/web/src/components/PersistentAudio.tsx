@@ -105,6 +105,7 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
       clearTimeout(flashStopTimerRef.current);
       flashStopTimerRef.current = null;
     }
+    hangoverAudio.stopSmoothFadeOut();
   };
 
   useEffect(() => {
@@ -115,7 +116,9 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
       needsGestureResumeRef.current = false;
     };
     const onPause = () => {
-      if (!hangoverAudio.isBufferPlaying()) setIsPlaying(false);
+      if (!hangoverAudio.isBufferPlaying() && !hangoverAudio.isFadeOutPlaying()) {
+        setIsPlaying(false);
+      }
     };
     const onEnded = () => {
       stopFade();
@@ -151,7 +154,14 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
         const fadeTail = Math.min(5, audio.duration * 0.2);
         const remainingSec = audio.duration - audio.currentTime;
         if (remainingSec <= fadeTail) {
-          safeSetVolume(audio, Math.max(0, remainingSec / fadeTail));
+          if (isIOSDevice()) {
+            const url = loadedUrlRef.current;
+            if (url && !hangoverAudio.isBufferPlaying() && !hangoverAudio.isFadeOutPlaying()) {
+              hangoverAudio.startSmoothFadeOut(url, audio.currentTime, remainingSec * 1000);
+            }
+          } else {
+            safeSetVolume(audio, Math.max(0, remainingSec / fadeTail));
+          }
         }
       }
     };
@@ -216,15 +226,15 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
     };
   }, [isRemoteAudio, phase, selfActiveInRound, selfHangoverUntil, shouldPlay, flashSilent]);
 
-  // Pre-decode round audio on Apple WebKit in Chaotic Online so Mahmureală engages in 0ms!
+  // Pre-decode round audio on Apple WebKit (all modes on iOS for smooth Web Audio fade-out,
+  // plus macOS Safari Chaotic Online for instant 0ms Mahmureală handoff!)
   useEffect(() => {
-    if (
-      isRemoteAudio &&
-      room?.settings.gameMode === 'chaotic' &&
+    const shouldPreloadWebKit =
       shouldPlay &&
-      audioUrl &&
-      (phase === 'countdown' || phase === 'playing')
-    ) {
+      Boolean(audioUrl) &&
+      (phase === 'countdown' || phase === 'playing') &&
+      (isIOSDevice() || (isRemoteAudio && room?.settings.gameMode === 'chaotic'));
+    if (shouldPreloadWebKit) {
       hangoverAudio.preloadBufferForUrl(audioUrl);
     }
   }, [isRemoteAudio, room?.settings.gameMode, shouldPlay, audioUrl, phase]);
@@ -360,17 +370,32 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
     }
 
     if (phase === 'reveal') {
+      // If iOS already handed off into the clip-tail Web Audio fade-out, let it finish naturally!
+      if (hangoverAudio.isFadeOutPlaying()) {
+        return;
+      }
       // Trigger smooth 5-second fade-out once round finishes (timer up or everyone guessed)
       stopFade();
-      if (!audio.paused) {
+      const recentBufPos = hangoverAudio.getRecentBufferStopPosSec();
+      const wasActivePlayback = !audio.paused || recentBufPos !== null;
+      if (wasActivePlayback) {
         if (isIOSDevice()) {
-          // On iOS, HTMLAudioElement.volume is read-only (1.0), so playing 5 full seconds at 100%
-          // before a hard cutoff sounds jarring — stop cleanly after a brief 1.8s reveal beat.
-          flashStopTimerRef.current = setTimeout(() => {
-            flashStopTimerRef.current = null;
-            audio.pause();
-          }, 1800);
-        } else {
+          // On iOS, HTMLAudioElement.volume is read-only (1.0), so hand off seamlessly
+          // to a pre-decoded AudioBufferSourceNode + GainNode for a genuine smooth 4.5s fade-out!
+          const startPos = recentBufPos ?? (audio.currentTime || 0);
+          const startedWebAudioFade = hangoverAudio.startSmoothFadeOut(
+            audioUrl,
+            startPos,
+            4500
+          );
+          if (!startedWebAudioFade && !audio.paused) {
+            // Safe fallback (e.g. iOS < 17 or buffer still decoding on an instant <1s guess)
+            flashStopTimerRef.current = setTimeout(() => {
+              flashStopTimerRef.current = null;
+              audio.pause();
+            }, 1800);
+          }
+        } else if (!audio.paused) {
           const startVol = audio.volume > 0 ? audio.volume : 1;
           const fadeStart = Date.now();
           fadeTimerRef.current = setInterval(() => {
@@ -392,7 +417,7 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
 
   const resumeSyncedPlayback = useCallback(() => {
     if (!shouldPlay || phase !== 'playing' || !audioUrl || muted || flashSilent) return;
-    if (hangoverAudio.isBufferPlaying()) return;
+    if (hangoverAudio.isBufferPlaying() || hangoverAudio.isFadeOutPlaying()) return;
     const audio = getSharedAudio();
     if (!audio.paused || audio.ended) {
       needsGestureResumeRef.current = false;

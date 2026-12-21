@@ -100,7 +100,7 @@ function GameApp() {
       };
 
   return (
-    <div className="bg-royal-velvet relative min-h-[100dvh] w-full overflow-x-hidden">
+    <div className="app-viewport-shell bg-royal-velvet relative min-h-[100dvh] w-full overflow-x-hidden">
       {/* Always-mounted Audio Engine for multiplayer rooms */}
       {room && <PersistentAudio room={room} />}
 
@@ -111,7 +111,8 @@ function GameApp() {
             initial={{ opacity: 0, y: -16 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -16 }}
-            className="fixed inset-x-0 top-safe-3 z-50 flex justify-center px-4 pointer-events-none"
+            style={{ top: 'calc(var(--vv-top, 0px) + var(--sat) + 0.75rem)' }}
+            className="fixed inset-x-0 z-50 flex justify-center px-4 pointer-events-none"
           >
             <div className="inline-flex items-center gap-2 rounded-full border border-[#F5C542]/45 bg-[#160D28]/95 px-4 py-1.5 text-xs font-bold text-[#FCE38A] shadow-xl backdrop-blur-md">
               <span className="h-2 w-2 rounded-full bg-[#F5C542] animate-ping" />
@@ -123,9 +124,12 @@ function GameApp() {
 
       {/* Live Royal Toast Notifications (slides cleanly below sabotage pills so they never overlap) */}
       <div
-        className={`pointer-events-none fixed inset-x-0 z-40 flex flex-col items-center gap-1.5 px-4 transition-[top] duration-200 ${
-          hasActiveSabotagePill ? 'top-safe-24' : 'top-safe-14'
-        }`}
+        style={{
+          top: hasActiveSabotagePill
+            ? 'calc(var(--vv-top, 0px) + var(--sat) + 5.75rem)'
+            : 'calc(var(--vv-top, 0px) + var(--sat) + 3.5rem)',
+        }}
+        className="pointer-events-none fixed inset-x-0 z-40 flex flex-col items-center gap-1.5 px-4 transition-[top] duration-200"
       >
         <AnimatePresence>
           {game.toasts.map((t) => (

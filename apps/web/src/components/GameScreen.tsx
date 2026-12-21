@@ -24,6 +24,7 @@ import {
   type RoundType,
 } from '@regele/shared';
 import { sfx } from '../lib/sfx.js';
+import { useLockVisualViewport } from '../hooks/useVisualViewport.js';
 import { PlayerAvatar } from './PlayerAvatar.js';
 import {
   getRoundChallengeMeta,
@@ -79,6 +80,10 @@ export function GameScreen({
   const isHost = Boolean(self?.isHost);
   const selfRank = room.players.findIndex((p) => p.id === room.selfPlayerId) + 1;
   const round = room.round;
+
+  // Lock app viewport shell to iOS visualViewport during active playing so the keyboard never
+  // pans the page into an empty purple 100dvh gap underneath the guessing stage.
+  useLockVisualViewport(room.phase === 'playing');
 
   // Auto-reset 2-tap end-game confirmation after 3s
   useEffect(() => {
@@ -180,12 +185,12 @@ export function GameScreen({
     } else if (feedback.status === 'close' || feedback.status === 'artist') {
       sfx.playClose();
       setShakeKey((k) => k + 1);
-      inputRef.current?.focus();
+      inputRef.current?.focus({ preventScroll: true });
     } else {
       sfx.playWrong();
       setGuessText('');
       setShakeKey((k) => k + 1);
-      inputRef.current?.focus();
+      inputRef.current?.focus({ preventScroll: true });
     }
   }, [feedback]);
 
@@ -217,6 +222,7 @@ export function GameScreen({
       sfx.playFreeze();
       setPowerUpOpen(false);
       setTargetPickerType(null);
+      inputRef.current?.blur();
     }
     prevFrozenRef.current = isFrozen;
   }, [isFrozen]);
@@ -363,14 +369,14 @@ export function GameScreen({
       {/* Stationary Center 24K Gold Timer Label (hidden in fog during Mahmureală!) */}
       <div className="pointer-events-none absolute flex h-[36%] w-[36%] flex-col items-center justify-center rounded-full border border-[#FFF4C2]/65 bg-gradient-to-br from-[#FCE38A] via-[#F5C542] to-[#B47812] text-[#140B02] shadow-[0_0_24px_rgba(245,197,66,0.45),inset_0_1px_2px_rgba(255,255,255,0.65)]">
         <span
-          className={`text-3xl sm:text-4xl font-black leading-none tabular-nums transition-all ${
+          className={`kb-timer-num text-3xl sm:text-4xl font-black leading-none tabular-nums transition-all ${
             isHungover || isGhost ? 'blur-md opacity-35 select-none' : ''
           }`}
         >
           {remainingPlayingSec}
         </span>
         <span
-          className={`mt-0.5 text-[9px] sm:text-[10px] font-extrabold uppercase tracking-widest opacity-80 ${
+          className={`kb-timer-unit mt-0.5 text-[9px] sm:text-[10px] font-extrabold uppercase tracking-widest opacity-80 ${
             isHungover || isGhost ? 'blur-sm opacity-30 select-none' : ''
           }`}
         >
@@ -714,6 +720,7 @@ export function GameScreen({
                 type="button"
                 disabled={!canUsePowerUp}
                 onClick={() => {
+                  inputRef.current?.blur();
                   setTargetPickerType(null);
                   setPowerUpOpen(true);
                 }}
@@ -855,7 +862,7 @@ export function GameScreen({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.16, ease: 'easeOut' }}
-          className={`relative h-vvh w-full overflow-y-auto overflow-x-hidden ${
+          className={`relative h-full w-full overflow-y-auto overflow-x-hidden ${
             isHungover
               ? 'shadow-[inset_0_0_80px_rgba(168,85,247,0.36),inset_0_0_36px_rgba(245,197,66,0.22)]'
               : ''
@@ -1003,7 +1010,7 @@ export function GameScreen({
         {/* Equalizer Pulse Bars (settles flat when Rundă Fulger cuts audio!) */}
         <div
           style={isHungover ? { filter: 'url(#drunk-wobble)' } : undefined}
-          className="mt-3 flex h-5 items-end gap-1.5"
+          className="kb-hide mt-3 flex h-5 items-end gap-1.5"
         >
           {[0, 0.14, 0.28, 0.08, 0.36, 0.18, 0.32, 0.12, 0.24].map((delay, i) => (
             <span

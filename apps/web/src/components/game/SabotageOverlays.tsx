@@ -38,7 +38,7 @@ export function SabotageOverlays({
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: '-100%', opacity: 0 }}
             transition={{ type: 'spring', stiffness: 250, damping: 24 }}
-            className="fixed inset-0 z-45 flex items-center justify-center overflow-hidden bg-[#090512]/62 backdrop-blur-[1.5px] select-none"
+            className="vvh-overlay z-45 flex items-center justify-center overflow-hidden bg-[#090512]/62 backdrop-blur-[1.5px] select-none"
           >
             <div className="pointer-events-none absolute inset-0 flex justify-evenly px-2">
               {[0, 1, 2, 3, 4, 5, 6].map((barIdx) => (
@@ -139,8 +139,11 @@ export function SabotageOverlays({
               </filter>
             </defs>
           </svg>
-          <div className="animate-hangover-strobe pointer-events-none fixed inset-0 z-30" />
-          <div className="pointer-events-none fixed inset-x-0 top-safe-14 z-40 flex justify-center">
+          <div className="animate-hangover-strobe vvh-overlay pointer-events-none z-30" />
+          <div
+            style={{ top: 'calc(var(--vv-top, 0px) + var(--sat) + 3.5rem)' }}
+            className="pointer-events-none fixed inset-x-0 z-40 flex justify-center"
+          >
             <span className="inline-flex items-center gap-1.5 rounded-full border border-[#F5C542]/55 bg-[#160B29]/92 px-3.5 py-1 text-xs font-extrabold tracking-wide text-[#FCE38A] shadow-[0_6px_24px_rgba(0,0,0,0.75)] backdrop-blur-md tabular-nums">
               <Wine className="h-3.5 w-3.5 text-[#F5C542]" />
               Mahmureală · {hangoverRemainingSec.toFixed(1)}s
@@ -161,7 +164,7 @@ export function SabotageOverlays({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-30 bg-black/30 backdrop-blur-[2px]"
+            className="vvh-overlay z-30 bg-black/30 backdrop-blur-[2px]"
           >
             <div className="relative mx-auto h-full w-full max-w-xl">
               <div className="pointer-events-none flex justify-center pt-safe-14">

@@ -7,6 +7,7 @@
     --sat: env(safe-area-inset-top, 0px);
     --sab: env(safe-area-inset-bottom, 0px);
     --vvh: 100dvh;
+    --vv-top: 0px;
   }
 
   html,
@@ -42,6 +43,37 @@
 /* Visual-viewport height utilities (shrinks cleanly on iOS when virtual keyboard opens) */
 .h-vvh { height: var(--vvh, 100dvh); }
 .min-h-vvh { min-height: var(--vvh, 100dvh); }
+
+/* Pinned visual-viewport lock for active guessing screens (GameScreen / DailyChallengeScreen).
+   Keeps html/body at 100% layout height (preserving WebKit hit-testing) with no page scroll,
+   while pinning .app-viewport-shell pixel-for-pixel to visualViewport (top + height). */
+html.vvh-locked,
+html.vvh-locked body,
+html.vvh-locked #root {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+html.vvh-locked .app-viewport-shell {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: var(--vv-top, 0px);
+  height: var(--vvh, 100dvh);
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Full-screen overlay synced with iOS visualViewport when keyboard may be open */
+.vvh-overlay {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: var(--vv-top, 0px);
+  height: var(--vvh, 100dvh);
+}
 
 /* Visual-only character masking for Mahmureală without switching to type="password"
    (avoids iOS Keychain / Google Password Manager & iOS keyboard dismissal!) */
@@ -200,13 +232,31 @@
 
 /* Compact vinyl immediately when iOS/Android virtual keyboard opens (.kb-open via visualViewport) */
 html.kb-open .vinyl-stage {
-  width: 7.5rem;
-  height: 7.5rem;
+  width: clamp(4.75rem, calc(var(--vvh, 420px) - 245px), 7.25rem);
+  height: clamp(4.75rem, calc(var(--vvh, 420px) - 245px), 7.25rem);
 }
 
 html.kb-open .vinyl-stage-options {
-  width: 6.5rem;
-  height: 6.5rem;
+  width: clamp(4.5rem, calc(var(--vvh, 420px) - 265px), 6.25rem);
+  height: clamp(4.5rem, calc(var(--vvh, 420px) - 265px), 6.25rem);
+}
+
+html.kb-open .kb-hide {
+  display: none;
+}
+
+/* When keyboard is open, it already covers the iOS Home Indicator, so drop extra --sab gap */
+html.kb-open .pb-safe-3,
+html.kb-open .pb-safe-4 {
+  padding-bottom: 0.5rem;
+}
+
+html.kb-open .kb-timer-num {
+  font-size: 1.5rem;
+}
+
+html.kb-open .kb-timer-unit {
+  font-size: 0.5rem;
 }
 
 /* Hide scrollbars cleanly on horizontal mobile strips */

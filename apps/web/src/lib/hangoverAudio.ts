@@ -31,6 +31,14 @@ class HangoverAudioController {
   private pendingDecode: { url: string; promise: Promise<AudioBuffer | null> } | null = null;
   private activationGen = 0;
 
+  // Dedicated smooth fade-out node for iOS (where HTMLAudioElement.volume is read-only)
+  private fadeSource: AudioBufferSourceNode | null = null;
+  private fadeEnvGain: GainNode | null = null;
+  private fadeMuteGain: GainNode | null = null;
+  private fadePlaying = false;
+  private lastBufferStopPosSec = 0;
+  private lastBufferStopAtMs = 0;
+
   private active = false;
   private muted = false;
   private wobbleTimer: ReturnType<typeof setInterval> | null = null;
@@ -277,6 +285,10 @@ class HangoverAudioController {
 
     const wasBufferActive = this.bufferActive;
     this.bufferActive = false;
+    if (wasBufferActive) {
+      this.lastBufferStopPosSec = this.bufferPositionSec;
+      this.lastBufferStopAtMs = Date.now();
+    }
 
     if (wasBufferActive && resumeNativeAudio) {
       const audio = getSharedAudio() as AudioPitchElement;
@@ -356,6 +368,129 @@ class HangoverAudioController {
     if (this.ctx && this.muteGain) {
       this.muteGain.gain.setTargetAtTime(muted ? 0 : 1, this.ctx.currentTime, 0.02);
     }
+    if (this.ctx && this.fadeMuteGain) {
+      this.fadeMuteGain.gain.setTargetAtTime(muted ? 0 : 1, this.ctx.currentTime, 0.02);
+    }
+  }
+
+  /**
+   * Stops any active iOS smooth fade-out buffer cleanly (with a brief 45ms de-click ramp).
+   */
+  public stopSmoothFadeOut() {
+    const src = this.fadeSource;
+    const env = this.fadeEnvGain;
+    const mute = this.fadeMuteGain;
+    this.fadeSource = null;
+    this.fadeEnvGain = null;
+    this.fadeMuteGain = null;
+    this.fadePlaying = false;
+
+    if (!src) return;
+    src.onended = null;
+
+    const ctx = this.ctx;
+    if (ctx && env && ctx.state === 'running') {
+      try {
+        const now = ctx.currentTime;
+        env.gain.cancelScheduledValues(now);
+        env.gain.setTargetAtTime(0.0001, now, 0.015);
+        src.stop(now + 0.06);
+        setTimeout(() => {
+          try { src.disconnect(); } catch {}
+          try { env.disconnect(); } catch {}
+          try { mute?.disconnect(); } catch {}
+        }, 90);
+        return;
+      } catch {}
+    }
+
+    try { src.stop(); } catch {}
+    try { src.disconnect(); } catch {}
+    try { env?.disconnect(); } catch {}
+    try { mute?.disconnect(); } catch {}
+  }
+
+  /**
+   * Seamless 0ms handoff from native <audio> to an AudioBufferSourceNode + GainNode fade-out.
+   * Used on iOS Safari / installed iOS PWA where HTMLAudioElement.volume is read-only.
+   * Returns true if the Web Audio fade-out started cleanly; false if caller should use fallback.
+   */
+  public startSmoothFadeOut(audioUrl: string, startOffsetSec: number, fadeDurationMs = 4500): boolean {
+    if (!audioUrl || this.decodedCache?.url !== audioUrl) return false;
+
+    const isIOS = isIOSDevice();
+    const hasAudioSession = typeof navigator !== 'undefined' && 'audioSession' in navigator;
+    if (isIOS && !hasAudioSession) return false;
+
+    ensurePlaybackAudioSession();
+    const ctx = this.getOrCreateContext();
+    if (!ctx || ctx.state !== 'running') return false;
+
+    const buffer = this.decodedCache.buffer;
+    const clampedOffset = Math.max(0, startOffsetSec);
+    const remainingSec = buffer.duration - clampedOffset;
+    if (remainingSec < 0.25) return false;
+
+    this.stopSmoothFadeOut();
+
+    try {
+      const effectiveFadeSec = Math.min(fadeDurationMs / 1000, remainingSec);
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+
+      const envGain = ctx.createGain();
+      const muteGain = ctx.createGain();
+      muteGain.gain.value = this.muted ? 0 : 1;
+
+      const now = ctx.currentTime;
+      // Natural perceived loudness curve (smooth exponential decay to silence)
+      envGain.gain.setValueAtTime(1.0, now);
+      envGain.gain.exponentialRampToValueAtTime(0.0008, now + effectiveFadeSec);
+
+      src.connect(envGain);
+      envGain.connect(muteGain);
+      muteGain.connect(ctx.destination);
+
+      const audio = getSharedAudio();
+      if (!audio.paused) {
+        audio.pause();
+      }
+
+      this.fadeSource = src;
+      this.fadeEnvGain = envGain;
+      this.fadeMuteGain = muteGain;
+      this.fadePlaying = true;
+
+      src.onended = () => {
+        if (this.fadeSource === src) {
+          this.fadeSource = null;
+          this.fadeEnvGain = null;
+          this.fadeMuteGain = null;
+          this.fadePlaying = false;
+        }
+        try { src.disconnect(); } catch {}
+        try { envGain.disconnect(); } catch {}
+        try { muteGain.disconnect(); } catch {}
+      };
+
+      src.start(now, clampedOffset, effectiveFadeSec + 0.04);
+      return true;
+    } catch {
+      this.stopSmoothFadeOut();
+      return false;
+    }
+  }
+
+  public isFadeOutPlaying(): boolean {
+    return this.fadePlaying;
+  }
+
+  /** Returns the recent Web Audio buffer position if Mahmureală just stopped (<400ms ago). */
+  public getRecentBufferStopPosSec(): number | null {
+    if (Date.now() - this.lastBufferStopAtMs <= 400) {
+      return this.lastBufferStopPosSec;
+    }
+    return null;
   }
 
   public setEnabled(enabled: boolean, resumeNativeOnStop = false) {
