@@ -33,6 +33,15 @@ function renderBackHair(gender: 'm' | 'f', hair: number) {
         />
       );
     }
+    if (hair === 10) {
+      // Bandană 24K — nod și capete în spate
+      return (
+        <g>
+          <path d="M77 39 C89 43, 94 54, 91 68 L85 65 C87 55, 84 47, 75 44 Z" fill="#120F18" stroke="#F5C542" strokeWidth="0.9" />
+          <path d="M77 41 C85 48, 86 58, 82 70 L78 68 C81 58, 80 50, 74 45 Z" fill="#1B1624" />
+        </g>
+      );
+    }
     if (hair === 14) {
       // Coc Modern (Man-bun în spate sus)
       return (
@@ -75,15 +84,33 @@ function renderBackHair(gender: 'm' | 'f', hair: number) {
             d="M52 24 C48 12, 72 10, 82 22 C96 36, 98 62, 90 80 C84 74, 83 56, 76 40 Z"
             fill="#1D1318"
           />
+          <path
+            d="M74 22 C88 34, 91 54, 87 72"
+            fill="none"
+            stroke="#543D4B"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            opacity="0.7"
+          />
           <ellipse cx="60" cy="21" rx="9" ry="5" fill="#F5C542" />
         </g>
       );
     case 4: // Bob Glam
       return (
-        <path
-          d="M32 45 C29 60, 30 74, 38 79 L82 79 C90 74, 91 60, 88 45 C85 24, 35 24, 32 45 Z"
-          fill="#1A121C"
-        />
+        <g>
+          <path
+            d="M32 45 C29 60, 30 74, 38 79 L82 79 C90 74, 91 60, 88 45 C85 24, 35 24, 32 45 Z"
+            fill="#1A121C"
+          />
+          <path
+            d="M34 54 C32 64, 34 71, 38 75 M86 54 C88 64, 86 71, 82 75"
+            fill="none"
+            stroke="#4D3854"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            opacity="0.7"
+          />
+        </g>
       );
     case 5: // Roșcat Foc
       return (
@@ -109,25 +136,39 @@ function renderBackHair(gender: 'm' | 'f', hair: number) {
       return (
         <g>
           <path
-            d="M31 44 C25 66, 26 88, 33 102 L87 102 C94 88, 95 66, 89 44 C85 22, 35 22, 31 44 Z"
-            fill="#2E162B"
+            d="M30 45 C24 64, 25 86, 33 103 L87 103 C95 86, 96 64, 90 45 C86 22, 34 22, 30 45 Z"
+            fill="#351830"
           />
           <path
-            d="M27 72 C27 86, 29 96, 33 102 L87 102 C91 96, 93 86, 93 72 Z"
-            fill="#E85D9E"
-            opacity="0.72"
+            d="M27 62 C25 78, 28 93, 33 103 L87 103 C92 93, 95 78, 93 62 C82 68, 70 69, 60 68 C50 69, 38 68, 27 62 Z"
+            fill="#9D2B6B"
+            opacity="0.7"
+          />
+          <path
+            d="M27 77 C27 89, 29 97, 33 103 L87 103 C91 97, 93 89, 93 77 C80 82, 70 83, 60 82 C50 83, 40 82, 27 77 Z"
+            fill="#EC4899"
+            opacity="0.82"
+          />
+          <path
+            d="M31 89 Q35 96 38 101 M89 89 Q85 96 82 101"
+            fill="none"
+            stroke="#F9A8D4"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+            opacity="0.65"
           />
         </g>
       );
     case 8: // Două Cozi Glam cu inele aurii
       return (
         <g>
-          <path d="M35 44 C24 52, 20 76, 26 98 C32 98, 36 86, 38 66 Z" fill="#1D1216" />
-          <path d="M85 44 C96 52, 100 76, 94 98 C88 98, 84 86, 82 66 Z" fill="#1D1216" />
-          <rect x="23" y="64" width="11" height="3" rx="1.5" fill="#F5C542" />
-          <rect x="23" y="79" width="10" height="3" rx="1.5" fill="#FCE38A" />
-          <rect x="86" y="64" width="11" height="3" rx="1.5" fill="#F5C542" />
-          <rect x="87" y="79" width="10" height="3" rx="1.5" fill="#FCE38A" />
+          <path d="M36 44 C24 52, 20 76, 26 98 C32 98, 36 86, 38 66 Z" fill="#23161C" stroke="#3D2833" strokeWidth="1" />
+          <path d="M84 44 C96 52, 100 76, 94 98 C88 98, 84 86, 82 66 Z" fill="#23161C" stroke="#3D2833" strokeWidth="1" />
+          <path d="M31 54 C27 66, 26 78, 28 92 M89 54 C93 66, 94 78, 92 92" fill="none" stroke="#5E4250" strokeWidth="1.6" strokeLinecap="round" opacity="0.75" />
+          <rect x="24" y="64" width="11" height="3.2" rx="1.5" fill="#F5C542" stroke="#A86E0B" strokeWidth="0.5" />
+          <rect x="24.5" y="79" width="9.5" height="3.2" rx="1.5" fill="#FCE38A" stroke="#A86E0B" strokeWidth="0.5" />
+          <rect x="85" y="64" width="11" height="3.2" rx="1.5" fill="#F5C542" stroke="#A86E0B" strokeWidth="0.5" />
+          <rect x="86" y="79" width="9.5" height="3.2" rx="1.5" fill="#FCE38A" stroke="#A86E0B" strokeWidth="0.5" />
         </g>
       );
     case 9: // Beretă Divă + bucle lungi
@@ -179,11 +220,15 @@ function renderFrontHair(gender: 'm' | 'f', hair: number, skinShade: string) {
       case 3: // Șapcă Lux (stil Gucci dungi roșu-verde-auriu)
         return (
           <g>
-            <path d="M36 42 C37 22, 83 22, 84 42 Z" fill="#1F1915" />
-            <path d="M37 37 Q60 32 83 37 L83 41 Q60 36 37 41 Z" fill="#15803D" />
-            <path d="M37 38.6 Q60 33.6 83 38.6 L83 40 Q60 35 37 40 Z" fill="#DC2626" />
-            <path d="M33 42 Q60 36 90 42 Q76 47 33 42 Z" fill="#14100E" stroke="#F5C542" strokeWidth="1" />
-            <circle cx="60" cy="31" r="3.2" fill="#F5C542" />
+            {/* Subtle fade temples beneath cap */}
+            <path d="M38 46 C38 42, 39 40, 41 39 L41 46 Z M82 46 C82 42, 81 40, 79 39 L79 46 Z" fill="#171315" />
+            {/* Full two-segment dome — covers skull completely */}
+            <path d="M36 41 C36 22, 46 18, 60 18 C74 18, 84 22, 84 41 Z" fill="#1F1915" />
+            <path d="M37 35.5 Q60 30.5 83 35.5 L83.5 39.5 Q60 34.5 36.5 39.5 Z" fill="#15803D" />
+            <path d="M37 37 Q60 32 83 37 L83.3 38.5 Q60 33.5 36.7 38.5 Z" fill="#DC2626" />
+            <path d="M32 41 Q60 35.5 88 41 Q60 45.5 32 41 Z" fill="#14100E" stroke="#F5C542" strokeWidth="1" />
+            <circle cx="60" cy="27.5" r="3" fill="#F5C542" />
+            <circle cx="60" cy="18.2" r="1.5" fill="#F5C542" />
           </g>
         );
       case 4: // Creț Modern
@@ -257,9 +302,9 @@ function renderFrontHair(gender: 'm' | 'f', hair: number, skinShade: string) {
         return (
           <g>
             <path
-              d="M39 44 C39 30, 48 25, 60 25 C72 25, 81 30, 81 44 C78 37, 71 34, 60 34 C49 34, 42 37, 39 44 Z"
+              d="M38.5 44 C38 29, 47 24, 60 24 C73 24, 82 29, 81.5 44 C78 37, 71 34, 60 34 C49 34, 42 37, 38.5 44 Z"
               fill="#231B1A"
-              opacity="0.88"
+              opacity="0.9"
             />
             <path
               d="M49 63.5 Q55 59.5 60 62 Q65 59.5 71 63.5 Q65 65.5 60 63.8 Q55 65.5 49 63.5 Z"
@@ -270,22 +315,24 @@ function renderFrontHair(gender: 'm' | 'f', hair: number, skinShade: string) {
       case 9: // Pălărie Fedora Mafia / Nașu' cu bandă aurie
         return (
           <g>
-            <path d="M40 37 L45 19 Q60 15 75 19 L80 37 Z" fill="#16131C" />
-            <path d="M41 33 Q60 30 79 33 L80 37 Q60 34 40 37 Z" fill="#F5C542" />
-            <ellipse cx="60" cy="37.5" rx="30" ry="5.5" fill="#100D16" stroke="#F5C542" strokeWidth="1" />
+            <path d="M38 46 C38 42, 40 39, 42 38 L42 46 Z M82 46 C82 42, 80 39, 78 38 L78 46 Z" fill="#16131C" />
+            <path d="M39 39 L44 19 Q60 15 76 19 L81 39 Z" fill="#16131C" />
+            <path d="M40.5 34 Q60 31 79.5 34 L81 38.5 Q60 35.5 39 38.5 Z" fill="#F5C542" />
+            <ellipse cx="60" cy="39" rx="31" ry="5.5" fill="#100D16" stroke="#F5C542" strokeWidth="1" />
           </g>
         );
       case 10: // Bandană Neagră + Auriu 24K
         return (
           <g>
             <path
-              d="M37 44 C38 25, 82 25, 83 44 Q60 37 37 44 Z"
+              d="M37 45 C36 26, 46 22, 60 22 C74 22, 84 26, 83 45 Q60 37 37 45 Z"
               fill="#120F18"
               stroke="#F5C542"
               strokeWidth="1.2"
             />
-            <path d="M41 36 Q60 31 79 36" fill="none" stroke="#FCE38A" strokeWidth="2" strokeDasharray="3 3" />
-            <circle cx="60" cy="31" r="2.8" fill="#F5C542" />
+            <path d="M39 38 Q60 32.5 81 38" fill="none" stroke="#FCE38A" strokeWidth="1.8" strokeDasharray="3 2.5" />
+            <path d="M44 28 Q60 24.5 76 28" fill="none" stroke="#F5C542" strokeWidth="0.9" opacity="0.55" />
+            <polygon points="60,26.5 63,30 60,33.5 57,30" fill="#F5C542" stroke="#FFF4C2" strokeWidth="0.6" />
           </g>
         );
       case 11: // Creastă Gel / Mohawk
@@ -308,25 +355,44 @@ function renderFrontHair(gender: 'm' | 'f', hair: number, skinShade: string) {
       case 12: // Căciulă Beanie Lux
         return (
           <g>
-            <path d="M37 41 C37 20, 83 20, 83 41 Z" fill="#3B2314" />
-            <rect x="35.5" y="34" width="49" height="9" rx="4" fill="#26150B" stroke="#F5C542" strokeWidth="1.1" />
-            <rect x="55" y="35.5" width="10" height="6" rx="1.5" fill="#F5C542" />
+            <path d="M38 46 C38 42, 40 40, 42 39 L42 46 Z M82 46 C82 42, 80 40, 78 39 L78 46 Z" fill="#1C1410" />
+            <path d="M36.5 40 C36 21, 46 16, 60 16 C74 16, 84 21, 83.5 40 Z" fill="#3B2314" />
+            <g fill="none" stroke="#573620" strokeWidth="1.1" opacity="0.7">
+              <path d="M47 19 Q45 27 45 35" />
+              <path d="M54 17 Q53 26 53 34" />
+              <path d="M66 17 Q67 26 67 34" />
+              <path d="M73 19 Q75 27 75 35" />
+            </g>
+            <path
+              d="M35.5 36.5 Q60 32.5 84.5 36.5 L83.8 43 Q60 39 36.2 43 Z"
+              fill="#26150B"
+              stroke="#F5C542"
+              strokeWidth="1.1"
+              strokeLinejoin="round"
+            />
+            <rect x="55" y="35.5" width="10" height="5.5" rx="1.5" fill="#F5C542" />
+            <circle cx="60" cy="38.2" r="1.2" fill="#26150B" />
           </g>
         );
       case 13: // Grizonat Argintiu + Cioc (Nașu')
         return (
           <g>
             <path
-              d="M38 45 C37 30, 47 23, 60 23 C73 23, 83 30, 82 45 C79 37, 72 34, 60 34 C48 34, 41 37, 38 45 Z"
+              d="M38 45 C37 29, 47 22.5, 60 22.5 C73 22.5, 83 29, 82 45 C79 37, 72 34, 60 34 C48 34, 41 37, 38 45 Z"
               fill="#94A3B8"
             />
-            <path d="M44 29 Q60 25 76 29" fill="none" stroke="#E2E8F0" strokeWidth="2.2" strokeLinecap="round" />
-            {/* Goatee / Cioc */}
+            <path d="M44 28.5 Q60 24.5 76 28.5" fill="none" stroke="#E2E8F0" strokeWidth="2.2" strokeLinecap="round" />
+            {/* Contoured silver goatee framing the smile cleanly */}
             <path
-              d="M52 63 Q60 60 68 63 L66 75 Q60 79 54 75 Z"
+              d="M51 63.5 Q55.5 60.5 60 62.5 Q64.5 60.5 69 63.5 Q65 65 60 64 Q55 65 51 63.5 Z"
               fill="#64748B"
-              opacity="0.9"
             />
+            <path
+              d="M51.5 64 C50.5 72.5, 54.5 78.5, 60 79.5 C65.5 78.5, 69.5 72.5, 68.5 64 C67 69, 64 71.8, 60 71.8 C56 71.8, 53 69, 51.5 64 Z"
+              fill="#64748B"
+              opacity="0.94"
+            />
+            <path d="M55 74.5 Q60 76.5 65 74.5" fill="none" stroke="#CBD5E1" strokeWidth="1" strokeLinecap="round" opacity="0.6" />
           </g>
         );
       case 14: // Coc Modern (Man-bun fade)
@@ -379,12 +445,15 @@ function renderFrontHair(gender: 'm' | 'f', hair: number, skinShade: string) {
         /* Beretă Glam Divă cu bandă 24K + perlă */
         <g>
           <path
-            d="M34 38 C32 22, 54 14, 76 20 C88 24, 88 35, 81 39 Q58 33 34 38 Z"
+            d="M34 40 C31 23, 47 16, 67 17.5 C84 19, 89 29, 82 39 Q59 33 34 40 Z"
             fill="#9D174D"
             stroke="#F5C542"
-            strokeWidth="1.2"
+            strokeWidth="1.1"
           />
-          <circle cx="72" cy="27" r="2.8" fill="#FFF7CC" />
+          <path d="M36 39 Q59 33.5 81 38.5" fill="none" stroke="#500724" strokeWidth="2.2" strokeLinecap="round" />
+          <path d="M44 24 Q60 19.5 76 23.5" fill="none" stroke="#F472B6" strokeOpacity="0.4" strokeWidth="1.8" strokeLinecap="round" />
+          <path d="M60 17.5 L61.5 14" stroke="#701A3C" strokeWidth="1.8" strokeLinecap="round" />
+          <circle cx="72" cy="28" r="2.7" fill="#FFF7CC" stroke="#F5C542" strokeWidth="0.8" />
         </g>
       )}
     </g>
@@ -498,9 +567,9 @@ function renderAccessory(acc: number, gender: 'm' | 'f') {
       );
     case 10: // Bancnotă 500€ Flex în colțul gurii
       return (
-        <g transform="rotate(12 67 68)">
-          <rect x="64" y="65" width="24" height="12" rx="2" fill="#6D28D9" stroke="#F5C542" strokeWidth="1.2" />
-          <text x="76" y="73.5" textAnchor="middle" fontSize="7.5" fontWeight="900" fill="#FCE38A">500€</text>
+        <g transform="rotate(14 67 68)">
+          <rect x="66" y="65.5" width="23" height="11.5" rx="2" fill="#6D28D9" stroke="#F5C542" strokeWidth="1.2" />
+          <text x="77.5" y="73.8" textAnchor="middle" fontSize="7.3" fontWeight="900" fill="#FCE38A">500€</text>
         </g>
       );
     case 11: // Ochelari Oglindă Aurii 24K
@@ -524,11 +593,24 @@ function renderAccessory(acc: number, gender: 'm' | 'f') {
     case 13: // Căști Over-Ear 24K Gold (DJ / Lăutar modern)
       return (
         <g>
-          <path d="M35 52 C35 20, 85 20, 85 52" fill="none" stroke="#F5C542" strokeWidth="3.8" strokeLinecap="round" />
-          <rect x="30" y="45" width="8.5" height="19" rx="4" fill="#181224" stroke="#FCE38A" strokeWidth="1.8" />
-          <rect x="81.5" y="45" width="8.5" height="19" rx="4" fill="#181224" stroke="#FCE38A" strokeWidth="1.8" />
-          <circle cx="34.2" cy="54.5" r="2" fill="#F5C542" />
-          <circle cx="85.8" cy="54.5" r="2" fill="#F5C542" />
+          <path
+            d="M36 50 C36 27, 47 22.5, 60 22.5 C73 22.5, 84 27, 84 50"
+            fill="none"
+            stroke="#F5C542"
+            strokeWidth="3.6"
+            strokeLinecap="round"
+          />
+          <path
+            d="M47 24.5 Q60 22 73 24.5"
+            fill="none"
+            stroke="#181224"
+            strokeWidth="2.1"
+            strokeLinecap="round"
+          />
+          <rect x="32" y="45.5" width="8.2" height="18.5" rx="4" fill="#181224" stroke="#FCE38A" strokeWidth="1.7" />
+          <rect x="79.8" y="45.5" width="8.2" height="18.5" rx="4" fill="#181224" stroke="#FCE38A" strokeWidth="1.7" />
+          <circle cx="36.1" cy="54.8" r="2" fill="#F5C542" />
+          <circle cx="83.9" cy="54.8" r="2" fill="#F5C542" />
         </g>
       );
     case 14: // Tatuaj mic Diamant + Ochelari Albastri Club

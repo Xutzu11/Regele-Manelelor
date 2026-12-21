@@ -3,9 +3,9 @@ export type AvatarGender = 'm' | 'f';
 export interface AvatarConfig {
   gender: AvatarGender;
   skin: number;      // 0..4
-  hair: number;      // m: 0..29 (30), f: 0..19 (20)
-  accessory: number; // 0..29 (30)
-  outfit: number;    // m: 0..29 (30), f: 0..19 (20)
+  hair: number;      // m: 0..34 (35), f: 0..22 (23)
+  accessory: number; // 0..34 (35)
+  outfit: number;    // m: 0..32 (33), f: 0..20 (21)
 }
 
 export interface SkinToneOption {
@@ -57,6 +57,11 @@ export const AVATAR_HAIR_STYLES: Record<AvatarGender, Array<{ id: number; label:
     { id: 27, label: 'Chel + Tatuaj' },
     { id: 28, label: 'Cornrows' },
     { id: 29, label: 'Albastru Electric' },
+    { id: 30, label: 'Pompadour + Barbă' },
+    { id: 31, label: 'Cowboy + Barbă' },
+    { id: 32, label: 'Argintiu + Mustață' },
+    { id: 33, label: 'Dreadlocks 24K' },
+    { id: 34, label: 'Undercut Auriu' },
   ],
   f: [
     { id: 0, label: 'Lung Negru' },
@@ -80,6 +85,9 @@ export const AVATAR_HAIR_STYLES: Record<AvatarGender, Array<{ id: number; label:
     { id: 17, label: 'Bucle Afro Glam' },
     { id: 18, label: 'Batic Lux' },
     { id: 19, label: 'Pălărie Divă' },
+    { id: 20, label: 'Valuri Cupru' },
+    { id: 21, label: 'Bucle Bentiță 24K' },
+    { id: 22, label: 'Șapcă Divă 24K' },
   ],
 };
 
@@ -115,6 +123,11 @@ export const AVATAR_ACCESSORIES: Array<{ id: number; label: string }> = [
   { id: 27, label: 'Ochelari Cat-Eye' },
   { id: 28, label: 'Mască Venețiană' },
   { id: 29, label: 'Combo Baron' },
+  { id: 30, label: 'Ochelari Pixel' },
+  { id: 31, label: 'Trandafir în Gură' },
+  { id: 32, label: 'Ochelari Flacără' },
+  { id: 33, label: 'Șampanie VIP' },
+  { id: 34, label: 'Cercei Cruce 24K' },
 ];
 
 export const AVATAR_OUTFITS: Record<AvatarGender, Array<{ id: number; label: string }>> = {
@@ -150,6 +163,9 @@ export const AVATAR_OUTFITS: Record<AvatarGender, Array<{ id: number; label: str
     { id: 27, label: 'Cămașă cu Dolari' },
     { id: 28, label: 'Varsity Coroană' },
     { id: 29, label: 'Mantie Regală' },
+    { id: 30, label: 'Hanorac BO$$' },
+    { id: 31, label: 'Geacă Vultur 24K' },
+    { id: 32, label: 'Cămașă Trandafir' },
   ],
   f: [
     { id: 0, label: 'Rochie + Diamante' },
@@ -173,6 +189,7 @@ export const AVATAR_OUTFITS: Record<AvatarGender, Array<{ id: number; label: str
     { id: 17, label: 'Salbă de Galbeni' },
     { id: 18, label: 'Roz Neon' },
     { id: 19, label: 'Mantie de Regină' },
+    { id: 20, label: 'Rochie Trandafir' },
   ],
 };
 
