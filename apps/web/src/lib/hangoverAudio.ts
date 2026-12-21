@@ -32,10 +32,7 @@ class HangoverAudioController {
   private activationGen = 0;
 
   // Dedicated smooth fade-out node for iOS (where HTMLAudioElement.volume is read-only)
-  private fadeSource: AudioBufferSourceNode | null = null;
-  private fadeEnvGain: GainNode | null = null;
-  private fadeMuteGain: GainNode | null = null;
-  private fadePlaying = false;
+  private activeFade: { src: AudioBufferSourceNode; env: GainNode; mute: GainNode } | null = null;
   private lastBufferStopPosSec = 0;
   private lastBufferStopAtMs = 0;
 
@@ -365,115 +362,88 @@ class HangoverAudioController {
 
   public setMuted(muted: boolean) {
     this.muted = muted;
-    if (this.ctx && this.muteGain) {
-      this.muteGain.gain.setTargetAtTime(muted ? 0 : 1, this.ctx.currentTime, 0.02);
-    }
-    if (this.ctx && this.fadeMuteGain) {
-      this.fadeMuteGain.gain.setTargetAtTime(muted ? 0 : 1, this.ctx.currentTime, 0.02);
-    }
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    if (this.muteGain) this.muteGain.gain.setTargetAtTime(muted ? 0 : 1, now, 0.02);
+    if (this.activeFade) this.activeFade.mute.gain.setTargetAtTime(muted ? 0 : 1, now, 0.02);
   }
 
-  /**
-   * Stops any active iOS smooth fade-out buffer cleanly (with a brief 45ms de-click ramp).
-   */
+  private disconnectFade(fade: { src: AudioBufferSourceNode; env: GainNode; mute: GainNode }) {
+    try { fade.src.disconnect(); } catch {}
+    try { fade.env.disconnect(); } catch {}
+    try { fade.mute.disconnect(); } catch {}
+  }
+
+  /** Stops any active iOS smooth fade-out buffer cleanly (with a brief 45ms de-click ramp). */
   public stopSmoothFadeOut() {
-    const src = this.fadeSource;
-    const env = this.fadeEnvGain;
-    const mute = this.fadeMuteGain;
-    this.fadeSource = null;
-    this.fadeEnvGain = null;
-    this.fadeMuteGain = null;
-    this.fadePlaying = false;
+    const fade = this.activeFade;
+    this.activeFade = null;
+    if (!fade) return;
+    fade.src.onended = null;
 
-    if (!src) return;
-    src.onended = null;
-
-    const ctx = this.ctx;
-    if (ctx && env && ctx.state === 'running') {
+    if (this.ctx && this.ctx.state === 'running') {
       try {
-        const now = ctx.currentTime;
-        env.gain.cancelScheduledValues(now);
-        env.gain.setTargetAtTime(0.0001, now, 0.015);
-        src.stop(now + 0.06);
-        setTimeout(() => {
-          try { src.disconnect(); } catch {}
-          try { env.disconnect(); } catch {}
-          try { mute?.disconnect(); } catch {}
-        }, 90);
+        const now = this.ctx.currentTime;
+        fade.env.gain.cancelScheduledValues(now);
+        fade.env.gain.setTargetAtTime(0.0001, now, 0.015);
+        fade.src.stop(now + 0.06);
+        setTimeout(() => this.disconnectFade(fade), 90);
         return;
       } catch {}
     }
 
-    try { src.stop(); } catch {}
-    try { src.disconnect(); } catch {}
-    try { env?.disconnect(); } catch {}
-    try { mute?.disconnect(); } catch {}
+    try { fade.src.stop(); } catch {}
+    this.disconnectFade(fade);
   }
 
   /**
-   * Seamless 0ms handoff from native <audio> to an AudioBufferSourceNode + GainNode fade-out.
-   * Used on iOS Safari / installed iOS PWA where HTMLAudioElement.volume is read-only.
-   * Returns true if the Web Audio fade-out started cleanly; false if caller should use fallback.
+   * Seamless 0ms handoff from native <audio> to an AudioBufferSourceNode + GainNode fade-out
+   * on iOS Safari / PWA (where HTMLAudioElement.volume is read-only).
    */
   public startSmoothFadeOut(audioUrl: string, startOffsetSec: number, fadeDurationMs = 4500): boolean {
     if (!audioUrl || this.decodedCache?.url !== audioUrl) return false;
-
-    const isIOS = isIOSDevice();
-    const hasAudioSession = typeof navigator !== 'undefined' && 'audioSession' in navigator;
-    if (isIOS && !hasAudioSession) return false;
+    if (isIOSDevice() && (typeof navigator === 'undefined' || !('audioSession' in navigator))) {
+      return false;
+    }
 
     ensurePlaybackAudioSession();
     const ctx = this.getOrCreateContext();
     if (!ctx || ctx.state !== 'running') return false;
 
     const buffer = this.decodedCache.buffer;
-    const clampedOffset = Math.max(0, startOffsetSec);
-    const remainingSec = buffer.duration - clampedOffset;
+    const offset = Math.max(0, startOffsetSec);
+    const remainingSec = buffer.duration - offset;
     if (remainingSec < 0.25) return false;
 
     this.stopSmoothFadeOut();
 
     try {
-      const effectiveFadeSec = Math.min(fadeDurationMs / 1000, remainingSec);
+      const fadeSec = Math.min(fadeDurationMs / 1000, remainingSec);
       const src = ctx.createBufferSource();
+      const env = ctx.createGain();
+      const mute = ctx.createGain();
       src.buffer = buffer;
-
-      const envGain = ctx.createGain();
-      const muteGain = ctx.createGain();
-      muteGain.gain.value = this.muted ? 0 : 1;
+      mute.gain.value = this.muted ? 0 : 1;
 
       const now = ctx.currentTime;
-      // Natural perceived loudness curve (smooth exponential decay to silence)
-      envGain.gain.setValueAtTime(1.0, now);
-      envGain.gain.exponentialRampToValueAtTime(0.0008, now + effectiveFadeSec);
+      env.gain.setValueAtTime(1.0, now);
+      env.gain.exponentialRampToValueAtTime(0.0008, now + fadeSec);
 
-      src.connect(envGain);
-      envGain.connect(muteGain);
-      muteGain.connect(ctx.destination);
+      src.connect(env);
+      env.connect(mute);
+      mute.connect(ctx.destination);
 
       const audio = getSharedAudio();
-      if (!audio.paused) {
-        audio.pause();
-      }
+      if (!audio.paused) audio.pause();
 
-      this.fadeSource = src;
-      this.fadeEnvGain = envGain;
-      this.fadeMuteGain = muteGain;
-      this.fadePlaying = true;
-
+      const fade = { src, env, mute };
+      this.activeFade = fade;
       src.onended = () => {
-        if (this.fadeSource === src) {
-          this.fadeSource = null;
-          this.fadeEnvGain = null;
-          this.fadeMuteGain = null;
-          this.fadePlaying = false;
-        }
-        try { src.disconnect(); } catch {}
-        try { envGain.disconnect(); } catch {}
-        try { muteGain.disconnect(); } catch {}
+        if (this.activeFade === fade) this.activeFade = null;
+        this.disconnectFade(fade);
       };
 
-      src.start(now, clampedOffset, effectiveFadeSec + 0.04);
+      src.start(now, offset, fadeSec + 0.04);
       return true;
     } catch {
       this.stopSmoothFadeOut();
@@ -482,7 +452,7 @@ class HangoverAudioController {
   }
 
   public isFadeOutPlaying(): boolean {
-    return this.fadePlaying;
+    return this.activeFade !== null;
   }
 
   /** Returns the recent Web Audio buffer position if Mahmureală just stopped (<400ms ago). */

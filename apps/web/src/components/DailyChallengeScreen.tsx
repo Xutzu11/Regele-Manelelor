@@ -17,7 +17,15 @@ import type {
 } from '@regele/shared';
 import { DailyResultView } from './DailyResultView.js';
 import { MuteToggleButton } from './MuteToggleButton.js';
-import { getSharedAudio, isAppMuted, isIOSDevice, safeSetVolume, setAppMuted, unlockMobileAudio } from '../lib/audioUnlock.js';
+import {
+  getSharedAudio,
+  isAppMuted,
+  isIOSDevice,
+  safeSetVolume,
+  setAppMuted,
+  unlockMobileAudio,
+  updateMediaSessionMetadata,
+} from '../lib/audioUnlock.js';
 import { hangoverAudio } from '../lib/hangoverAudio.js';
 import { sfx } from '../lib/sfx.js';
 import { useLockVisualViewport } from '../hooks/useVisualViewport.js';
@@ -188,6 +196,7 @@ export function DailyChallengeScreen({
       hangoverAudio.preloadBufferForUrl(session.audioUrl);
     }
     audio.pause();
+    audio.crossOrigin = 'anonymous';
     safeSetVolume(audio, 1);
     audio.preload = 'auto';
     audio.src = session.audioUrl;
@@ -241,6 +250,7 @@ export function DailyChallengeScreen({
         }
       } catch {}
       safeSetVolume(audio, 1);
+      updateMediaSessionMetadata('Maneaua Zilei');
       audio
         .play()
         .then(() => {
@@ -267,6 +277,7 @@ export function DailyChallengeScreen({
     };
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('pointerdown', onFirstGesture, { capture: true, passive: true });
+    window.addEventListener('touchend', onFirstGesture, { capture: true, passive: true });
     window.addEventListener('keydown', onFirstGesture, { capture: true, passive: true });
 
     const onReady = () => {
@@ -303,6 +314,7 @@ export function DailyChallengeScreen({
     return () => {
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pointerdown', onFirstGesture, true);
+      window.removeEventListener('touchend', onFirstGesture, true);
       window.removeEventListener('keydown', onFirstGesture, true);
       audio.removeEventListener('loadedmetadata', onReady);
       audio.removeEventListener('canplay', onReady);

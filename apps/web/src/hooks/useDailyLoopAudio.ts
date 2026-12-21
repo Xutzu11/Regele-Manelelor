@@ -235,10 +235,24 @@ export function useDailyLoopAudio(audioUrl: string | null | undefined, muted: bo
     };
 
     const onVisibility = () => {
-      if (document.visibilityState !== 'visible' || cancelled) return;
+      if (cancelled) return;
+      if (document.visibilityState === 'hidden') {
+        if (iosModeActive) {
+          const ctx = getSharedAudioContext();
+          if (iosMuteGain && ctx) {
+            iosMuteGain.gain.setTargetAtTime(0, ctx.currentTime, 0.02);
+          }
+        } else if (!audio.paused) {
+          audio.pause();
+        }
+        return;
+      }
       if (iosModeActive) {
         const ctx = getSharedAudioContext();
         if (ctx && ctx.state !== 'running') void ctx.resume().catch(() => {});
+        if (iosMuteGain && ctx) {
+          iosMuteGain.gain.setTargetAtTime(mutedRef.current ? 0 : 1, ctx.currentTime, 0.03);
+        }
         if (iosDecodedBuffer && !iosBufferSource) startIosBufferCycle();
         return;
       }

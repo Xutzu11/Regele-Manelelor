@@ -31,6 +31,7 @@ class PodiumAudioEngine {
   private clearResumeListener() {
     if (this.resumeHandler && typeof window !== 'undefined') {
       window.removeEventListener('pointerdown', this.resumeHandler, true);
+      window.removeEventListener('touchend', this.resumeHandler, true);
       window.removeEventListener('keydown', this.resumeHandler, true);
       this.resumeHandler = null;
     }
@@ -53,6 +54,7 @@ class PodiumAudioEngine {
         .catch(() => {});
     };
     window.addEventListener('pointerdown', this.resumeHandler, { capture: true, passive: true });
+    window.addEventListener('touchend', this.resumeHandler, { capture: true, passive: true });
     window.addEventListener('keydown', this.resumeHandler, { capture: true, passive: true });
   }
 
@@ -327,7 +329,11 @@ class PodiumAudioEngine {
 
     const scheduleAheadSec = 0.14;
     this.loopTimer = setInterval(() => {
-      if (!this.isBeating || !this.ctx) return;
+      if (!this.isBeating || !this.ctx || this.ctx.state !== 'running') return;
+      // Guard against iOS lock/background catch-up bursts when ctx.currentTime jumps forward
+      if (this.ctx.currentTime - this.nextNoteTime > 0.35) {
+        this.nextNoteTime = this.ctx.currentTime + 0.05;
+      }
       while (this.nextNoteTime < this.ctx.currentTime + scheduleAheadSec) {
         this.scheduleStep(this.currentStep, this.nextNoteTime);
         this.nextNoteTime += SIXTEENTH_SEC;

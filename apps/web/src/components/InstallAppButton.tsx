@@ -110,6 +110,9 @@ export function InstallAppButton() {
                       2. Alege <span className="text-[#FCE38A]">Adaugă pe ecranul principal</span>
                     </p>
                   </div>
+                  <p className="px-1 pt-0.5 text-center text-[11px] text-[#C8B998]/70">
+                    Dacă ai deschis din WhatsApp sau Instagram, alege întâi <span className="font-semibold text-[#E6D5A9]">Deschide în Safari</span>.
+                  </p>
                 </div>
               ) : (
                 <div className="space-y-2.5">

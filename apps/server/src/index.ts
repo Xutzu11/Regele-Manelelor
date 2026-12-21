@@ -34,6 +34,7 @@ async function main() {
   const appDb = initDatabase();
   const catalog = new CatalogRepository(appDb);
   const resolver = new AudioPreviewResolver();
+  await resolver.loadPersistedOverrides();
   const dailyStore = await createDailyStore();
   const adminStore = await createAdminStore();
   const dailyService = new DailyChallengeService(catalog, resolver, dailyStore);

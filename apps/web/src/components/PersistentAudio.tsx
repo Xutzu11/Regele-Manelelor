@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PublicRoomSnapshot } from '@regele/shared';
-import { getSharedAudio, isAppMuted, isIOSDevice, safeSetVolume, setAppMuted } from '../lib/audioUnlock.js';
+import {
+  getSharedAudio,
+  isAppMuted,
+  isIOSDevice,
+  safeSetVolume,
+  setAppMuted,
+  updateMediaSessionMetadata,
+} from '../lib/audioUnlock.js';
 import { hangoverAudio } from '../lib/hangoverAudio.js';
 import { podiumAudio } from '../lib/podiumAudio.js';
 import { MuteToggleButton } from './MuteToggleButton.js';
@@ -189,9 +196,11 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
   useEffect(() => {
     const unlock = () => hangoverAudio.unlockContext();
     window.addEventListener('pointerdown', unlock, { capture: true, passive: true });
+    window.addEventListener('touchend', unlock, { capture: true, passive: true });
     window.addEventListener('keydown', unlock, { capture: true, passive: true });
     return () => {
       window.removeEventListener('pointerdown', unlock, true);
+      window.removeEventListener('touchend', unlock, true);
       window.removeEventListener('keydown', unlock, true);
     };
   }, []);
@@ -265,9 +274,8 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
       loadedUrlRef.current = audioUrl;
       retryCountRef.current = 0;
       setAudioFailed(false);
-      if (isRemoteAudio) {
-        audio.crossOrigin = 'anonymous';
-      }
+      // Always restore CORS on fresh tracks so a prior retry stripping crossorigin never sticks
+      audio.crossOrigin = 'anonymous';
       audio.pause();
       safeSetVolume(audio, 1);
       audio.src = audioUrl;
@@ -332,6 +340,7 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
           } catch {}
           safeSetVolume(audio, 1);
           hangoverAudio.resumeIfNeeded();
+          updateMediaSessionMetadata(`Runda ${roundNumber}`);
           audio
             .play()
             .then(() => {
@@ -463,10 +472,12 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
     };
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('pointerdown', onFirstGesture, { capture: true, passive: true });
+    window.addEventListener('touchend', onFirstGesture, { capture: true, passive: true });
     window.addEventListener('keydown', onFirstGesture, { capture: true, passive: true });
     return () => {
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pointerdown', onFirstGesture, true);
+      window.removeEventListener('touchend', onFirstGesture, true);
       window.removeEventListener('keydown', onFirstGesture, true);
     };
   }, [shouldPlay, phase, audioUrl, isRemoteAudio, resumeSyncedPlayback]);

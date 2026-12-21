@@ -80,6 +80,22 @@ export function resumeSharedAudioContext(): AudioContext | null {
   return ctx;
 }
 
+export function updateMediaSessionMetadata(subtitle = 'Ghicește piesa...') {
+  try {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator) || typeof MediaMetadata === 'undefined') {
+      return;
+    }
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: 'Regele Manelelor',
+      artist: subtitle,
+      artwork: [
+        { src: '/icon-192.png?v=2', sizes: '192x192', type: 'image/png' },
+        { src: '/icon-512.png?v=2', sizes: '512x512', type: 'image/png' },
+      ],
+    });
+  } catch {}
+}
+
 export function safeSetVolume(audio: HTMLAudioElement, value: number) {
   try {
     audio.volume = Math.max(0, Math.min(1, value));
