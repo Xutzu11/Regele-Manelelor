@@ -107,6 +107,19 @@ export function RevealScreen({
           />
         </div>
 
+        {/* Continuă Versul: Real Missing Verse Card */}
+        {reveal.lyricReveal && (
+          <motion.div
+            initial={{ opacity: 0, y: 8, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            className="card-royal-glow mb-3 rounded-3xl border-[#F5C542]/55 px-4 py-3 text-center"
+          >
+            <p className="text-base sm:text-lg font-black leading-snug text-gold-24k">
+              „{reveal.lyricReveal.missingLine}”
+            </p>
+          </motion.div>
+        )}
+
         {/* Clean Song Reveal Card */}
         <motion.div
           initial={{ opacity: 0, scale: 0.96, y: 10 }}
@@ -376,106 +389,225 @@ export function RevealScreen({
           </div>
         )}
 
-        {/* Minimal Scoreboard with Live Rank Movement Arrows */}
-        <div className="card-royal rounded-3xl p-3.5">
-          <div className="space-y-1.5">
-            {reveal.roundResults.map((res, idx) => (
-              <motion.div
-                key={res.playerId}
-                initial={{ opacity: 0, x: -8 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{ delay: idx * 0.04 }}
-                className={`flex items-center justify-between rounded-2xl border px-3 py-2 ${
-                  res.pointsEarned > 0 && !res.guessed
-                    ? 'border-[#F5C542]/45 bg-[#F5C542]/14'
-                    : res.guessed && res.pointsEarned > 0
-                      ? 'border-emerald-400/30 bg-emerald-950/30'
-                      : res.pointsEarned < 0
-                        ? 'border-rose-400/30 bg-rose-950/25'
-                        : res.guessed && res.taxNote
-                          ? 'border-amber-400/25 bg-black/35'
-                          : 'border-white/6 bg-black/25 opacity-65'
-                }`}
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="w-5 text-center text-xs font-extrabold text-[#E6D5A9]/70">
-                    #{res.rank}
-                  </span>
-                  <PlayerAvatar
-                    avatar={res.avatar}
-                    size={36}
-                    crown={res.rank === 1 && res.totalScore > 0}
-                    ringClassName={
-                      res.rank === 1 && res.totalScore > 0
-                        ? 'border-2 border-[#F5C542]'
-                        : 'border-[#F5C542]/40'
-                    }
-                  />
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span className="truncate text-sm font-bold text-[#FBF7EE]">
-                        {res.playerName}
-                      </span>
-                      {res.isFirst && <Zap className="h-3 w-3 text-[#F5C542]" />}
-                      {res.streakBonus > 0 && <Flame className="h-3 w-3 text-orange-400" />}
-                    </div>
-                    <div className="text-[11px] text-[#C8B998]/70">
-                      {res.taxNote ? (
-                        <span className="font-semibold text-[#FCE38A]/85">{res.taxNote}</span>
-                      ) : res.guessed && res.timeMs !== null ? (
-                        `${(res.timeMs / 1000).toFixed(1)}s`
-                      ) : res.pointsEarned < 0 ? (
-                        'Greșit'
-                      ) : (
-                        '—'
-                      )}
-                    </div>
-                  </div>
-                </div>
+        {/* Continuă Versul Unified Guesses + AI Score + Points Breakdown */}
+        {reveal.lyricReveal ? (
+          <div className="card-royal rounded-3xl p-3.5">
+            <div className="space-y-2">
+              {reveal.lyricReveal.guesses.map((g, idx) => {
+                const res = reveal.roundResults.find((r) => r.playerId === g.playerId);
+                const rank = res?.rank ?? idx + 1;
+                const totalScore = res?.totalScore ?? g.pointsEarned;
+                const rankDelta = res?.rankDelta ?? 0;
+                const scoreTierClass =
+                  g.aiScore >= 80
+                    ? 'border-emerald-400/45 bg-emerald-500/20 text-emerald-200'
+                    : g.aiScore >= 50
+                      ? 'border-[#F5C542]/45 bg-[#F5C542]/18 text-[#FCE38A]'
+                      : g.aiScore >= 25
+                        ? 'border-amber-400/35 bg-amber-500/15 text-amber-200'
+                        : 'border-white/15 bg-white/[0.06] text-[#C8B998]/70';
 
-                <div className="flex items-center gap-2.5 shrink-0">
-                  {res.rankDelta !== 0 && (
-                    <span
-                      className={`inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10px] font-extrabold ${
-                        res.rankDelta > 0
-                          ? 'bg-emerald-500/20 text-emerald-300'
-                          : 'bg-rose-500/20 text-rose-300'
-                      }`}
-                    >
-                      {res.rankDelta > 0 ? (
-                        <ArrowUp className="h-2.5 w-2.5" />
-                      ) : (
-                        <ArrowDown className="h-2.5 w-2.5" />
-                      )}
-                      {Math.abs(res.rankDelta)}
-                    </span>
-                  )}
+                return (
+                  <motion.div
+                    key={g.playerId}
+                    initial={{ opacity: 0, x: -8 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    transition={{ delay: idx * 0.05 }}
+                    className={`rounded-2xl border px-3 py-2.5 ${
+                      g.aiScore >= 80
+                        ? 'border-emerald-400/35 bg-emerald-950/30'
+                        : g.aiScore >= 50
+                          ? 'border-[#F5C542]/35 bg-[#F5C542]/10'
+                          : 'border-white/8 bg-black/25'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <span className="w-5 text-center text-xs font-extrabold text-[#E6D5A9]/70">
+                          #{rank}
+                        </span>
+                        <PlayerAvatar
+                          avatar={g.avatar}
+                          size={34}
+                          crown={rank === 1 && totalScore > 0}
+                          ringClassName={
+                            rank === 1 && totalScore > 0
+                              ? 'border-2 border-[#F5C542]'
+                              : 'border-[#F5C542]/40'
+                          }
+                        />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="truncate text-sm font-bold text-[#FBF7EE]">
+                              {g.playerName}
+                            </span>
+                            {g.timeMs !== null && g.guessText && (
+                              <span className="font-mono text-[10px] font-semibold text-[#C8B998]/70">
+                                {(g.timeMs / 1000).toFixed(1)}s
+                              </span>
+                            )}
+                          </div>
+                          <p
+                            className={`mt-0.5 text-xs leading-snug ${
+                              res?.taxNote
+                                ? 'font-semibold text-[#FCE38A]/85'
+                                : g.guessText
+                                  ? 'font-medium italic text-[#FBF7EE]/85'
+                                  : 'italic text-[#C8B998]/45'
+                            }`}
+                          >
+                            {res?.taxNote
+                              ? res.taxNote
+                              : g.guessText
+                                ? `„${g.guessText}”`
+                                : 'Nu a răspuns'}
+                          </p>
+                        </div>
+                      </div>
 
-                  <div className="text-right">
-                    <div
-                      className={`text-sm font-extrabold ${
-                        res.pointsEarned > 0
-                          ? 'text-emerald-300'
-                          : res.pointsEarned < 0
-                            ? 'text-rose-300'
-                            : 'text-[#C8B998]/40'
-                      }`}
-                    >
-                      {res.pointsEarned > 0
-                        ? `+${res.pointsEarned}`
-                        : res.pointsEarned < 0
-                          ? `${res.pointsEarned}`
-                          : '0'}
+                      <div className="flex shrink-0 items-center gap-2">
+                        {rankDelta !== 0 && (
+                          <span
+                            className={`inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10px] font-extrabold ${
+                              rankDelta > 0
+                                ? 'bg-emerald-500/20 text-emerald-300'
+                                : 'bg-rose-500/20 text-rose-300'
+                            }`}
+                          >
+                            {rankDelta > 0 ? (
+                              <ArrowUp className="h-2.5 w-2.5" />
+                            ) : (
+                              <ArrowDown className="h-2.5 w-2.5" />
+                            )}
+                            {Math.abs(rankDelta)}
+                          </span>
+                        )}
+                        <span
+                          className={`rounded-full border px-2 py-0.5 text-[11px] font-black tabular-nums ${scoreTierClass}`}
+                        >
+                          {g.aiScore}%
+                        </span>
+                        <div className="min-w-[46px] text-right tabular-nums">
+                          <div
+                            className={`text-sm font-extrabold ${
+                              g.pointsEarned > 0 ? 'text-emerald-300' : 'text-[#C8B998]/40'
+                            }`}
+                          >
+                            {g.pointsEarned > 0 ? `+${g.pointsEarned}` : '0'}
+                          </div>
+                          <div className="text-[10px] font-semibold text-[#E6D5A9]/65">
+                            {totalScore.toLocaleString('ro-RO')}
+                          </div>
+                        </div>
+                      </div>
                     </div>
-                    <div className="text-[10px] font-semibold text-[#E6D5A9]/65">
-                      {res.totalScore.toLocaleString('ro-RO')}
-                    </div>
-                  </div>
-                </div>
-              </motion.div>
-            ))}
+                  </motion.div>
+                );
+              })}
+            </div>
           </div>
-        </div>
+        ) : (
+          /* Minimal Scoreboard with Live Rank Movement Arrows */
+          <div className="card-royal rounded-3xl p-3.5">
+            <div className="space-y-1.5">
+              {reveal.roundResults.map((res, idx) => (
+                <motion.div
+                  key={res.playerId}
+                  initial={{ opacity: 0, x: -8 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  transition={{ delay: idx * 0.04 }}
+                  className={`flex items-center justify-between rounded-2xl border px-3 py-2 ${
+                    res.pointsEarned > 0 && !res.guessed
+                      ? 'border-[#F5C542]/45 bg-[#F5C542]/14'
+                      : res.guessed && res.pointsEarned > 0
+                        ? 'border-emerald-400/30 bg-emerald-950/30'
+                        : res.pointsEarned < 0
+                          ? 'border-rose-400/30 bg-rose-950/25'
+                          : res.guessed && res.taxNote
+                            ? 'border-amber-400/25 bg-black/35'
+                            : 'border-white/6 bg-black/25 opacity-65'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="w-5 text-center text-xs font-extrabold text-[#E6D5A9]/70">
+                      #{res.rank}
+                    </span>
+                    <PlayerAvatar
+                      avatar={res.avatar}
+                      size={36}
+                      crown={res.rank === 1 && res.totalScore > 0}
+                      ringClassName={
+                        res.rank === 1 && res.totalScore > 0
+                          ? 'border-2 border-[#F5C542]'
+                          : 'border-[#F5C542]/40'
+                      }
+                    />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="truncate text-sm font-bold text-[#FBF7EE]">
+                          {res.playerName}
+                        </span>
+                        {res.isFirst && <Zap className="h-3 w-3 text-[#F5C542]" />}
+                        {res.streakBonus > 0 && <Flame className="h-3 w-3 text-orange-400" />}
+                      </div>
+                      <div className="text-[11px] text-[#C8B998]/70">
+                        {res.taxNote ? (
+                          <span className="font-semibold text-[#FCE38A]/85">{res.taxNote}</span>
+                        ) : res.guessed && res.timeMs !== null ? (
+                          `${(res.timeMs / 1000).toFixed(1)}s`
+                        ) : res.pointsEarned < 0 ? (
+                          'Greșit'
+                        ) : (
+                          '—'
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2.5 shrink-0">
+                    {res.rankDelta !== 0 && (
+                      <span
+                        className={`inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10px] font-extrabold ${
+                          res.rankDelta > 0
+                            ? 'bg-emerald-500/20 text-emerald-300'
+                            : 'bg-rose-500/20 text-rose-300'
+                        }`}
+                      >
+                        {res.rankDelta > 0 ? (
+                          <ArrowUp className="h-2.5 w-2.5" />
+                        ) : (
+                          <ArrowDown className="h-2.5 w-2.5" />
+                        )}
+                        {Math.abs(res.rankDelta)}
+                      </span>
+                    )}
+
+                    <div className="text-right">
+                      <div
+                        className={`text-sm font-extrabold ${
+                          res.pointsEarned > 0
+                            ? 'text-emerald-300'
+                            : res.pointsEarned < 0
+                              ? 'text-rose-300'
+                              : 'text-[#C8B998]/40'
+                        }`}
+                      >
+                        {res.pointsEarned > 0
+                          ? `+${res.pointsEarned}`
+                          : res.pointsEarned < 0
+                            ? `${res.pointsEarned}`
+                            : '0'}
+                      </div>
+                      <div className="text-[10px] font-semibold text-[#E6D5A9]/65">
+                        {res.totalScore.toLocaleString('ro-RO')}
+                      </div>
+                    </div>
+                  </div>
+                </motion.div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {isHost && (

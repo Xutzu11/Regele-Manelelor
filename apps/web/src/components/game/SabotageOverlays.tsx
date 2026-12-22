@@ -94,7 +94,7 @@ export function SabotageOverlays({
                   style={{
                     width: `${Math.min(
                       100,
-                      (freezeRemainingSec / Math.max(10, (frozenDurationMs ?? 10_000) / 1000)) * 100
+                      (freezeRemainingSec / Math.max(1, (frozenDurationMs ?? 10_000) / 1000)) * 100
                     )}%`,
                   }}
                 />

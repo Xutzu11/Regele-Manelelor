@@ -1,6 +1,12 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { Coins, Crown, Lightbulb, ListChecks, Lock, Megaphone, Sparkles, Wine, X } from 'lucide-react';
-import type { GameMode, PowerUpType, PublicPlayer } from '@regele/shared';
+import {
+  getRoundSabotageProfile,
+  type GameMode,
+  type PowerUpType,
+  type PublicPlayer,
+  type RoundType,
+} from '@regele/shared';
 import { PlayerAvatar } from '../PlayerAvatar.js';
 import { SABOTAGE_META, type SabotageType } from './gameConstants.js';
 
@@ -8,6 +14,7 @@ interface PowerUpSheetProps {
   open: boolean;
   tokensLeft: number;
   gameMode: GameMode;
+  roundType: RoundType;
   targetPickerType: SabotageType | null;
   targetableRivals: PublicPlayer[];
   leaderScore: number;
@@ -21,6 +28,7 @@ export function PowerUpSheet({
   open,
   tokensLeft,
   gameMode,
+  roundType,
   targetPickerType,
   targetableRivals,
   leaderScore,
@@ -29,6 +37,9 @@ export function PowerUpSheet({
   onSelectTargetPicker,
   onUsePowerUp,
 }: PowerUpSheetProps) {
+  const sabotage = getRoundSabotageProfile(roundType);
+  const freezeSec = Math.round(sabotage.freezeMs / 1000);
+  const hangoverSec = Math.round(sabotage.hangoverMs / 1000);
   return (
     <AnimatePresence>
       {open && (
@@ -180,7 +191,7 @@ export function PowerUpSheet({
                   <Lock className="mb-1.5 h-5 w-5 text-slate-200" />
                   <span className="text-sm font-extrabold text-[#FBF7EE]">Sechestru</span>
                   <span className="mt-0.5 text-[11px] text-[#C8B998]">
-                    Blochează un rival 10s
+                    Blochează un rival {freezeSec}s
                   </span>
                 </button>
 
@@ -193,7 +204,7 @@ export function PowerUpSheet({
                   <Wine className="mb-1.5 h-5 w-5 text-purple-300" />
                   <span className="text-sm font-extrabold text-[#FBF7EE]">Mahmureală</span>
                   <span className="mt-0.5 text-[11px] text-[#C8B998]">
-                    Încețoșează ecranul 15s
+                    Încețoșează ecranul {hangoverSec}s
                   </span>
                 </button>
 

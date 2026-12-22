@@ -101,6 +101,15 @@ const mockResolver = {
       expiresAt: Date.now() + 60_000,
     };
   },
+  async resolveForProvider(song: CatalogSong, provider: 'deezer' | 'itunes') {
+    return {
+      url: `https://example.test/preview/${provider}/${song.externalId}.mp3`,
+      provider,
+      externalUrl: song.externalUrl,
+      coverUrl: null,
+      expiresAt: Date.now() + 60_000,
+    };
+  },
 } as unknown as AudioPreviewResolver;
 
 describe('GameRoom Engine', () => {
@@ -910,13 +919,18 @@ describe('GameRoom Engine', () => {
     assert.equal(room.submitOption('y1', song.title).ok, false);
     assert.equal(room.usePowerUp('y1', 'freeze', p2.player.id).ok, false);
 
-    // Unlock 10s answer window
+    // Unlock 10s answer window — scaled șmecherii unlock (5s Sechestru, 10s Mahmureală, 5-popup single-wave Fără Număr!, Taxă)
     priv.enterFlashAnswerPhase();
     const snapAnswer = room.getSnapshotForPlayer(p1.player.id);
     assert.equal(snapAnswer.round?.flashListening, false);
     assert.equal(snapAnswer.round?.durationMs, 10_000);
     assert.equal(snapAnswer.round?.options?.length, 4);
-    assert.equal(room.usePowerUp('y1', 'freeze', p2.player.id).ok, false, 'Power-ups blocked on Rundă Fulger');
+
+    assert.equal(room.usePowerUp('y1', 'freeze', p2.player.id).ok, true, '5s Sechestru allowed on Rundă Fulger answer phase');
+    assert.ok(p2.player.frozenDurationMs && p2.player.frozenDurationMs <= 5_100 && p2.player.frozenDurationMs >= 4_500);
+    assert.equal(room.usePowerUp('y3', 'spam', p1.player.id).ok, true, '1-wave 5-popup Fără Număr! allowed on Rundă Fulger');
+    assert.equal(p1.player.privateState.spamBursts?.[0].count, 5);
+    assert.equal(p1.player.privateState.spamBursts?.[0].secondWave, false);
 
     const beforeScore = p1.player.score;
     assert.equal(room.submitOption('y1', song.title).ok, true);
@@ -979,5 +993,140 @@ describe('GameRoom Engine', () => {
 
     const snap = room.getSnapshotForPlayer(p1.player.id);
     assert.equal(snap.reveal?.revealDurationMs, 8000, 'Chaotic mode should use 8s reveal');
+  });
+
+  it('supports Continuă Versul (lyric_complete) in Chaotic mode: no power-ups, 2-phase listen->15s answer, time-aware AI scoring, and Reveal audio bounds', async () => {
+    const { appDb, dbPath } = createTempDbWithSongs();
+    appDb.sqlite.exec(`
+      CREATE TABLE IF NOT EXISTS song_lyric_cuts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        song_id INTEGER NOT NULL,
+        cut_index INTEGER NOT NULL,
+        provider TEXT NOT NULL,
+        itunes_preview_url TEXT,
+        itunes_track_id TEXT,
+        play_from_sec REAL NOT NULL,
+        cut_at_sec REAL NOT NULL,
+        reveal_end_sec REAL NOT NULL,
+        line_start_sec REAL NOT NULL,
+        line_end_sec REAL NOT NULL,
+        prompt_line TEXT NOT NULL,
+        missing_line TEXT NOT NULL,
+        next_line TEXT,
+        section TEXT NOT NULL,
+        used_lrclib INTEGER NOT NULL DEFAULT 1,
+        lyrics_source TEXT NOT NULL DEFAULT 'lrclib',
+        lyrics_verified INTEGER NOT NULL DEFAULT 1
+      );
+    `);
+    const firstSong = appDb.sqlite.prepare('SELECT id FROM songs ORDER BY id ASC LIMIT 1').get() as { id: number };
+    appDb.sqlite
+      .prepare(
+        `INSERT INTO song_lyric_cuts
+          (song_id, cut_index, provider, play_from_sec, cut_at_sec, reveal_end_sec, line_start_sec, line_end_sec, prompt_line, missing_line, next_line, section)
+         VALUES (?, 0, 'deezer', 0, 10.5, 14.5, 10.6, 13.8, 'Dă tare, dă-i cât vrei', 'Dă muzica tare cum le place la femei', 'Fetele cu mini sus', 'chorus')`
+      )
+      .run(firstSong.id);
+
+    const catalog = new CatalogRepository(appDb);
+    const prevGeminiKey = process.env.GEMINI_API_KEY;
+    // Force deterministic local scorer in unit test (no external network call!)
+    delete process.env.GEMINI_API_KEY;
+
+    const room = new GameRoom('LYR1', catalog, mockResolver, {
+      onBroadcastState: () => {},
+      onToast: () => {},
+      onPlayerFeedback: () => {},
+    });
+    cleanups.push(() => {
+      if (prevGeminiKey !== undefined) process.env.GEMINI_API_KEY = prevGeminiKey;
+      room.destroy();
+      appDb.sqlite.close();
+      try { fs.unlinkSync(dbPath); } catch {}
+    });
+
+    const p1 = room.addPlayer('l1', 'FastExact', '👑', true);
+    const p2 = room.addPlayer('l2', 'SlowPartial', '🦁', false);
+    const p3 = room.addPlayer('l3', 'GaveUp', '💎', false);
+    assert.ok('player' in p1 && 'player' in p2 && 'player' in p3);
+
+    room.updateSettings('l1', { gameMode: 'chaotic', roundsCount: 10 });
+    await room.startGame('l1');
+
+    const priv = room as unknown as {
+      hasLyricSongs: boolean;
+      pullNextPlayableSong: (rt: string) => Promise<{
+        song: CatalogSong;
+        audio: unknown;
+        audioOffsetSec: number;
+        roundType: string;
+        lyricCut?: unknown;
+      } | null>;
+      currentPrepared: unknown;
+      currentRoundType: string;
+      currentRoundOptions: string[] | null;
+      enterPlayingPhase: () => void;
+      enterLyricAnswerPhase: () => void;
+      enterRevealPhase: () => Promise<void>;
+      candidateQueue: CatalogSong[];
+    };
+
+    assert.equal(priv.hasLyricSongs, true, 'Chaotic pool should detect songs with verified lyric cuts');
+
+    // Pull a real lyric_complete round directly through pullNextPlayableSong
+    priv.candidateQueue = catalog.getSongsForSelection(['toate-piesele'], 'all');
+    const prepared = await priv.pullNextPlayableSong('lyric_complete');
+    assert.ok(prepared && prepared.roundType === 'lyric_complete' && prepared.lyricCut);
+    priv.currentPrepared = prepared;
+    priv.currentRoundType = 'lyric_complete';
+    priv.currentRoundOptions = null;
+
+    // Sub-phase 1: Listening (guesses, giveUp, and power-ups strictly blocked!)
+    priv.enterPlayingPhase();
+    const snapListen = room.getSnapshotForPlayer(p1.player.id);
+    assert.equal(snapListen.round?.roundType, 'lyric_complete');
+    assert.equal(snapListen.round?.lyricListening, true);
+    assert.equal(snapListen.round?.lyricCutAtSec, 10.5);
+    assert.equal(snapListen.round?.lyricPromptLine, 'Dă tare, dă-i cât vrei');
+    assert.equal(room.submitGuess('l1', 'Dă muzica tare cum le place la femei').ok, false);
+    assert.equal(room.giveUp('l3').ok, false);
+    assert.equal(room.usePowerUp('l1', 'freeze', p2.player.id).ok, false);
+
+    // Sub-phase 2: 15s Answering window (scaled șmecherii unlocked: 5s Sechestru, 10s Mahmureală, 1-wave Fără Număr!, normal Taxă)
+    priv.enterLyricAnswerPhase();
+    const snapAnswer = room.getSnapshotForPlayer(p1.player.id);
+    assert.equal(snapAnswer.round?.lyricListening, false);
+
+    // Test 10s Mahmureală on Continuă Versul!
+    assert.equal(room.usePowerUp('l2', 'hangover', p1.player.id).ok, true);
+    const hangoverLeft = (p1.player.hangoverUntil ?? 0) - Date.now();
+    assert.ok(hangoverLeft > 9_000 && hangoverLeft <= 10_200, `Expected 10s hangover, got ${hangoverLeft}ms`);
+
+    // Test Taxă de Rege on Continuă Versul (p3 taxes p1 -> steals p1's lyric points on Reveal!)
+    assert.equal(room.usePowerUp('l3', 'tax', p1.player.id).ok, true);
+
+    assert.equal(room.submitGuess('l1', 'Da muzica tare cum le place la femei').ok, true);
+    assert.equal(room.submitGuess('l1', 'second attempt blocked').ok, false);
+    assert.equal(
+      room.getSnapshotForPlayer(p1.player.id).privateState.submittedLyric,
+      'Da muzica tare cum le place la femei'
+    );
+    assert.equal(room.submitGuess('l2', 'da muzica tare').ok, true);
+
+    await priv.enterRevealPhase();
+
+    const snapReveal = room.getSnapshotForPlayer(p1.player.id);
+    assert.equal(snapReveal.phase, 'reveal');
+    assert.equal(snapReveal.reveal?.revealDurationMs, 8000);
+    assert.ok(snapReveal.reveal?.lyricReveal);
+    assert.equal(snapReveal.reveal?.lyricReveal?.missingLine, 'Dă muzica tare cum le place la femei');
+    assert.equal(snapReveal.reveal?.lyricReveal?.cutAtSec, 10.5);
+    assert.equal(snapReveal.reveal?.lyricReveal?.revealPlayUntilSec, 16.6);
+    assert.equal(snapReveal.reveal?.lyricReveal?.guesses.length, 3);
+    // p3 taxed p1's 100% lyric score cleanly!
+    assert.equal(p1.player.score, 0, 'Taxed player loses round points to taxer');
+    assert.ok(p3.player.score > p2.player.score && p2.player.score > 0, 'Taxer collects p1 lyric score');
+    assert.equal(snapReveal.reveal?.lyricReveal?.guesses[0].playerName, 'GaveUp');
+    assert.equal(snapReveal.reveal?.lyricReveal?.guesses.find((g) => g.playerName === 'FastExact')?.aiScore, 100);
   });
 });

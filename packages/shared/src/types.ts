@@ -14,8 +14,11 @@ export const RoundTypeSchema = z.enum([
   'true_false',
   'year_slider',
   'flash_options',
+  'lyric_complete',
 ]);
 export type RoundType = z.infer<typeof RoundTypeSchema>;
+
+export const LYRIC_ANSWER_MS = 15_000;
 
 export const YEAR_SLIDER_MIN = 1995;
 export const YEAR_SLIDER_MAX = 2026;
@@ -58,6 +61,34 @@ export interface SpamBurst {
   id: string;
   fromName: string;
   count: number;
+  secondWave?: boolean;
+}
+
+export interface RoundSabotageProfile {
+  freezeMs: number;
+  hangoverMs: number;
+  spamWaveSize: number;
+  spamSecondWave: boolean;
+  spamStackCount: number;
+}
+
+export function getRoundSabotageProfile(roundType: RoundType): RoundSabotageProfile {
+  const isShortRound = roundType === 'flash_options' || roundType === 'lyric_complete';
+  return isShortRound
+    ? {
+        freezeMs: 5_000,
+        hangoverMs: 10_000,
+        spamWaveSize: 5,
+        spamSecondWave: false,
+        spamStackCount: 5,
+      }
+    : {
+        freezeMs: 10_000,
+        hangoverMs: 15_000,
+        spamWaveSize: 5,
+        spamSecondWave: true,
+        spamStackCount: 6,
+      };
 }
 
 export interface TaxRevealEvent {
@@ -154,6 +185,11 @@ export interface PublicRoundState {
   promptStatement?: string;
   audioStopAt?: number;
   flashListening?: boolean;
+  lyricPromptLine?: string;
+  lyricCutAtSec?: number;
+  lyricRevealEndSec?: number;
+  lyricCutAtMs?: number;
+  lyricListening?: boolean;
   yearRange?: { min: number; max: number };
   wrongPenaltyFactor?: number;
   rewardMultiplier?: number;
@@ -197,6 +233,26 @@ export interface RoundYearGuess {
   pointsEarned: number;
 }
 
+export interface RoundLyricGuess {
+  playerId: string;
+  playerName: string;
+  avatar: string;
+  guessText: string;
+  aiScore: number; // 0..100 granular unit score
+  timeMs: number | null;
+  pointsEarned: number;
+  feedback?: string;
+}
+
+export interface LyricRevealInfo {
+  promptLine: string;
+  missingLine: string;
+  nextLine: string | null;
+  cutAtSec: number;
+  revealPlayUntilSec: number;
+  guesses: RoundLyricGuess[];
+}
+
 export interface RoundRevealState {
   roundNumber: number;
   totalRounds: number;
@@ -212,6 +268,7 @@ export interface RoundRevealState {
   roundResults: RoundPlayerResult[];
   optionVotes?: RoundOptionVote[];
   yearGuesses?: RoundYearGuess[];
+  lyricReveal?: LyricRevealInfo;
   taxEvents?: TaxRevealEvent[];
   revealDurationMs: number;
   nextRoundAt: number;
@@ -247,6 +304,7 @@ export interface PrivateRoundState {
   eliminatedOptions?: string[];
   selectedOption?: string;
   submittedYear?: number;
+  submittedLyric?: string;
   taxTargetName?: string;
   spamBursts?: SpamBurst[];
   usedPowerUpThisRound: boolean;
@@ -286,7 +344,7 @@ export const ReconnectPayloadSchema = z.object({
 export const UpdateSettingsPayloadSchema = RoomSettingsSchema.partial();
 
 export const SubmitGuessPayloadSchema = z.object({
-  guess: z.string().trim().min(1).max(120),
+  guess: z.string().trim().min(1).max(180),
 });
 
 export const UsePowerUpPayloadSchema = z.object({

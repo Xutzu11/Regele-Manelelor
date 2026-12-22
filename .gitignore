@@ -10,3 +10,4 @@ data/*.db-shm
 data/daily.db
 apps/web/dev-dist/
 .neon
+.lyric-venv/

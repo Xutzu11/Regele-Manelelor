@@ -75,6 +75,23 @@ class SoundEffects {
     this.playTone(urgent ? 920 : 620, 0.06, 'sine', urgent ? 0.1 : 0.06, 0);
   }
 
+  public playVinylStop() {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(235, now);
+    osc.frequency.exponentialRampToValueAtTime(38, now + 0.22);
+    gain.gain.setValueAtTime(0.13, now);
+    gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.24);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.25);
+  }
+
   public playFanfare() {
     // Royal crown victory fanfare!
     this.playTone(523.25, 0.18, 'triangle', 0.18, 0);

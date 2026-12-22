@@ -138,6 +138,66 @@ export class AudioPreviewResolver {
     }
   }
 
+  /**
+   * Resolves audio strictly from the requested provider ('deezer' or 'itunes') so
+   * provider-specific timestamps (such as song_lyric_cuts) stay 100% synchronized.
+   */
+  async resolveForProvider(
+    song: CatalogSong,
+    preferredProvider: 'deezer' | 'itunes',
+    explicitItunesUrl?: string | null
+  ): Promise<ResolvedAudio | null> {
+    const now = Date.now();
+    const cacheKey = `pinned:${preferredProvider}:${song.id}`;
+    const cached = this.cache.get(cacheKey);
+    if (cached && cached.expiresAt > now + 30_000) {
+      return cached;
+    }
+
+    let resolved: ResolvedAudio | null = null;
+    if (preferredProvider === 'itunes') {
+      const url = explicitItunesUrl || song.itunesPreviewUrl;
+      if (url) {
+        resolved = {
+          url,
+          provider: 'itunes',
+          externalUrl: song.externalUrl,
+          coverUrl: song.coverUrl,
+          expiresAt: now + ITUNES_CACHE_TTL_MS,
+        };
+      } else {
+        const itunesId =
+          song.audioProvider === 'itunes'
+            ? song.externalId
+            : song.fallbackProvider === 'itunes'
+              ? song.fallbackExternalId
+              : null;
+        if (itunesId) {
+          resolved = await this.fetchItunesTrack(itunesId, song.externalUrl, song.coverUrl);
+        }
+      }
+    } else {
+      const deezerId =
+        song.audioProvider === 'deezer'
+          ? song.externalId
+          : song.fallbackProvider === 'deezer'
+            ? song.fallbackExternalId
+            : null;
+      if (deezerId) {
+        const dz = await this.fetchDeezerTrack(deezerId, song.externalUrl, song.coverUrl);
+        if (dz.status === 'ok' || dz.status === 'short') {
+          resolved = dz.audio;
+        }
+      }
+    }
+
+    if (resolved) {
+      this.cache.set(cacheKey, resolved);
+      this.pruneExpiredCache(Date.now());
+    }
+    return resolved;
+  }
+
   async resolve(song: CatalogSong): Promise<ResolvedAudio | null> {
     const now = Date.now();
     const cacheKey = `${song.audioProvider}:${song.externalId}`;

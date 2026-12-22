@@ -18,9 +18,9 @@ export function computeDifficultyPoolSize(totalCount: number, difficulty: Diffic
   }
   return totalCount;
 }
-import type { CatalogSong, ICatalogRepository, MatchHistoryInput } from './repository.js';
+import type { CatalogSong, ICatalogRepository, MatchHistoryInput, SongLyricCut } from './repository.js';
 
-export type { CatalogSong, ICatalogRepository, MatchHistoryInput };
+export type { CatalogSong, ICatalogRepository, MatchHistoryInput, SongLyricCut };
 
 export interface SongDbRow {
   id: number;
@@ -189,6 +189,8 @@ export class CatalogRepository implements ICatalogRepository {
   private readonly playlistSongsBySlug: Map<string, CachedSongEntry[]>;
   private readonly top80Titles: Array<{ title: string; normalizedTitle: string }>;
   private readonly top150ArtistSongs: CatalogSong[];
+  private readonly lyricCutsBySongId: Map<number, SongLyricCut[]>;
+  private readonly lyricSongsRanked: Array<{ song: CatalogSong; cuts: SongLyricCut[] }>;
 
   constructor(private readonly appDb: AppDatabase) {
     const rawSongs = this.appDb.sqlite
@@ -219,6 +221,71 @@ export class CatalogRepository implements ICatalogRepository {
       normalizedTitle: e.song.normalizedTitle,
     }));
     this.top150ArtistSongs = this.allByPopularity.slice(0, 150).map((e) => e.song);
+
+    // Load pre-extracted lyric cuts into RAM if the table exists (~300KB for 1,327 rows)
+    this.lyricCutsBySongId = new Map();
+    const hasLyricTable = Boolean(
+      this.appDb.sqlite
+        .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'song_lyric_cuts'")
+        .get()
+    );
+    if (hasLyricTable) {
+      const cutRows = this.appDb.sqlite
+        .prepare(
+          `SELECT id, song_id, cut_index, provider, itunes_preview_url,
+                  play_from_sec, cut_at_sec, reveal_end_sec, line_start_sec, line_end_sec,
+                  prompt_line, missing_line, next_line, section
+           FROM song_lyric_cuts
+           ORDER BY song_id ASC, cut_index ASC`
+        )
+        .all() as Array<{
+        id: number;
+        song_id: number;
+        cut_index: number;
+        provider: string;
+        itunes_preview_url: string | null;
+        play_from_sec: number;
+        cut_at_sec: number;
+        reveal_end_sec: number;
+        line_start_sec: number;
+        line_end_sec: number;
+        prompt_line: string;
+        missing_line: string;
+        next_line: string | null;
+        section: string;
+      }>;
+      for (const r of cutRows) {
+        if (!this.songsById.has(r.song_id)) continue;
+        const cut: SongLyricCut = {
+          id: r.id,
+          songId: r.song_id,
+          cutIndex: r.cut_index,
+          provider: r.provider === 'itunes' ? 'itunes' : 'deezer',
+          itunesPreviewUrl: r.itunes_preview_url,
+          playFromSec: r.play_from_sec,
+          cutAtSec: r.cut_at_sec,
+          revealEndSec: r.reveal_end_sec,
+          lineStartSec: r.line_start_sec,
+          lineEndSec: r.line_end_sec,
+          promptLine: r.prompt_line,
+          missingLine: r.missing_line,
+          nextLine: r.next_line,
+          section: r.section,
+        };
+        let list = this.lyricCutsBySongId.get(r.song_id);
+        if (!list) {
+          list = [];
+          this.lyricCutsBySongId.set(r.song_id, list);
+        }
+        list.push(cut);
+      }
+    }
+    this.lyricSongsRanked = this.allByWeightedScore
+      .filter((e) => this.lyricCutsBySongId.has(e.song.id))
+      .map((e) => ({
+        song: e.song,
+        cuts: this.lyricCutsBySongId.get(e.song.id)!,
+      }));
 
     // Load playlist metadata & memberships once
     const plRows = this.appDb.sqlite
@@ -531,6 +598,14 @@ export class CatalogRepository implements ICatalogRepository {
     }
 
     return candidates;
+  }
+
+  getLyricCutsForSong(songId: number): SongLyricCut[] {
+    return this.lyricCutsBySongId.get(songId) ?? [];
+  }
+
+  getLyricSongs(): Array<{ song: CatalogSong; cuts: SongLyricCut[] }> {
+    return this.lyricSongsRanked;
   }
 
   recordSongOutcome(songId: number, guessedByAnyone: boolean) {

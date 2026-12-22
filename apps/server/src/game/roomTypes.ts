@@ -4,7 +4,7 @@ import type {
   PrivateRoundState,
   RoundType,
 } from '@regele/shared';
-import type { CatalogSong } from '../db/index.js';
+import type { CatalogSong, SongLyricCut } from '../db/index.js';
 import type { ResolvedAudio } from '../services/audioResolver.js';
 import type { GameRoom } from './GameRoom.js';
 
@@ -33,6 +33,7 @@ export interface InternalPlayer {
   gaveUpCurrent: boolean;
   chosenOption: string | null;
   submittedYear: number | null;
+  submittedLyric: string | null;
   lastRoundPoints: number;
   lastRoundTimeMs: number | null;
   lastRoundIsFirst: boolean;
@@ -51,6 +52,7 @@ export interface PreparedRound {
   audio: ResolvedAudio;
   audioOffsetSec: number;
   roundType: RoundType;
+  lyricCut?: SongLyricCut;
 }
 
 export interface RoomEventCallbacks {
@@ -67,8 +69,6 @@ export const REVEAL_MS_CLASSIC = 5000;
 export const REVEAL_MS_CHAOTIC = 8000;
 export const FLASH_LISTEN_MS = 5000;
 export const FLASH_ANSWER_MS = 10_000;
-export const FREEZE_DURATION_MS = 10_000;
-export const HANGOVER_DURATION_MS = 15_000;
 export const GUESS_COOLDOWN_MS = 350;
 export const HOST_TRANSFER_LOBBY_GRACE_MS = 6_000;
 export const HOST_TRANSFER_GAME_GRACE_MS = 20_000;

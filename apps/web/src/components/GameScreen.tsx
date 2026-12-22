@@ -16,6 +16,7 @@ import {
   Zap,
 } from 'lucide-react';
 import {
+  LYRIC_ANSWER_MS,
   YEAR_SLIDER_MAX,
   YEAR_SLIDER_MIN,
   type GuessEvaluation,
@@ -73,6 +74,8 @@ export function GameScreen({
   const lastTickSecRef = useRef<number>(-1);
   const prevFrozenRef = useRef<boolean>(false);
   const prevHungoverRef = useRef<boolean>(false);
+  const prevLyricListeningRef = useRef<boolean>(false);
+  const lyricAutoSubmittedRef = useRef<boolean>(false);
   const seenSpamBurstIdsRef = useRef<Set<string>>(new Set());
   const spamWaveTimersRef = useRef<Array<ReturnType<typeof setTimeout>>>([]);
 
@@ -121,6 +124,8 @@ export function GameScreen({
     for (const t of spamWaveTimersRef.current) clearTimeout(t);
     spamWaveTimersRef.current = [];
     lastTickSecRef.current = -1;
+    prevLyricListeningRef.current = false;
+    lyricAutoSubmittedRef.current = false;
   }, [round?.roundNumber, room.phase === 'countdown']);
 
   // Cleanup staggered spam timers on unmount
@@ -160,7 +165,7 @@ export function GameScreen({
       };
 
       const wave1Count = Math.min(5, burst.count);
-      const wave2Count = Math.max(0, burst.count - wave1Count);
+      const wave2Count = burst.secondWave === false ? 0 : Math.max(0, burst.count - wave1Count);
       const wave1 = Array.from({ length: wave1Count }, (_, i) => buildItem(i));
       setActiveSpamPopups((prev) => [...prev, ...wave1]);
 
@@ -296,23 +301,77 @@ export function GameScreen({
     [room.players]
   );
 
-  const modeHasPowerUps =
-    room.settings.powerUpsEnabled &&
-    round?.roundType !== 'flash_options';
+  const isLyricRound = round?.roundType === 'lyric_complete';
+  const isLyricListening = Boolean(isLyricRound && round?.lyricListening);
+  const isLyricAnswering = Boolean(isLyricRound && room.phase === 'playing' && !round?.lyricListening);
+  const isFlashRoundEarly = round?.roundType === 'flash_options';
+  const isFlashListeningEarly = Boolean(isFlashRoundEarly && round?.flashListening);
+
+  const modeHasPowerUps = room.settings.powerUpsEnabled;
 
   const canUsePowerUp =
     room.phase === 'playing' &&
     modeHasPowerUps &&
+    !isFlashListeningEarly &&
+    !isLyricListening &&
     Boolean(self && self.tokensLeft > 0) &&
     !self?.hasGuessedCurrent &&
     !self?.lockedOutCurrent &&
     !room.privateState.usedPowerUpThisRound &&
     !isFrozen;
+  const lyricCutRemainingSec =
+    isLyricListening && round?.lyricCutAtMs
+      ? Math.max(1, Math.ceil((round.lyricCutAtMs - effectiveNow) / 1000))
+      : remainingPlayingSec;
+
+  // When Continuă Versul hits the cut line: play vinyl-stop SFX + focus typing input cleanly
+  useEffect(() => {
+    if (isLyricRound && room.phase === 'playing') {
+      if (prevLyricListeningRef.current && !isLyricListening) {
+        sfx.playVinylStop();
+        setTimeout(() => {
+          inputRef.current?.focus({ preventScroll: true });
+        }, 60);
+      }
+      prevLyricListeningRef.current = isLyricListening;
+    } else {
+      prevLyricListeningRef.current = false;
+    }
+  }, [isLyricRound, room.phase, isLyricListening]);
+
+  // Auto-submit whatever the player has typed right as the 15s lyric timer expires
+  useEffect(() => {
+    if (!isLyricAnswering || lyricAutoSubmittedRef.current || isFrozen) return;
+    if (
+      self?.hasGuessedCurrent ||
+      self?.lockedOutCurrent ||
+      room.privateState.submittedLyric !== undefined
+    ) {
+      return;
+    }
+    if (remainingPlayingMs <= 220 && guessText.trim().length > 0) {
+      lyricAutoSubmittedRef.current = true;
+      onSubmitGuess(guessText.trim());
+    }
+  }, [
+    isLyricAnswering,
+    isFrozen,
+    remainingPlayingMs,
+    guessText,
+    self?.hasGuessedCurrent,
+    self?.lockedOutCurrent,
+    room.privateState.submittedLyric,
+    onSubmitGuess,
+  ]);
 
   const handleGuessSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = guessText.trim();
     if (!cleaned || isFrozen || self?.hasGuessedCurrent || self?.lockedOutCurrent) return;
+    if (isLyricRound) {
+      if (isLyricListening) return;
+      lyricAutoSubmittedRef.current = true;
+    }
     onSubmitGuess(cleaned);
   };
 
@@ -323,17 +382,35 @@ export function GameScreen({
   const ChallengeIcon = challengeMeta.Icon;
   const isChaoticMode = room.settings.gameMode === 'chaotic';
 
-  const urgent = room.phase === 'playing' && !isHungover && remainingPlayingSec <= 5;
+  const urgent =
+    room.phase === 'playing' &&
+    !isHungover &&
+    !isLyricListening &&
+    remainingPlayingSec <= 5;
   const ringRadius = 56;
   const ringCircumference = 2 * Math.PI * ringRadius;
   const dashOffset = isHungover ? 0 : ringCircumference * (1 - progressRatio);
+
+  // Two-zone ring geometry for Continuă Versul: gold listening arc -> glowing cut line -> rose 15s typing arc
+  const lyricCutRatio =
+    isLyricRound && round.durationMs > 0
+      ? Math.max(0.15, Math.min(0.85, LYRIC_ANSWER_MS / round.durationMs))
+      : 0;
+  const lyricCutAngleRad = lyricCutRatio * 2 * Math.PI;
+  const lyricCutX1 = 64 + (ringRadius - 6.5) * Math.cos(lyricCutAngleRad);
+  const lyricCutY1 = 64 + (ringRadius - 6.5) * Math.sin(lyricCutAngleRad);
+  const lyricCutX2 = 64 + (ringRadius + 6.5) * Math.cos(lyricCutAngleRad);
+  const lyricCutY2 = 64 + (ringRadius + 6.5) * Math.sin(lyricCutAngleRad);
+  const lyricAnswerArcLen = Math.min(progressRatio, lyricCutRatio) * ringCircumference;
+  const lyricListenArcLen = Math.max(0, progressRatio - lyricCutRatio) * ringCircumference;
+
   const options = room.privateState.options ?? round.options;
   const isTrueFalse = roundType === 'true_false';
   const isYearSlider = roundType === 'year_slider';
   const isFlashRound = roundType === 'flash_options';
   const isFlashListening = Boolean(isFlashRound && round.flashListening);
   const isFlashSilentAnswer = Boolean(isFlashRound && !round.flashListening);
-  const showChallengePill = isChaoticMode;
+  const showChallengePill = isChaoticMode || isLyricRound;
   const yearMin = round.yearRange?.min ?? YEAR_SLIDER_MIN;
   const yearMax = round.yearRange?.max ?? YEAR_SLIDER_MAX;
 
@@ -351,10 +428,12 @@ export function GameScreen({
         className={`absolute inset-[10.5%] flex items-center justify-center rounded-full border-2 transition-opacity ${
           urgent
             ? 'border-rose-400/80 shadow-[0_0_44px_rgba(244,63,94,0.48)]'
-            : round.isGoldenRound
-              ? 'border-[#FFF4C2]/90 shadow-[0_0_54px_rgba(245,197,66,0.52)]'
-              : 'border-[#F5C542]/75 shadow-[0_0_46px_rgba(245,197,66,0.34)]'
-        } ${isFlashSilentAnswer ? 'opacity-65' : 'animate-vinyl'}`}
+            : isLyricAnswering
+              ? 'border-rose-400/65 shadow-[0_0_42px_rgba(251,113,133,0.34)]'
+              : round.isGoldenRound
+                ? 'border-[#FFF4C2]/90 shadow-[0_0_54px_rgba(245,197,66,0.52)]'
+                : 'border-[#F5C542]/75 shadow-[0_0_46px_rgba(245,197,66,0.34)]'
+        } ${isFlashSilentAnswer || isLyricAnswering ? 'opacity-65' : 'animate-vinyl'}`}
       >
         {/* Vinyl grooves */}
         <div className="absolute inset-[8%] rounded-full border border-[#F5C542]/24" />
@@ -373,14 +452,14 @@ export function GameScreen({
             isHungover || isGhost ? 'blur-md opacity-35 select-none' : ''
           }`}
         >
-          {remainingPlayingSec}
+          {isLyricListening ? lyricCutRemainingSec : remainingPlayingSec}
         </span>
         <span
           className={`kb-timer-unit mt-0.5 text-[9px] sm:text-[10px] font-extrabold uppercase tracking-widest opacity-80 ${
             isHungover || isGhost ? 'blur-sm opacity-30 select-none' : ''
           }`}
         >
-          sec
+          {isLyricListening ? 'ascultă' : 'sec'}
         </span>
       </div>
     </>
@@ -659,9 +738,23 @@ export function GameScreen({
           ? 'border border-purple-400/50 bg-purple-950/70 text-purple-200'
           : 'border border-rose-500/40 bg-rose-950/60 text-rose-200';
 
+    const inputBorderClass = isLyricRound ? 'border-rose-400/50' : 'border-[#F5C542]/40';
+
     return (
-      /* Standard Fast-Typing Input + Power-Up Button (Clasic & Haotic) */
+      /* Standard Fast-Typing Input + Power-Up Button (Clasic, Haotic & Continuă Versul) */
       <div className="space-y-2">
+        {isLyricRound && round.lyricPromptLine && (
+          <div className="rounded-2xl border border-[#F5C542]/30 bg-[#1B1030]/85 px-3.5 py-2 text-center shadow-md shadow-black/25">
+            <p
+              className={`text-sm sm:text-base font-bold italic text-[#FCE38A] transition-all ${
+                isHungover ? 'blur-[7px] select-none' : ''
+              }`}
+            >
+              „{round.lyricPromptLine}”
+            </p>
+          </div>
+        )}
+
         {/* Live Feedback Pill */}
         {isGhost ? (
           feedback && feedback.status !== 'correct' ? (
@@ -703,7 +796,9 @@ export function GameScreen({
               </div>
             )}
 
-            <div className="flex h-14 min-w-0 flex-1 items-center overflow-hidden rounded-2xl border border-[#F5C542]/40 bg-[#120920]/95 px-4 text-base font-semibold text-[#FBF7EE]/65">
+            <div
+              className={`flex h-14 min-w-0 flex-1 items-center overflow-hidden rounded-2xl border ${inputBorderClass} bg-[#120920]/95 px-4 text-base font-semibold text-[#FBF7EE]/65`}
+            >
               <span className="truncate blur-[4px] select-none">
                 {guessText ? '•'.repeat(Math.min(18, guessText.length)) : '••••••••••••'}
               </span>
@@ -750,7 +845,7 @@ export function GameScreen({
               placeholder={
                 isHungover ? '••••••••••••' : challengeMeta.placeholder || 'Numele piesei...'
               }
-              className={`h-14 min-w-0 flex-1 rounded-2xl border border-[#F5C542]/40 bg-[#120920]/95 px-4 text-base font-semibold text-[#FBF7EE] placeholder:text-[#A99B7D]/55 focus:border-[#F5C542] focus:outline-none focus:ring-2 focus:ring-[#F5C542]/25 ${
+              className={`h-14 min-w-0 flex-1 rounded-2xl border ${inputBorderClass} bg-[#120920]/95 px-4 text-base font-semibold text-[#FBF7EE] placeholder:text-[#A99B7D]/55 focus:border-[#F5C542] focus:outline-none focus:ring-2 focus:ring-[#F5C542]/25 ${
                 isHungover ? 'hangover-input-mask' : ''
               }`}
             />
@@ -937,40 +1032,116 @@ export function GameScreen({
         <div
           className={`${options || isYearSlider ? 'vinyl-stage-options' : 'vinyl-stage'} relative flex items-center justify-center`}
         >
-          {/* SVG Circular Countdown Ring — completely masked during Mahmureală so remaining time stays hidden! */}
+          {/* SVG Circular Countdown Ring — two-zone ring + glowing cut line for Continuă Versul! */}
           <svg
             className={`h-full w-full -rotate-90 transition-all ${
               isHungover ? 'opacity-20 blur-md' : ''
             }`}
             viewBox="0 0 128 128"
           >
-            <circle
-              cx="64"
-              cy="64"
-              r={ringRadius}
-              fill="none"
-              stroke={
-                isHungover
-                  ? 'rgba(168,85,247,0.35)'
-                  : round.isGoldenRound
-                    ? 'rgba(252,227,138,0.24)'
-                    : 'rgba(245,197,66,0.14)'
-              }
-              strokeWidth="5"
-            />
-            {!isHungover && (
-              <circle
-                cx="64"
-                cy="64"
-                r={ringRadius}
-                fill="none"
-                stroke={urgent ? '#F43F5E' : round.isGoldenRound ? '#FCE38A' : '#F5C542'}
-                strokeWidth="5"
-                strokeLinecap="round"
-                strokeDasharray={ringCircumference}
-                strokeDashoffset={dashOffset}
-                className="transition-[stroke-dashoffset] duration-75"
-              />
+            {isLyricRound ? (
+              <>
+                {/* Background tracks: rose typing zone [0..cutRatio] + gold listen zone [cutRatio..1] */}
+                <circle
+                  cx="64"
+                  cy="64"
+                  r={ringRadius}
+                  fill="none"
+                  stroke="rgba(251,113,133,0.22)"
+                  strokeWidth="5"
+                  strokeDasharray={`${lyricCutRatio * ringCircumference} ${ringCircumference}`}
+                />
+                <circle
+                  cx="64"
+                  cy="64"
+                  r={ringRadius}
+                  fill="none"
+                  stroke="rgba(245,197,66,0.16)"
+                  strokeWidth="5"
+                  strokeDasharray={`${(1 - lyricCutRatio) * ringCircumference} ${ringCircumference}`}
+                  strokeDashoffset={-lyricCutRatio * ringCircumference}
+                />
+                {/* Active rose typing segment [0..min(progress, cutRatio)] */}
+                {lyricAnswerArcLen > 0.5 && (
+                  <circle
+                    cx="64"
+                    cy="64"
+                    r={ringRadius}
+                    fill="none"
+                    stroke={urgent ? '#F43F5E' : '#FB7185'}
+                    strokeWidth="5"
+                    strokeLinecap="round"
+                    strokeDasharray={`${lyricAnswerArcLen} ${ringCircumference}`}
+                    className="transition-[stroke-dasharray] duration-75"
+                  />
+                )}
+                {/* Active 24K gold listening segment [cutRatio..progress] */}
+                {lyricListenArcLen > 0.5 && (
+                  <circle
+                    cx="64"
+                    cy="64"
+                    r={ringRadius}
+                    fill="none"
+                    stroke={round.isGoldenRound ? '#FCE38A' : '#F5C542'}
+                    strokeWidth="5"
+                    strokeLinecap="round"
+                    strokeDasharray={`${lyricListenArcLen} ${ringCircumference}`}
+                    strokeDashoffset={-lyricCutRatio * ringCircumference}
+                    className="transition-[stroke-dasharray] duration-75"
+                  />
+                )}
+                {/* Contrasting Cut Line Marker right on the vinyl disc ring */}
+                <line
+                  x1={lyricCutX1}
+                  y1={lyricCutY1}
+                  x2={lyricCutX2}
+                  y2={lyricCutY2}
+                  stroke="#FB7185"
+                  strokeWidth="4.5"
+                  strokeLinecap="round"
+                  style={{ filter: 'drop-shadow(0 0 6px rgba(251,113,133,0.95))' }}
+                />
+                <line
+                  x1={lyricCutX1}
+                  y1={lyricCutY1}
+                  x2={lyricCutX2}
+                  y2={lyricCutY2}
+                  stroke="#FFF1F2"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                />
+              </>
+            ) : (
+              <>
+                <circle
+                  cx="64"
+                  cy="64"
+                  r={ringRadius}
+                  fill="none"
+                  stroke={
+                    isHungover
+                      ? 'rgba(168,85,247,0.35)'
+                      : round.isGoldenRound
+                        ? 'rgba(252,227,138,0.24)'
+                        : 'rgba(245,197,66,0.14)'
+                  }
+                  strokeWidth="5"
+                />
+                {!isHungover && (
+                  <circle
+                    cx="64"
+                    cy="64"
+                    r={ringRadius}
+                    fill="none"
+                    stroke={urgent ? '#F43F5E' : round.isGoldenRound ? '#FCE38A' : '#F5C542'}
+                    strokeWidth="5"
+                    strokeLinecap="round"
+                    strokeDasharray={ringCircumference}
+                    strokeDashoffset={dashOffset}
+                    className="transition-[stroke-dashoffset] duration-75"
+                  />
+                )}
+              </>
             )}
           </svg>
 
@@ -1017,7 +1188,7 @@ export function GameScreen({
               key={i}
               style={{ animationDelay: `${delay}s` }}
               className={`w-1.5 rounded-full transition-all ${
-                isFlashSilentAnswer
+                isFlashSilentAnswer || isLyricAnswering
                   ? 'h-1.5 bg-[#C8B998]/30'
                   : `eq-bar h-full ${urgent ? 'bg-rose-400' : 'bg-gradient-to-t from-[#C98A12] to-[#FCE38A]'}`
               }`}
@@ -1139,6 +1310,25 @@ export function GameScreen({
               </span>
             </div>
           </motion.div>
+        ) : room.privateState.submittedLyric !== undefined ? (
+          /* Continuă Versul Submitted Waiting Card */
+          <motion.div
+            initial={{ scale: 0.94, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            className="card-royal-glow rounded-3xl border-[#F5C542]/55 p-4 text-center"
+          >
+            <div className="flex items-center justify-center gap-2 text-[#FCE38A]">
+              <CheckCircle2 className="h-5 w-5 text-[#F5C542]" />
+              <span className="font-royal text-base font-extrabold tracking-wide">
+                RĂSPUNS TRIMIS
+              </span>
+            </div>
+            {room.privateState.submittedLyric && (
+              <p className="mt-1.5 truncate text-xs sm:text-sm font-semibold italic text-[#FBF7EE]/90">
+                „{room.privateState.submittedLyric}”
+              </p>
+            )}
+          </motion.div>
         ) : self.lockedOutCurrent ? (
           <div className="card-royal rounded-3xl border-white/15 p-4 text-center">
             <div
@@ -1156,8 +1346,8 @@ export function GameScreen({
               </span>
             </div>
           </div>
-        ) : isFlashListening ? (
-          /* Rundă Fulger Sub-Phase 1 (5s listen only before options unlock) */
+        ) : isFlashListening || isLyricListening ? (
+          /* Listen-Only Sub-Phase Card (Rundă Fulger & Continuă Versul) */
           <motion.div
             initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
@@ -1170,7 +1360,7 @@ export function GameScreen({
               </span>
             </div>
             <p className="mt-1 text-xs font-semibold text-[#D8C9A4]/80">
-              Variantele apar imediat
+              {isLyricListening ? 'Continuă versul la oprirea piesei' : 'Variantele apar imediat'}
             </p>
           </motion.div>
         ) : (
@@ -1223,6 +1413,7 @@ export function GameScreen({
         open={powerUpOpen}
         tokensLeft={self.tokensLeft}
         gameMode={room.settings.gameMode ?? 'classic'}
+        roundType={roundType}
         targetPickerType={targetPickerType}
         targetableRivals={targetableRivals}
         leaderScore={leaderScore}

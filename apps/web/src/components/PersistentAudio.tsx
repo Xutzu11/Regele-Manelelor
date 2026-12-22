@@ -34,9 +34,12 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
   const loadedUrlRef = useRef<string | null>(null);
   const retryCountRef = useRef<number>(0);
   const startedRoundRef = useRef<number>(0);
+  const lyricRevealRoundRef = useRef<number>(0);
   const fadeTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const flashStopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lyricRafRef = useRef<number | null>(null);
   const phaseRef = useRef<string>('lobby');
+  const isLyricRoundRef = useRef<boolean>(false);
   const clockOffsetRef = useRef<number>(0);
   const needsGestureResumeRef = useRef<boolean>(false);
   const wakeLockRef = useRef<WakeLockSentinel | null>(null);
@@ -47,8 +50,17 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
   const roundNumber = room?.round?.roundNumber ?? 0;
   const audioOffsetSec = room?.round?.audioOffsetSec ?? 0;
   const audioStopAt = room?.round?.audioStopAt ?? null;
+  const isLyricRound =
+    room?.round?.roundType === 'lyric_complete' || room?.reveal?.roundType === 'lyric_complete';
+  const lyricSilent =
+    room?.round?.roundType === 'lyric_complete' && room?.round?.lyricListening === false;
+  const lyricCutAtSec =
+    room?.reveal?.lyricReveal?.cutAtSec ?? room?.round?.lyricCutAtSec ?? null;
+  const lyricRevealEndSec =
+    room?.reveal?.lyricReveal?.revealPlayUntilSec ?? room?.round?.lyricRevealEndSec ?? null;
   const flashSilent =
-    room?.round?.roundType === 'flash_options' && room?.round?.flashListening === false;
+    (room?.round?.roundType === 'flash_options' && room?.round?.flashListening === false) ||
+    lyricSilent;
   const selfPlayer = room?.players.find((p) => p.id === room.selfPlayerId);
   const selfHangoverUntil = selfPlayer?.hangoverUntil ?? null;
   const isRemoteAudio = room?.settings.audioMode === 'remote';
@@ -57,6 +69,7 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
   );
 
   phaseRef.current = phase;
+  isLyricRoundRef.current = isLyricRound;
   if (room?.serverNow) {
     clockOffsetRef.current = room.serverNow - Date.now();
   }
@@ -112,6 +125,10 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
       clearTimeout(flashStopTimerRef.current);
       flashStopTimerRef.current = null;
     }
+    if (lyricRafRef.current !== null) {
+      cancelAnimationFrame(lyricRafRef.current);
+      lyricRafRef.current = null;
+    }
     hangoverAudio.stopSmoothFadeOut();
   };
 
@@ -156,7 +173,8 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
     };
     const onTimeUpdate = () => {
       // Smoothly fade out during the final tail of the clip (5s on full 30s clips, capped at 20% on shorter clips)
-      if (phaseRef.current !== 'playing') return;
+      // Skip for Continuă Versul — it performs its own surgical cut & reveal continuation fade-out!
+      if (phaseRef.current !== 'playing' || isLyricRoundRef.current) return;
       if (Number.isFinite(audio.duration) && audio.duration > 4) {
         const fadeTail = Math.min(5, audio.duration * 0.2);
         const remainingSec = audio.duration - audio.currentTime;
@@ -265,6 +283,7 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
       safeSetVolume(audio, 1);
       loadedUrlRef.current = null;
       startedRoundRef.current = 0;
+      lyricRevealRoundRef.current = 0;
       needsGestureResumeRef.current = false;
       return;
     }
@@ -273,6 +292,7 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
       stopFade();
       loadedUrlRef.current = audioUrl;
       retryCountRef.current = 0;
+      lyricRevealRoundRef.current = 0;
       setAudioFailed(false);
       // Always restore CORS on fresh tracks so a prior retry stripping crossorigin never sticks
       audio.crossOrigin = 'anonymous';
@@ -287,13 +307,14 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
       audio.pause();
       safeSetVolume(audio, 1);
       startedRoundRef.current = 0;
+      lyricRevealRoundRef.current = 0;
       return;
     }
 
     if (phase === 'playing') {
       stopFade();
 
-      // Rundă Fulger: during the 10s answer window after the 5s snippet, keep audio dead silent!
+      // Rundă Fulger / Continuă Versul: keep audio dead silent during the post-cut answer window!
       if (flashSilent) {
         if (!audio.paused) audio.pause();
         safeSetVolume(audio, 1);
@@ -301,7 +322,21 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
         return;
       }
 
-      // Schedule exact 5s cutoff locally on Rundă Fulger so audio stops cleanly with zero network jitter
+      // Continuă Versul: monitor playback at 60fps so audio cuts right on the exact silence valley
+      if (isLyricRound && lyricCutAtSec !== null) {
+        const monitorCut = () => {
+          if (phaseRef.current !== 'playing') return;
+          if (!audio.paused && audio.currentTime >= lyricCutAtSec) {
+            audio.pause();
+            lyricRafRef.current = null;
+            return;
+          }
+          lyricRafRef.current = requestAnimationFrame(monitorCut);
+        };
+        lyricRafRef.current = requestAnimationFrame(monitorCut);
+      }
+
+      // Schedule exact cutoff locally on Rundă Fulger so audio stops cleanly with zero network jitter
       if (audioStopAt) {
         const syncedNow = Date.now() + clockOffsetRef.current;
         const msLeft = audioStopAt - syncedNow;
@@ -379,6 +414,79 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
     }
 
     if (phase === 'reveal') {
+      // Continuă Versul Reveal: resume audio right at the cut, play the missing verse + ~2.8s extra, then smooth fade-out!
+      if (isLyricRound && lyricCutAtSec !== null) {
+        if (lyricRevealRoundRef.current === roundNumber) return;
+        lyricRevealRoundRef.current = roundNumber;
+        stopFade();
+
+        const targetEndSec = Math.min(
+          Number.isFinite(audio.duration) && audio.duration > 1 ? audio.duration - 0.1 : 29.8,
+          lyricRevealEndSec ?? lyricCutAtSec + 6
+        );
+        const totalPlaySec = Math.max(2, targetEndSec - lyricCutAtSec);
+        const fadeDurSec = Math.min(2.4, Math.max(1.2, totalPlaySec * 0.35));
+        const fadeStartSec = Math.max(lyricCutAtSec + 0.8, targetEndSec - fadeDurSec);
+        let iosFadeTriggered = false;
+
+        const startLyricRevealPlay = () => {
+          if (phaseRef.current !== 'reveal') return;
+          try {
+            audio.currentTime = Math.max(0, lyricCutAtSec);
+          } catch {}
+          safeSetVolume(audio, 1);
+          hangoverAudio.resumeIfNeeded();
+          audio.play().catch(() => {});
+
+          const tickRevealFade = () => {
+            if (phaseRef.current !== 'reveal') return;
+            const cur = audio.currentTime;
+            if (audio.ended || cur >= targetEndSec) {
+              if (!iosFadeTriggered) {
+                audio.pause();
+                safeSetVolume(audio, 1);
+              }
+              lyricRafRef.current = null;
+              return;
+            }
+            if (cur >= fadeStartSec) {
+              if (isIOSDevice()) {
+                if (!iosFadeTriggered) {
+                  iosFadeTriggered = true;
+                  const remMs = Math.max(400, (targetEndSec - cur) * 1000);
+                  const ok = hangoverAudio.startSmoothFadeOut(audioUrl, cur, remMs);
+                  if (!ok) {
+                    flashStopTimerRef.current = setTimeout(() => {
+                      flashStopTimerRef.current = null;
+                      audio.pause();
+                    }, remMs);
+                  }
+                  lyricRafRef.current = null;
+                  return;
+                }
+              } else {
+                const progress = Math.min(1, (cur - fadeStartSec) / fadeDurSec);
+                safeSetVolume(audio, Math.pow(Math.max(0, 1 - progress), 1.5));
+              }
+            }
+            lyricRafRef.current = requestAnimationFrame(tickRevealFade);
+          };
+
+          lyricRafRef.current = requestAnimationFrame(tickRevealFade);
+        };
+
+        if (audio.readyState >= 2) {
+          startLyricRevealPlay();
+        } else {
+          const onReady = () => {
+            audio.removeEventListener('canplay', onReady);
+            startLyricRevealPlay();
+          };
+          audio.addEventListener('canplay', onReady);
+        }
+        return;
+      }
+
       // If iOS already handed off into the clip-tail Web Audio fade-out, let it finish naturally!
       if (hangoverAudio.isFadeOutPlaying()) {
         return;
@@ -422,7 +530,19 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
         }
       }
     }
-  }, [shouldPlay, audioUrl, phase, roundNumber, audioOffsetSec, room?.round?.startedAt, audioStopAt, flashSilent]);
+  }, [
+    shouldPlay,
+    audioUrl,
+    phase,
+    roundNumber,
+    audioOffsetSec,
+    room?.round?.startedAt,
+    audioStopAt,
+    flashSilent,
+    isLyricRound,
+    lyricCutAtSec,
+    lyricRevealEndSec,
+  ]);
 
   const resumeSyncedPlayback = useCallback(() => {
     if (!shouldPlay || phase !== 'playing' || !audioUrl || muted || flashSilent) return;

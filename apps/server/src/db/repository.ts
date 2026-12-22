@@ -19,6 +19,23 @@ export interface CatalogSong {
   coverUrl: string | null;
 }
 
+export interface SongLyricCut {
+  id: number;
+  songId: number;
+  cutIndex: number;
+  provider: 'deezer' | 'itunes';
+  itunesPreviewUrl: string | null;
+  playFromSec: number;
+  cutAtSec: number;
+  revealEndSec: number;
+  lineStartSec: number;
+  lineEndSec: number;
+  promptLine: string;
+  missingLine: string;
+  nextLine: string | null;
+  section: string;
+}
+
 export interface MatchHistoryInput {
   roomCode: string;
   playlistName: string;
@@ -39,6 +56,8 @@ export interface ICatalogRepository {
   getSongsForSelection(playlistSlugs: string[], difficulty: Difficulty): CatalogSong[];
   getTopSongs(limit: number): CatalogSong[];
   getSongById?(id: number): CatalogSong | null;
+  getLyricCutsForSong?(songId: number): SongLyricCut[];
+  getLyricSongs?(): Array<{ song: CatalogSong; cuts: SongLyricCut[] }>;
   getDistractorTitles(excludeSong: CatalogSong, pool: CatalogSong[], count?: number): string[];
   getDistractorArtists(excludeSong: CatalogSong, pool: CatalogSong[], count?: number): string[];
   recordSongOutcome(songId: number, guessedByAnyone: boolean): void;

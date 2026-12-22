@@ -1,4 +1,4 @@
-import { Calendar, ListChecks, Mic, Music, Scale, Zap } from 'lucide-react';
+import { Calendar, ListChecks, Mic, Music, Quote, Scale, Zap } from 'lucide-react';
 import type { RoundType } from '@regele/shared';
 
 export type SabotageType = 'freeze' | 'hangover' | 'tax' | 'spam';
@@ -103,6 +103,8 @@ export function getRoundChallengeMeta(roundType: RoundType) {
       return { title: 'Ghicește Anul', placeholder: '', Icon: Calendar };
     case 'flash_options':
       return { title: 'Rundă Fulger', placeholder: '', Icon: Zap };
+    case 'lyric_complete':
+      return { title: 'Continuă Versul', placeholder: 'Scrie continuarea versului...', Icon: Quote };
     case 'song_classic':
     default:
       return { title: 'Ghicește Piesa', placeholder: 'Numele piesei...', Icon: Music };

@@ -4,12 +4,15 @@ import {
   computeStartingTokens,
   evaluateArtistGuess,
   evaluateSongGuess,
+  getRoundSabotageProfile,
+  LYRIC_ANSWER_MS,
   normalizeRomanian,
   PASS_OPTION_LABEL,
   YEAR_SLIDER_MAX,
   YEAR_SLIDER_MIN,
   type AdminLiveRoomSummary,
   type GuessEvaluation,
+  type LyricRevealInfo,
   type PodiumState,
   type PowerUpType,
   type PublicPlayer,
@@ -26,6 +29,7 @@ import {
 } from '@regele/shared';
 import type { CatalogSong, ICatalogRepository } from '../db/index.js';
 import type { AudioPreviewResolver } from '../services/audioResolver.js';
+import { computeLyricRoundPoints, scoreLyricGuessesBatch } from '../services/lyricScorer.js';
 import {
   CHAOTIC_POWERUPS,
   CLASSIC_POWERUPS,
@@ -33,9 +37,7 @@ import {
   EMPTY_ROOM_ABORT_MS,
   FLASH_ANSWER_MS,
   FLASH_LISTEN_MS,
-  FREEZE_DURATION_MS,
   GUESS_COOLDOWN_MS,
-  HANGOVER_DURATION_MS,
   HOST_TRANSFER_GAME_GRACE_MS,
   HOST_TRANSFER_LOBBY_GRACE_MS,
   REVEAL_MS_CHAOTIC,
@@ -87,11 +89,15 @@ export class GameRoom {
   private currentPromptStatement: string | null = null;
   private flashListening = false;
   private flashAudioStopAt = 0;
+  private lyricListening = false;
+  private lyricCutAtMs = 0;
+  private lyricAnswerStartedAt = 0;
   private chaoticTypeBag: RoundType[] = [];
   private lastChaoticType: RoundType | null = null;
   private isSingleArtistPool = false;
   private distinctArtistCount = 0;
   private hasSongsWithYear = false;
+  private hasLyricSongs = false;
   private roundTaxRefundCasters = new Set<string>();
   private currentRoundGolden = false;
   private nextPreparedPromise: Promise<PreparedRound | null> | null = null;
@@ -115,9 +121,10 @@ export class GameRoom {
   private freezeTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private hangoverTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
-  // Guards against concurrent async startGame / advanceAfterReveal & stale awaits after returnToLobby
+  // Guards against concurrent async startGame / enterReveal / advanceAfterReveal & stale awaits
   private gameGeneration = 0;
   private isStarting = false;
+  private isEnteringReveal = false;
   private isAdvancing = false;
   private lastConnectedAt: number = Date.now();
 
@@ -237,6 +244,7 @@ export class GameRoom {
       gaveUpCurrent: false,
       chosenOption: null,
       submittedYear: null,
+      submittedLyric: null,
       lastRoundPoints: 0,
       lastRoundTimeMs: null,
       lastRoundIsFirst: false,
@@ -462,6 +470,9 @@ export class GameRoom {
           s.releaseYear >= YEAR_SLIDER_MIN &&
           s.releaseYear <= YEAR_SLIDER_MAX
       );
+      this.hasLyricSongs =
+        typeof this.catalog.getLyricCutsForSong === 'function' &&
+        pool.some((s) => (this.catalog.getLyricCutsForSong?.(s.id)?.length ?? 0) > 0);
 
       const startTokens = this.computeEffectiveTokens();
       for (const p of this.players.values()) {
@@ -509,6 +520,7 @@ export class GameRoom {
   private resetToLobbyInternal() {
     this.gameGeneration += 1;
     this.isStarting = false;
+    this.isEnteringReveal = false;
     this.isAdvancing = false;
     this.clearPhaseTimer();
     this.clearAllEffectTimers();
@@ -521,6 +533,9 @@ export class GameRoom {
     this.currentPromptStatement = null;
     this.flashListening = false;
     this.flashAudioStopAt = 0;
+    this.lyricListening = false;
+    this.lyricCutAtMs = 0;
+    this.lyricAnswerStartedAt = 0;
     this.currentRoundGolden = false;
     this.roundTaxRefundCasters.clear();
     this.chaoticTypeBag = [];
@@ -556,7 +571,7 @@ export class GameRoom {
 
   public submitGuess(socketId: string, rawGuess: string): { ok: boolean; error?: string; evaluation?: GuessEvaluation } {
     this.touch();
-    if (this.phase !== 'playing' || !this.currentPrepared) {
+    if (this.phase !== 'playing' || !this.currentPrepared || this.isEnteringReveal) {
       return { ok: false, error: 'Runda nu este activă.' };
     }
     const player = this.getPlayerBySocket(socketId);
@@ -569,6 +584,33 @@ export class GameRoom {
       const secs = Math.ceil((player.frozenUntil - now) / 1000);
       return { ok: false, error: `Ai Sechestru încă ${secs}s!` };
     }
+
+    // Continuă Versul: 1-shot lyric answer after the audio cut, scored in batch on Reveal
+    if (this.currentRoundType === 'lyric_complete') {
+      if (this.lyricListening) {
+        return { ok: false, error: 'Ascultă piesa — scrii imediat ce se oprește!' };
+      }
+      if (player.submittedLyric !== null) {
+        return { ok: false, error: 'Ai trimis deja versul în această rundă.' };
+      }
+      const cleanGuess = rawGuess.trim().slice(0, 180);
+      if (!cleanGuess) {
+        return { ok: false, error: 'Scrie continuarea versului!' };
+      }
+      const elapsedMs = Math.max(
+        100,
+        Math.min(LYRIC_ANSWER_MS, now - (this.lyricAnswerStartedAt || this.roundStartedAt))
+      );
+      player.submittedLyric = cleanGuess;
+      player.privateState.submittedLyric = cleanGuess;
+      player.lastRoundTimeMs = elapsedMs;
+      player.lockedOutCurrent = true;
+      this.clearActiveEffectsOnPlayer(player);
+      this.callbacks.onBroadcastState(this);
+      this.checkIfAllFinished();
+      return { ok: true };
+    }
+
     if (now - player.lastGuessAtMs < GUESS_COOLDOWN_MS) {
       return { ok: false, error: 'Prea repede! Încearcă din nou.' };
     }
@@ -768,11 +810,11 @@ export class GameRoom {
 
   public giveUp(socketId: string): { ok: boolean; error?: string } {
     this.touch();
-    if (this.phase !== 'playing' || !this.currentPrepared) {
+    if (this.phase !== 'playing' || !this.currentPrepared || this.isEnteringReveal) {
       return { ok: false, error: 'Runda nu este activă.' };
     }
-    if (this.flashListening) {
-      return { ok: false, error: 'Ascultă piesa — variantele apar imediat!' };
+    if (this.flashListening || this.lyricListening) {
+      return { ok: false, error: 'Ascultă piesa!' };
     }
     const player = this.getPlayerBySocket(socketId);
     if (!player) return { ok: false, error: 'Jucător necunoscut.' };
@@ -805,11 +847,11 @@ export class GameRoom {
     if (!this.settings.powerUpsEnabled) {
       return { ok: false, error: 'Șmecheriile sunt dezactivate în această cameră.' };
     }
-    if (this.phase !== 'playing' || !this.currentPrepared) {
+    if (this.phase !== 'playing' || !this.currentPrepared || this.isEnteringReveal) {
       return { ok: false, error: 'Poți folosi șmecherii doar în timpul rundei!' };
     }
-    if (this.currentRoundType === 'flash_options') {
-      return { ok: false, error: 'Nu poți folosi șmecherii în Runda Fulger!' };
+    if (this.flashListening || this.lyricListening) {
+      return { ok: false, error: 'Așteaptă să poți răspunde!' };
     }
 
     const allowedSet =
@@ -837,6 +879,7 @@ export class GameRoom {
     }
 
     const song = this.currentPrepared.song;
+    const sabotage = getRoundSabotageProfile(this.currentRoundType);
 
     // Helper: validate rival target for all 4 sabotage power-ups (keeps Taxă de Rege secret!)
     const resolveTarget = (): InternalPlayer | { error: string } => {
@@ -865,9 +908,9 @@ export class GameRoom {
       if (target.taxTargetId !== null) {
         this.roundTaxRefundCasters.add(player.id);
       } else {
-        // Accumulate cleanly if multiple players cast Sechestru on the same target (e.g. 2x = 20s)
+        // Accumulate cleanly if multiple players cast Sechestru on the same target (e.g. 2x = 10s/20s)
         const baseUntil = target.frozenUntil && target.frozenUntil > now ? target.frozenUntil : now;
-        target.frozenUntil = baseUntil + FREEZE_DURATION_MS;
+        target.frozenUntil = baseUntil + sabotage.freezeMs;
         target.frozenByName = player.name;
 
         this.clearFreezeTimer(target.id);
@@ -887,7 +930,7 @@ export class GameRoom {
 
       const totalSecs =
         target.taxTargetId !== null
-          ? Math.round(FREEZE_DURATION_MS / 1000)
+          ? Math.round(sabotage.freezeMs / 1000)
           : Math.round(Math.max(50, (target.frozenUntil ?? now) - now) / 1000);
       this.callbacks.onToast(this.code, {
         type: 'freeze',
@@ -908,10 +951,10 @@ export class GameRoom {
       if (target.taxTargetId !== null) {
         this.roundTaxRefundCasters.add(player.id);
       } else {
-        // Accumulate cleanly if multiple players cast Mahmureală on the same target (e.g. 2x = 30s)
+        // Accumulate cleanly if multiple players cast Mahmureală on the same target
         const baseUntil =
           target.hangoverUntil && target.hangoverUntil > now ? target.hangoverUntil : now;
-        target.hangoverUntil = baseUntil + HANGOVER_DURATION_MS;
+        target.hangoverUntil = baseUntil + sabotage.hangoverMs;
         target.hangoverByName = player.name;
 
         this.clearHangoverTimer(target.id);
@@ -929,7 +972,7 @@ export class GameRoom {
 
       const totalSecs =
         target.taxTargetId !== null
-          ? Math.round(HANGOVER_DURATION_MS / 1000)
+          ? Math.round(sabotage.hangoverMs / 1000)
           : Math.round(Math.max(50, (target.hangoverUntil ?? now) - now) / 1000);
       this.callbacks.onToast(this.code, {
         type: 'hangover',
@@ -951,10 +994,14 @@ export class GameRoom {
         this.roundTaxRefundCasters.add(player.id);
       } else {
         const existingBursts = target.privateState.spamBursts ?? [];
-        const count = existingBursts.length === 0 ? 10 : 6;
+        const secondWave = existingBursts.length === 0 ? sabotage.spamSecondWave : false;
+        const count =
+          existingBursts.length === 0
+            ? sabotage.spamWaveSize * (secondWave ? 2 : 1)
+            : sabotage.spamStackCount;
         target.privateState.spamBursts = [
           ...existingBursts,
-          { id: crypto.randomUUID(), fromName: player.name, count },
+          { id: crypto.randomUUID(), fromName: player.name, count, secondWave },
         ];
       }
 
@@ -1073,12 +1120,18 @@ export class GameRoom {
       (this.phase === 'countdown' || this.phase === 'playing' || this.phase === 'reveal') &&
       this.currentPrepared
     ) {
+      const lyricCut = this.currentPrepared.lyricCut;
+      const lyricListenMs = lyricCut
+        ? Math.max(3000, Math.round((lyricCut.cutAtSec - lyricCut.playFromSec) * 1000))
+        : 0;
       const durationMs =
         this.currentRoundType === 'flash_options'
           ? this.flashListening
             ? FLASH_LISTEN_MS
             : FLASH_ANSWER_MS
-          : this.settings.roundDurationSec * 1000;
+          : this.currentRoundType === 'lyric_complete' && lyricCut
+            ? lyricListenMs + LYRIC_ANSWER_MS
+            : this.settings.roundDurationSec * 1000;
       const totalRounds = Math.min(this.settings.roundsCount, this.songPool.length);
       const isOptionRound = Boolean(
         this.currentRoundOptions ||
@@ -1117,6 +1170,28 @@ export class GameRoom {
         flashListening:
           this.currentRoundType === 'flash_options' && this.phase === 'playing'
             ? this.flashListening
+            : undefined,
+        lyricPromptLine:
+          this.currentRoundType === 'lyric_complete' && lyricCut
+            ? lyricCut.promptLine
+            : undefined,
+        lyricCutAtSec:
+          this.currentRoundType === 'lyric_complete' && lyricCut
+            ? lyricCut.cutAtSec
+            : undefined,
+        lyricRevealEndSec:
+          this.currentRoundType === 'lyric_complete' && lyricCut
+            ? Math.min(29.8, lyricCut.cutAtSec + 7.6, Math.round((lyricCut.lineEndSec + 2.8) * 100) / 100)
+            : undefined,
+        lyricCutAtMs:
+          this.currentRoundType === 'lyric_complete' &&
+          this.phase === 'playing' &&
+          this.lyricCutAtMs > 0
+            ? this.lyricCutAtMs
+            : undefined,
+        lyricListening:
+          this.currentRoundType === 'lyric_complete' && this.phase === 'playing'
+            ? this.lyricListening
             : undefined,
         yearRange:
           this.currentRoundType === 'year_slider'
@@ -1234,15 +1309,18 @@ export class GameRoom {
   }
 
   private checkIfAllFinished() {
-    if (this.phase !== 'playing') return;
+    if (this.phase !== 'playing' || this.isEnteringReveal) return;
+    if (this.lyricListening) return;
     const activePlayers = Array.from(this.players.values()).filter((p) => p.isConnected);
     if (activePlayers.length === 0) return;
 
     const everyoneDone = activePlayers.every((p) => p.hasGuessedCurrent || p.lockedOutCurrent);
     if (everyoneDone) {
       this.clearPhaseTimer();
-      // Small 750ms grace beat so the final player sees their green celebration before reveal
-      this.phaseTimer = setTimeout(() => this.enterRevealPhase(), 750);
+      const delayMs = this.currentRoundType === 'lyric_complete' ? 150 : 750;
+      this.phaseTimer = setTimeout(() => {
+        void this.enterRevealPhase();
+      }, delayMs);
     }
   }
 
@@ -1256,11 +1334,15 @@ export class GameRoom {
       this.previousRanks.clear();
     }
     this.currentRoundNumber += 1;
+    this.isEnteringReveal = false;
     this.currentRoundOptions = null;
     this.currentCorrectOption = null;
     this.currentPromptStatement = null;
     this.flashListening = false;
     this.flashAudioStopAt = 0;
+    this.lyricListening = false;
+    this.lyricCutAtMs = 0;
+    this.lyricAnswerStartedAt = 0;
     this.roundTaxRefundCasters.clear();
 
     if (this.currentPrepared) {
@@ -1337,6 +1419,7 @@ export class GameRoom {
 
   private enterPlayingPhase() {
     this.clearPhaseTimer();
+    this.isEnteringReveal = false;
     // Freeze Golden Round status right as guessing opens — never mutates mid-round!
     this.currentRoundGolden = this.computeIsGoldenNow();
     this.phase = 'playing';
@@ -1345,12 +1428,14 @@ export class GameRoom {
       p.rawRoundDelta = 0;
       p.taxTargetId = null;
       p.submittedYear = null;
+      p.submittedLyric = null;
     }
 
     const now = Date.now();
     if (this.currentRoundType === 'flash_options') {
       // Sub-phase 1: 5s listen only (options hidden, audio cuts cleanly at +5s)
       this.flashListening = true;
+      this.lyricListening = false;
       this.roundStartedAt = now;
       this.flashAudioStopAt = now + FLASH_LISTEN_MS;
       this.roundEndsAt = this.flashAudioStopAt;
@@ -1359,15 +1444,36 @@ export class GameRoom {
       return;
     }
 
+    if (this.currentRoundType === 'lyric_complete' && this.currentPrepared?.lyricCut) {
+      // Sub-phase 1: listen up to exact silence-valley cut, then 15s 1-shot lyric typing!
+      const cut = this.currentPrepared.lyricCut;
+      const listenDurationMs = Math.max(3000, Math.round((cut.cutAtSec - cut.playFromSec) * 1000));
+      this.flashListening = false;
+      this.flashAudioStopAt = 0;
+      this.lyricListening = true;
+      this.roundStartedAt = now;
+      this.lyricCutAtMs = now + listenDurationMs;
+      this.lyricAnswerStartedAt = 0;
+      this.roundEndsAt = this.lyricCutAtMs + LYRIC_ANSWER_MS;
+      this.callbacks.onBroadcastState(this);
+      this.phaseTimer = setTimeout(() => this.enterLyricAnswerPhase(), listenDurationMs);
+      return;
+    }
+
     this.flashListening = false;
     this.flashAudioStopAt = 0;
+    this.lyricListening = false;
+    this.lyricCutAtMs = 0;
+    this.lyricAnswerStartedAt = 0;
     this.roundTaxRefundCasters.clear();
     const durationMs = this.settings.roundDurationSec * 1000;
     this.roundStartedAt = now;
     this.roundEndsAt = now + durationMs;
     this.callbacks.onBroadcastState(this);
 
-    this.phaseTimer = setTimeout(() => this.enterRevealPhase(), durationMs);
+    this.phaseTimer = setTimeout(() => {
+      void this.enterRevealPhase();
+    }, durationMs);
   }
 
   private enterFlashAnswerPhase() {
@@ -1379,37 +1485,75 @@ export class GameRoom {
     this.roundEndsAt = now + FLASH_ANSWER_MS;
     this.callbacks.onBroadcastState(this);
 
-    this.phaseTimer = setTimeout(() => this.enterRevealPhase(), FLASH_ANSWER_MS);
+    this.phaseTimer = setTimeout(() => {
+      void this.enterRevealPhase();
+    }, FLASH_ANSWER_MS);
   }
 
-  private enterRevealPhase() {
-    if (this.phase === 'reveal' || !this.currentPrepared) return;
+  private enterLyricAnswerPhase() {
+    if (this.phase !== 'playing' || this.currentRoundType !== 'lyric_complete') return;
+    this.clearPhaseTimer();
+    this.lyricListening = false;
+    const now = Date.now();
+    this.lyricAnswerStartedAt = now;
+    this.roundEndsAt = now + LYRIC_ANSWER_MS;
+    this.callbacks.onBroadcastState(this);
+
+    this.phaseTimer = setTimeout(() => {
+      void this.enterRevealPhase();
+    }, LYRIC_ANSWER_MS);
+  }
+
+  private async enterRevealPhase() {
+    if (this.phase === 'reveal' || this.isEnteringReveal || !this.currentPrepared) return;
+    this.isEnteringReveal = true;
     this.clearPhaseTimer();
     this.clearAllEffectTimers();
 
+    const gen = this.gameGeneration;
     const song = this.currentPrepared.song;
     const audio = this.currentPrepared.audio;
+    const lyricCut = this.currentPrepared.lyricCut;
     const totalRounds = Math.min(this.settings.roundsCount, this.songPool.length);
 
-    // Clear active sabotage visuals & apply deferred Year Slider scores before Taxă de Rege settlement
-    this.flashListening = false;
-    let anyoneYearCorrect = false;
-    for (const p of this.players.values()) {
-      p.frozenUntil = null;
-      p.frozenByName = null;
-      p.frozenDurationMs = null;
-      p.hangoverUntil = null;
-      p.hangoverByName = null;
-      p.privateState.spamBursts = undefined;
+    try {
+      this.flashListening = false;
+      this.lyricListening = false;
 
-      if (this.currentRoundType === 'year_slider' && p.submittedYear !== null) {
-        const diff =
-          song.releaseYear !== null ? Math.abs(p.submittedYear - song.releaseYear) : 99;
-        if (p.rawRoundDelta > 0) {
-          p.hasGuessedCurrent = true;
-          p.score = Math.max(0, p.roundStartScore + p.rawRoundDelta);
+      let lyricReveal: LyricRevealInfo | undefined;
+      let lyricAiById: Map<string, { aiScore: number; feedback: string }> | null = null;
+      let anyoneLyricCorrect = false;
+      if (this.currentRoundType === 'lyric_complete' && lyricCut) {
+        const playersArr = Array.from(this.players.values());
+        const aiResults = await scoreLyricGuessesBatch({
+          songTitle: song.title,
+          artistDisplay: song.artistDisplay,
+          promptLine: lyricCut.promptLine,
+          missingLine: lyricCut.missingLine,
+          nextLine: lyricCut.nextLine,
+          guesses: playersArr.map((p) => ({
+            playerId: p.id,
+            guessText: p.submittedLyric ?? '',
+          })),
+        });
+        // Guard against returnToLobby / destroy while awaiting batched AI evaluation
+        if (gen !== this.gameGeneration || this.phase !== 'playing') return;
+
+        lyricAiById = new Map(aiResults.map((r) => [r.playerId, r]));
+        const goldenMultiplier = this.isCurrentRoundGolden() ? 2 : 1;
+
+        for (const p of playersArr) {
+          const ai = lyricAiById.get(p.id);
+          const aiScore = ai?.aiScore ?? 0;
+          const pointsEarned =
+            p.submittedLyric && p.lastRoundTimeMs !== null
+              ? computeLyricRoundPoints(aiScore, p.lastRoundTimeMs, LYRIC_ANSWER_MS, goldenMultiplier)
+              : 0;
+          p.rawRoundDelta = pointsEarned;
+          p.score = Math.max(0, p.roundStartScore + pointsEarned);
           p.lastRoundPoints = p.score - p.roundStartScore;
-          if (diff <= 2) {
+          if (aiScore >= 50) {
+            p.hasGuessedCurrent = true;
             p.correctCount += 1;
             p.streak += 1;
             if (p.streak > p.bestStreak) p.bestStreak = p.streak;
@@ -1419,165 +1563,239 @@ export class GameRoom {
                 p.fastestGuessMs = p.lastRoundTimeMs;
               }
             }
-            anyoneYearCorrect = true;
-          } else {
+            anyoneLyricCorrect = true;
+          } else if (p.taxTargetId === null) {
             p.streak = 0;
           }
-        } else {
-          p.lastRoundPoints = 0;
+        }
+      }
+
+      // Clear active sabotage visuals & apply deferred Year Slider scores before Taxă de Rege settlement
+      let anyoneYearCorrect = false;
+      for (const p of this.players.values()) {
+        p.frozenUntil = null;
+        p.frozenByName = null;
+        p.frozenDurationMs = null;
+        p.hangoverUntil = null;
+        p.hangoverByName = null;
+        p.privateState.spamBursts = undefined;
+
+        if (this.currentRoundType === 'lyric_complete') {
+          // Already scored & streak-updated above
+        } else if (this.currentRoundType === 'year_slider' && p.submittedYear !== null) {
+          const diff =
+            song.releaseYear !== null ? Math.abs(p.submittedYear - song.releaseYear) : 99;
+          if (p.rawRoundDelta > 0) {
+            p.hasGuessedCurrent = true;
+            p.score = Math.max(0, p.roundStartScore + p.rawRoundDelta);
+            p.lastRoundPoints = p.score - p.roundStartScore;
+            if (diff <= 2) {
+              p.correctCount += 1;
+              p.streak += 1;
+              if (p.streak > p.bestStreak) p.bestStreak = p.streak;
+              if (p.lastRoundTimeMs !== null) {
+                p.totalGuessMs += p.lastRoundTimeMs;
+                if (p.fastestGuessMs === null || p.lastRoundTimeMs < p.fastestGuessMs) {
+                  p.fastestGuessMs = p.lastRoundTimeMs;
+                }
+              }
+              anyoneYearCorrect = true;
+            } else {
+              p.streak = 0;
+            }
+          } else {
+            p.lastRoundPoints = 0;
+            p.streak = 0;
+          }
+        } else if (!p.hasGuessedCurrent && p.taxTargetId === null) {
           p.streak = 0;
         }
-      } else if (!p.hasGuessedCurrent && p.taxTargetId === null) {
-        p.streak = 0;
       }
-    }
 
-    const { taxNotes, taxEvents } = settleTaxTransfers(this.players);
+      const { taxNotes, taxEvents } = settleTaxTransfers(this.players);
 
-    // Preserve streak when a player successfully profited from Taxă de Rege; reset if 0 or negative
-    for (const p of this.players.values()) {
-      if (p.taxTargetId !== null && p.lastRoundPoints <= 0) {
-        p.streak = 0;
+      // Build lyricReveal AFTER Taxă de Rege settlement so final points reflect tax transfers cleanly!
+      if (this.currentRoundType === 'lyric_complete' && lyricCut && lyricAiById) {
+        const revealPlayUntilSec = Math.min(
+          29.8,
+          lyricCut.cutAtSec + 7.6,
+          Math.round((lyricCut.lineEndSec + 2.8) * 100) / 100
+        );
+        lyricReveal = {
+          promptLine: lyricCut.promptLine,
+          missingLine: lyricCut.missingLine,
+          nextLine: lyricCut.nextLine,
+          cutAtSec: lyricCut.cutAtSec,
+          revealPlayUntilSec,
+          guesses: Array.from(this.players.values())
+            .map((p) => {
+              const ai = lyricAiById!.get(p.id);
+              return {
+                playerId: p.id,
+                playerName: p.name,
+                avatar: p.avatar,
+                guessText: p.submittedLyric ?? '',
+                aiScore: ai?.aiScore ?? 0,
+                timeMs: p.submittedLyric ? p.lastRoundTimeMs : null,
+                pointsEarned: p.lastRoundPoints,
+                feedback: ai?.feedback,
+              };
+            })
+            .sort((a, b) => b.pointsEarned - a.pointsEarned || b.aiScore - a.aiScore),
+        };
       }
-    }
 
-    // Refund tokens for sabotages that landed on a player who had secretly cast Taxă de Rege
-    if (this.roundTaxRefundCasters.size > 0) {
-      for (const casterId of this.roundTaxRefundCasters) {
-        const caster = this.players.get(casterId);
-        if (caster) {
-          caster.tokensLeft += 1;
-          caster.powerUpsUsedTotal = Math.max(0, caster.powerUpsUsedTotal - 1);
-          this.callbacks.onToast(this.code, {
-            type: 'info',
-            text: `${caster.name} a primit șmecheria înapoi (ținta avea Taxă de Rege).`,
-          });
+      // Preserve streak when a player successfully profited from Taxă de Rege; reset if 0 or negative
+      for (const p of this.players.values()) {
+        if (p.taxTargetId !== null && p.lastRoundPoints <= 0) {
+          p.streak = 0;
         }
       }
-      this.roundTaxRefundCasters.clear();
-    }
 
-    this.catalog.recordSongOutcome(song.id, this.recentGuessers.length > 0 || anyoneYearCorrect);
+      // Refund tokens for sabotages that landed on a player who had secretly cast Taxă de Rege
+      if (this.roundTaxRefundCasters.size > 0) {
+        for (const casterId of this.roundTaxRefundCasters) {
+          const caster = this.players.get(casterId);
+          if (caster) {
+            caster.tokensLeft += 1;
+            caster.powerUpsUsedTotal = Math.max(0, caster.powerUpsUsedTotal - 1);
+            this.callbacks.onToast(this.code, {
+              type: 'info',
+              text: `${caster.name} a primit șmecheria înapoi (ținta avea Taxă de Rege).`,
+            });
+          }
+        }
+        this.roundTaxRefundCasters.clear();
+      }
 
-    const newRanks = this.computeLeaderboardRanks();
+      this.catalog.recordSongOutcome(
+        song.id,
+        this.recentGuessers.length > 0 || anyoneYearCorrect || anyoneLyricCorrect
+      );
 
-    const roundResults: RoundPlayerResult[] = Array.from(this.players.values())
-      .sort((a, b) => {
-        if (a.lastRoundPoints !== b.lastRoundPoints) return b.lastRoundPoints - a.lastRoundPoints;
-        if (a.hasGuessedCurrent !== b.hasGuessedCurrent) return a.hasGuessedCurrent ? -1 : 1;
-        return comparePlayersForRanking(a, b);
-      })
-      .map((p) => {
-        const rank = newRanks.get(p.id) ?? 1;
-        const prev = this.previousRanks.get(p.id);
-        const rankDelta = this.currentRoundNumber > 1 && prev !== undefined ? prev - rank : 0;
-        return {
-          playerId: p.id,
-          playerName: p.name,
-          avatar: p.avatar,
-          guessed: p.hasGuessedCurrent,
-          timeMs: p.lastRoundTimeMs,
-          pointsEarned: p.lastRoundPoints,
-          isFirst: p.lastRoundIsFirst,
-          streakBonus: p.lastRoundStreakBonus,
-          totalScore: p.score,
-          rank,
-          rankDelta,
-          taxNote: taxNotes.get(p.id),
-        };
-      });
+      const newRanks = this.computeLeaderboardRanks();
 
-    let optionVotes: RoundOptionVote[] | undefined;
-    if (this.currentRoundOptions) {
-      const correctOpt = this.currentCorrectOption ?? song.title;
-      optionVotes = this.currentRoundOptions.map((opt) => ({
-        option: opt,
-        isCorrect: opt === correctOpt,
-        voters: Array.from(this.players.values())
-          .filter((p) => p.chosenOption === opt)
-          .sort((a, b) => (a.lastRoundTimeMs ?? 999_999) - (b.lastRoundTimeMs ?? 999_999))
+      const roundResults: RoundPlayerResult[] = Array.from(this.players.values())
+        .sort((a, b) => {
+          if (a.lastRoundPoints !== b.lastRoundPoints) return b.lastRoundPoints - a.lastRoundPoints;
+          if (a.hasGuessedCurrent !== b.hasGuessedCurrent) return a.hasGuessedCurrent ? -1 : 1;
+          return comparePlayersForRanking(a, b);
+        })
+        .map((p) => {
+          const rank = newRanks.get(p.id) ?? 1;
+          const prev = this.previousRanks.get(p.id);
+          const rankDelta = this.currentRoundNumber > 1 && prev !== undefined ? prev - rank : 0;
+          return {
+            playerId: p.id,
+            playerName: p.name,
+            avatar: p.avatar,
+            guessed: p.hasGuessedCurrent,
+            timeMs: p.lastRoundTimeMs,
+            pointsEarned: p.lastRoundPoints,
+            isFirst: p.lastRoundIsFirst,
+            streakBonus: p.lastRoundStreakBonus,
+            totalScore: p.score,
+            rank,
+            rankDelta,
+            taxNote: taxNotes.get(p.id),
+          };
+        });
+
+      let optionVotes: RoundOptionVote[] | undefined;
+      if (this.currentRoundOptions) {
+        const correctOpt = this.currentCorrectOption ?? song.title;
+        optionVotes = this.currentRoundOptions.map((opt) => ({
+          option: opt,
+          isCorrect: opt === correctOpt,
+          voters: Array.from(this.players.values())
+            .filter((p) => p.chosenOption === opt)
+            .sort((a, b) => (a.lastRoundTimeMs ?? 999_999) - (b.lastRoundTimeMs ?? 999_999))
+            .map((p) => ({
+              playerId: p.id,
+              playerName: p.name,
+              avatar: p.avatar,
+              timeMs: p.lastRoundTimeMs,
+              pointsEarned: p.lastRoundPoints,
+            })),
+        }));
+
+        const passVoters = Array.from(this.players.values())
+          .filter((p) => p.chosenOption === PASS_OPTION_LABEL)
           .map((p) => ({
             playerId: p.id,
             playerName: p.name,
             avatar: p.avatar,
-            timeMs: p.lastRoundTimeMs,
-            pointsEarned: p.lastRoundPoints,
-          })),
-      }));
-
-      const passVoters = Array.from(this.players.values())
-        .filter((p) => p.chosenOption === PASS_OPTION_LABEL)
-        .map((p) => ({
-          playerId: p.id,
-          playerName: p.name,
-          avatar: p.avatar,
-          timeMs: null,
-          pointsEarned: 0,
-        }));
-      if (passVoters.length > 0) {
-        optionVotes.push({
-          option: PASS_OPTION_LABEL,
-          isCorrect: false,
-          isPass: true,
-          voters: passVoters,
-        });
+            timeMs: null,
+            pointsEarned: 0,
+          }));
+        if (passVoters.length > 0) {
+          optionVotes.push({
+            option: PASS_OPTION_LABEL,
+            isCorrect: false,
+            isPass: true,
+            voters: passVoters,
+          });
+        }
       }
+
+      let yearGuesses: RoundYearGuess[] | undefined;
+      if (this.currentRoundType === 'year_slider' && song.releaseYear !== null) {
+        const actualYear = song.releaseYear;
+        const list = Array.from(this.players.values())
+          .filter((p) => p.submittedYear !== null)
+          .map((p) => ({
+            playerId: p.id,
+            playerName: p.name,
+            avatar: p.avatar,
+            guessedYear: p.submittedYear!,
+            diff: p.submittedYear! - actualYear,
+            pointsEarned: p.lastRoundPoints,
+          }))
+          .sort(
+            (a, b) =>
+              Math.abs(a.diff) - Math.abs(b.diff) ||
+              b.pointsEarned - a.pointsEarned ||
+              a.playerName.localeCompare(b.playerName, 'ro')
+          );
+        if (list.length > 0) yearGuesses = list;
+      }
+
+      const isFinalRound =
+        this.currentRoundNumber >= totalRounds || !this.hasMorePlayableSongs();
+      const revealDurationMs =
+        this.settings.gameMode === 'chaotic' ? REVEAL_MS_CHAOTIC : REVEAL_MS_CLASSIC;
+      this.revealEndsAt = Date.now() + revealDurationMs;
+      this.currentReveal = {
+        roundNumber: this.currentRoundNumber,
+        totalRounds,
+        roundType: this.currentRoundType,
+        promptStatement: this.currentPromptStatement ?? undefined,
+        songTitle: song.title,
+        artistDisplay: song.artistDisplay,
+        releaseYear: song.releaseYear,
+        era: song.era,
+        coverUrl: audio.coverUrl || song.coverUrl,
+        audioProvider: audio.provider,
+        externalUrl: audio.externalUrl,
+        roundResults,
+        optionVotes,
+        yearGuesses,
+        lyricReveal,
+        taxEvents: taxEvents.length > 0 ? taxEvents : undefined,
+        revealDurationMs,
+        nextRoundAt: this.revealEndsAt,
+        isFinalRound,
+      };
+
+      this.phase = 'reveal';
+      this.callbacks.onBroadcastState(this);
+
+      this.phaseTimer = setTimeout(() => {
+        void this.advanceAfterReveal();
+      }, revealDurationMs);
+    } finally {
+      this.isEnteringReveal = false;
     }
-
-    let yearGuesses: RoundYearGuess[] | undefined;
-    if (this.currentRoundType === 'year_slider' && song.releaseYear !== null) {
-      const actualYear = song.releaseYear;
-      const list = Array.from(this.players.values())
-        .filter((p) => p.submittedYear !== null)
-        .map((p) => ({
-          playerId: p.id,
-          playerName: p.name,
-          avatar: p.avatar,
-          guessedYear: p.submittedYear!,
-          diff: p.submittedYear! - actualYear,
-          pointsEarned: p.lastRoundPoints,
-        }))
-        .sort(
-          (a, b) =>
-            Math.abs(a.diff) - Math.abs(b.diff) ||
-            b.pointsEarned - a.pointsEarned ||
-            a.playerName.localeCompare(b.playerName, 'ro')
-        );
-      if (list.length > 0) yearGuesses = list;
-    }
-
-    const isFinalRound =
-      this.currentRoundNumber >= totalRounds || !this.hasMorePlayableSongs();
-    const revealDurationMs =
-      this.settings.gameMode === 'chaotic' ? REVEAL_MS_CHAOTIC : REVEAL_MS_CLASSIC;
-    this.revealEndsAt = Date.now() + revealDurationMs;
-    this.currentReveal = {
-      roundNumber: this.currentRoundNumber,
-      totalRounds,
-      roundType: this.currentRoundType,
-      promptStatement: this.currentPromptStatement ?? undefined,
-      songTitle: song.title,
-      artistDisplay: song.artistDisplay,
-      releaseYear: song.releaseYear,
-      era: song.era,
-      coverUrl: audio.coverUrl || song.coverUrl,
-      audioProvider: audio.provider,
-      externalUrl: audio.externalUrl,
-      roundResults,
-      optionVotes,
-      yearGuesses,
-      taxEvents: taxEvents.length > 0 ? taxEvents : undefined,
-      revealDurationMs,
-      nextRoundAt: this.revealEndsAt,
-      isFinalRound,
-    };
-
-    this.phase = 'reveal';
-    this.callbacks.onBroadcastState(this);
-
-    this.phaseTimer = setTimeout(() => {
-      void this.advanceAfterReveal();
-    }, revealDurationMs);
   }
 
   private async advanceAfterReveal() {
@@ -1691,6 +1909,9 @@ export class GameRoom {
     if (this.hasSongsWithYear) {
       eligible.push('year_slider');
     }
+    if (this.hasLyricSongs) {
+      eligible.push('lyric_complete');
+    }
 
     if (this.chaoticTypeBag.length === 0) {
       this.chaoticTypeBag = shuffleArray(eligible);
@@ -1754,7 +1975,43 @@ export class GameRoom {
         }
       }
 
+      // For lyric_complete, scan remaining queue for a song with verified lyric cuts; fallback to song_classic if none left
+      if (effectiveType === 'lyric_complete') {
+        const lyricIdx = this.candidateQueue.findIndex(
+          (s) => (this.catalog.getLyricCutsForSong?.(s.id)?.length ?? 0) > 0
+        );
+        if (lyricIdx > 0) {
+          const [withLyric] = this.candidateQueue.splice(lyricIdx, 1);
+          this.candidateQueue.unshift(withLyric);
+        } else if (lyricIdx === -1) {
+          effectiveType = 'song_classic';
+        }
+      }
+
       const song = this.candidateQueue.shift()!;
+      if (effectiveType === 'lyric_complete') {
+        const cuts = this.catalog.getLyricCutsForSong?.(song.id) ?? [];
+        if (cuts.length > 0) {
+          const cut = cuts[Math.floor(Math.random() * cuts.length)];
+          const audio = await this.resolver.resolveForProvider(
+            song,
+            cut.provider,
+            cut.itunesPreviewUrl
+          );
+          if (audio) {
+            return {
+              song,
+              audio,
+              audioOffsetSec: cut.playFromSec,
+              roundType: 'lyric_complete',
+              lyricCut: cut,
+            };
+          }
+          continue;
+        }
+        effectiveType = 'song_classic';
+      }
+
       const audio = await this.resolver.resolve(song);
       if (audio) {
         // For flash_options (5s clip), jump 0–5s in; otherwise small randomized offset inside 30s preview
@@ -1787,6 +2044,7 @@ export class GameRoom {
     p.gaveUpCurrent = false;
     p.chosenOption = null;
     p.submittedYear = null;
+    p.submittedLyric = null;
     p.lastRoundPoints = 0;
     p.lastRoundTimeMs = null;
     p.lastRoundIsFirst = false;
