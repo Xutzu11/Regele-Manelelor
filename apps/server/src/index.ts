@@ -86,8 +86,8 @@ async function main() {
 
   const io = new SocketIOServer(fastify.server, {
     cors: { origin: corsOrigin, credentials: true },
-    pingInterval: 10_000,
-    pingTimeout: 20_000,
+    pingInterval: 6_000,
+    pingTimeout: 8_000,
   });
 
   const broadcastRoomState = (room: GameRoom) => {

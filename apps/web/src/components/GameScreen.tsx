@@ -1015,14 +1015,11 @@ export function GameScreen({
     );
   };
 
-  return (
-    <AnimatePresence mode="wait" initial={false}>
-      {room.phase === 'countdown' ? (
+  return room.phase === 'countdown' ? (
         <motion.div
           key={`phase-countdown-${round.roundNumber}`}
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
-          exit={{ opacity: 0, scale: 1.03 }}
           transition={{ duration: 0.16, ease: 'easeOut' }}
           className="relative flex min-h-vvh flex-col items-center justify-center px-6 text-center"
         >
@@ -1092,7 +1089,6 @@ export function GameScreen({
           key={`phase-playing-${round.roundNumber}`}
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
           transition={{ duration: 0.16, ease: 'easeOut' }}
           className={`kb-lock-scroll relative h-full w-full overflow-y-auto overflow-x-hidden ${
             isHungover
@@ -1772,7 +1768,5 @@ export function GameScreen({
         onUsePowerUp={onUsePowerUp}
       />
         </motion.div>
-      )}
-    </AnimatePresence>
   );
 }

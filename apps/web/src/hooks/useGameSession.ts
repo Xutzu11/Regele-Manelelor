@@ -46,6 +46,7 @@ export function useGameSession() {
   const [profile, setProfile] = useState(() => loadSavedProfile());
 
   const sessionReplacedRef = useRef(false);
+  const verifyConnectionRef = useRef<(() => void) | null>(null);
   const pendingSettingsPatchRef = useRef<Partial<RoomSettings>>({});
   const optimisticSettingsRef = useRef<Partial<RoomSettings> | null>(null);
   const settingsFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -125,7 +126,17 @@ export function useGameSession() {
   useEffect(() => {
     const socket = getSocket();
 
+    let reconnectInFlight = false;
+    let reconnectRetryTimer: ReturnType<typeof setTimeout> | null = null;
+    const clearReconnectRetry = () => {
+      if (reconnectRetryTimer) {
+        clearTimeout(reconnectRetryTimer);
+        reconnectRetryTimer = null;
+      }
+    };
+
     const onRoomState = (snapshot: PublicRoomSnapshot) => {
+      clearReconnectRetry();
       setClockOffsetMs(snapshot.serverNow - Date.now());
       sessionReplacedRef.current = false;
       setSessionReplaced(false);
@@ -182,6 +193,8 @@ export function useGameSession() {
     };
 
     const onDisconnect = () => {
+      clearReconnectRetry();
+      reconnectInFlight = false;
       if (settingsFlushTimerRef.current) {
         clearTimeout(settingsFlushTimerRef.current);
         settingsFlushTimerRef.current = null;
@@ -196,7 +209,7 @@ export function useGameSession() {
 
     const attemptAutoReconnect = () => {
       setSocketConnected(true);
-      if (sessionReplacedRef.current) return;
+      if (sessionReplacedRef.current || reconnectInFlight) return;
       const saved = loadSession();
       if (!saved) return;
       const currentUrlRoom =
@@ -205,11 +218,19 @@ export function useGameSession() {
           : '';
       if (currentUrlRoom && currentUrlRoom !== saved.roomCode) return;
 
-      socket.timeout(10_000).emit(
+      clearReconnectRetry();
+      reconnectInFlight = true;
+      socket.timeout(6_000).emit(
         'room:reconnect',
         { roomCode: saved.roomCode, sessionToken: saved.sessionToken },
         (err: Error | null, res?: RoomActionAck<JoinSuccessData>) => {
-          if (err) return;
+          reconnectInFlight = false;
+          if (err) {
+            if (socket.connected && !sessionReplacedRef.current && loadSession()) {
+              reconnectRetryTimer = setTimeout(attemptAutoReconnect, 1_500);
+            }
+            return;
+          }
           if (!res?.ok) {
             clearSession();
             if (currentUrlRoom === saved.roomCode) {
@@ -249,6 +270,7 @@ export function useGameSession() {
         }
       );
     };
+    verifyConnectionRef.current = verifyConnectionOnResume;
 
     const onStorageSync = (e: StorageEvent) => {
       if (e.key === 'regele_manelelor_session_v1' && !e.newValue && sessionReplacedRef.current) {
@@ -274,6 +296,8 @@ export function useGameSession() {
     if (socket.connected) attemptAutoReconnect();
 
     return () => {
+      clearReconnectRetry();
+      verifyConnectionRef.current = null;
       window.removeEventListener('storage', onStorageSync);
       document.removeEventListener('visibilitychange', verifyConnectionOnResume);
       window.removeEventListener('pageshow', verifyConnectionOnResume);
@@ -287,6 +311,63 @@ export function useGameSession() {
       socket.off('connect', attemptAutoReconnect);
     };
   }, [pushToast]);
+
+  // Stale-phase watchdog: if a timed phase stays past its server deadline (e.g. half-open mobile
+  // WebSocket stuck at 0s), proactively sync or recycle the socket instead of waiting on pingTimeout.
+  useEffect(() => {
+    if (!room || sessionReplaced) return;
+    let deadlineMs: number | null = null;
+    let graceMs = 3_500;
+
+    if (room.phase === 'countdown' && room.round?.countdownEndsAt) {
+      deadlineMs = room.round.countdownEndsAt;
+      graceMs = 2_800;
+    } else if (room.phase === 'playing' && room.round?.endsAt) {
+      deadlineMs = room.round.endsAt;
+      const isAiRound =
+        room.round.roundType === 'lyric_complete' ||
+        room.round.roundType === 'bluff_lyric' ||
+        room.round.roundType === 'bluff_title';
+      graceMs = isAiRound ? 9_000 : 3_500;
+    } else if (
+      room.phase === 'reveal' &&
+      room.reveal &&
+      !room.reveal.manualAdvance &&
+      room.reveal.nextRoundAt
+    ) {
+      deadlineMs = room.reveal.nextRoundAt;
+      graceMs = 5_000;
+    }
+
+    if (deadlineMs === null) return;
+
+    const syncedNow = Date.now() + clockOffsetMs;
+    const initialDelay = Math.max(500, deadlineMs + graceMs - syncedNow);
+    let repeatId: ReturnType<typeof setInterval> | null = null;
+
+    const triggerSync = () => verifyConnectionRef.current?.();
+    const startTimer = setTimeout(() => {
+      triggerSync();
+      repeatId = setInterval(triggerSync, 4_500);
+    }, initialDelay);
+
+    return () => {
+      clearTimeout(startTimer);
+      if (repeatId) clearInterval(repeatId);
+    };
+  }, [
+    room?.phase,
+    room?.round?.roundNumber,
+    room?.round?.countdownEndsAt,
+    room?.round?.endsAt,
+    room?.round?.roundType,
+    room?.round?.lyricGrading,
+    room?.round?.bluff?.subPhase,
+    room?.reveal?.manualAdvance,
+    room?.reveal?.nextRoundAt,
+    clockOffsetMs,
+    sessionReplaced,
+  ]);
 
   const flushPendingSettings = useCallback(
     (onDone?: () => void) => {
