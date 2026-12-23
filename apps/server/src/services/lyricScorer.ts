@@ -254,3 +254,150 @@ Răspunde STRICT JSON valid (un array cu exact ${nonEmpty.length} obiecte):
 
   return fillFallback();
 }
+
+export interface BluffNormalizationInput {
+  playerId: string;
+  rawText: string;
+}
+
+function localUniformBluffFormat(text: string, reference: string, kind: 'lyric' | 'title'): string {
+  const cleaned = text.trim().replace(/\s+/g, ' ').replace(/[.!?…]+$/, '');
+  if (!cleaned) return '';
+  if (kind === 'title') {
+    // Sentence/Title clean capitalization matching reference first-letter case
+    const refStartsUpper = /^[A-ZĂÂÎȘȚ]/.test(reference.trim());
+    return refStartsUpper
+      ? cleaned.charAt(0).toUpperCase() + cleaned.slice(1)
+      : cleaned.toLowerCase();
+  }
+  const refStartsUpper = /^[A-ZĂÂÎȘȚ]/.test(reference.trim());
+  const firstFixed = refStartsUpper
+    ? cleaned.charAt(0).toUpperCase() + cleaned.slice(1)
+    : cleaned.charAt(0).toLowerCase() + cleaned.slice(1);
+  return firstFixed;
+}
+
+/**
+ * Normalizes all player-written fake lyrics/titles in ONE batched Gemini Flash Lite call
+ * so Romanian diacritics, capitalization, and punctuation match the real answer cleanly
+ * without changing the player's invented words/meaning!
+ * Falls back cleanly to uniform local formatting (applied to BOTH real & fakes) on timeout/no key.
+ */
+export async function normalizeBluffEntriesBatch(params: {
+  kind: 'lyric' | 'title';
+  realText: string;
+  entries: BluffNormalizationInput[];
+}): Promise<{ realFormatted: string; byPlayerId: Map<string, string> }> {
+  const byPlayerId = new Map<string, string>();
+  const fallback = () => {
+    const realFormatted = localUniformBluffFormat(params.realText, params.realText, params.kind);
+    for (const e of params.entries) {
+      if (!byPlayerId.has(e.playerId)) {
+        byPlayerId.set(
+          e.playerId,
+          localUniformBluffFormat(e.rawText, realFormatted, params.kind)
+        );
+      }
+    }
+    return { realFormatted, byPlayerId };
+  };
+
+  if (params.entries.length === 0) {
+    return { realFormatted: params.realText.trim(), byPlayerId };
+  }
+
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+  if (!apiKey) return fallback();
+
+  const itemsBlock = params.entries
+    .map((e, i) => `  ${i}. playerId=${JSON.stringify(e.playerId)} | text=${JSON.stringify(e.rawText)}`)
+    .join('\n');
+
+  const kindLabel = params.kind === 'lyric' ? 'vers de manea' : 'titlu de manea';
+  const prompt = `Normalizează textele scrise de jucători pentru un joc românesc de cacealma (${kindLabel}).
+Modelul de stil (varianta reală): ${JSON.stringify(params.realText)}
+
+Textele jucătorilor:
+${itemsBlock}
+
+Reguli STRICTE:
+- Adaugă diacritice românești corecte (ă, â, î, ș, ț) acolo unde lipsesc.
+- Aliniază capitalizarea (literă mare/mică) și punctuația finală exact după stilul modelului de mai sus, ca nicio variantă să nu se dea de gol vizual.
+- Corectează doar greșeli evidente de tastare, dar NU schimba cuvintele, gluma sau sensul inventat de jucător!
+- Răspunde STRICT JSON valid:
+{
+  "realFormatted": "varianta reală cu același stil curat",
+  "items": [
+    { "playerId": "...", "text": "text normalizat" }
+  ]
+}`;
+
+  for (let attempt = 0; attempt < GEMINI_MODELS.length; attempt++) {
+    const model = GEMINI_MODELS[(activeModelIdx + attempt) % GEMINI_MODELS.length];
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 3500);
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: ctrl.signal,
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: {
+              responseMimeType: 'application/json',
+              temperature: 0.1,
+              maxOutputTokens: 90 * params.entries.length + 128,
+            },
+          }),
+        }
+      );
+
+      if (res.status === 429 || res.status >= 500) {
+        activeModelIdx = (activeModelIdx + 1) % GEMINI_MODELS.length;
+        continue;
+      }
+      if (!res.ok) continue;
+
+      const j = (await res.json()) as {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      };
+      const rawText = j.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
+      const parsed = JSON.parse(cleaned) as {
+        realFormatted?: string;
+        items?: Array<{ playerId?: string; text?: string }>;
+      };
+      if (!parsed || !Array.isArray(parsed.items)) continue;
+
+      const realFormatted =
+        typeof parsed.realFormatted === 'string' && parsed.realFormatted.trim().length > 0
+          ? parsed.realFormatted.trim()
+          : params.realText.trim();
+
+      for (const item of parsed.items) {
+        if (item && typeof item.playerId === 'string' && typeof item.text === 'string') {
+          const t = item.text.trim().slice(0, 140);
+          if (t) byPlayerId.set(item.playerId, t);
+        }
+      }
+      // Fill any missing playerId cleanly using local formatter matching realFormatted
+      for (const e of params.entries) {
+        if (!byPlayerId.has(e.playerId)) {
+          byPlayerId.set(
+            e.playerId,
+            localUniformBluffFormat(e.rawText, realFormatted, params.kind)
+          );
+        }
+      }
+      return { realFormatted, byPlayerId };
+    } catch {
+      continue;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  return fallback();
+}

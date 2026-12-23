@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
+  CircleHelp,
   Crown,
   Dices,
   DoorOpen,
@@ -15,6 +16,7 @@ import { encodeAvatar, parseAvatar, randomAvatar, type AvatarConfig } from '@reg
 import { GoldCrownLogo } from './GoldCrownLogo.js';
 import { PlayerAvatar } from './PlayerAvatar.js';
 import { AvatarEditorModal } from './AvatarEditorModal.js';
+import { HowToPlayModal } from './HowToPlayModal.js';
 import { InstallAppButton } from './InstallAppButton.js';
 import { unlockMobileAudio } from '../lib/audioUnlock.js';
 import { sfx } from '../lib/sfx.js';
@@ -52,6 +54,7 @@ export function HomeScreen({
     parseAvatar(initialAvatar)
   );
   const [editorOpen, setEditorOpen] = useState(false);
+  const [howToPlayOpen, setHowToPlayOpen] = useState(false);
   const [roomCode, setRoomCode] = useState(initialRoomCode.toUpperCase());
   const [nameHint, setNameHint] = useState(false);
   const [nameShakeKey, setNameShakeKey] = useState(0);
@@ -86,6 +89,17 @@ export function HomeScreen({
 
   return (
     <div className="relative flex min-h-[100dvh] flex-col items-center justify-center px-4 pt-safe-6 pb-safe-6">
+      {/* Top-right ? Guide Button (aligned cleanly beside the floating report flag) */}
+      <button
+        type="button"
+        onClick={() => setHowToPlayOpen(true)}
+        title="Cum se joacă?"
+        aria-label="Cum se joacă?"
+        className="absolute top-safe-3 right-[3.625rem] z-40 flex h-9 w-9 items-center justify-center rounded-full border border-[#F5C542]/45 bg-[#190D2C]/80 text-[#FCE38A] shadow-lg shadow-black/50 backdrop-blur-md transition-all hover:border-[#F5C542] hover:bg-[#24133D]/90 hover:text-[#FFF4C2] active:scale-90"
+      >
+        <CircleHelp className="h-4.5 w-4.5" />
+      </button>
+
       <motion.div
         initial={{ opacity: 0, y: 14 }}
         animate={{ opacity: 1, y: 0 }}
@@ -305,6 +319,8 @@ export function HomeScreen({
         onChange={setAvatarConfig}
         onClose={() => setEditorOpen(false)}
       />
+
+      <HowToPlayModal open={howToPlayOpen} onClose={() => setHowToPlayOpen(false)} />
     </div>
   );
 }

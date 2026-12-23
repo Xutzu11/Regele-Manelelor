@@ -20,6 +20,9 @@ export interface InternalPlayer {
   streak: number;
   bestStreak: number;
   correctCount: number;
+  triviaCorrectCount: number;
+  triviaPoints: number;
+  socialPoints: number;
   tokensLeft: number;
   powerUpsUsedTotal: number;
   fastestGuessMs: number | null;
@@ -33,7 +36,11 @@ export interface InternalPlayer {
   gaveUpCurrent: boolean;
   chosenOption: string | null;
   submittedYear: number | null;
+  submittedRating: number | null;
   submittedLyric: string | null;
+  submittedUniqueSong: { songId: number; canonicalKey: string; title: string } | null;
+  submittedBluff: string | null;
+  godfatherVoteActive: boolean;
   lastRoundPoints: number;
   lastRoundTimeMs: number | null;
   lastRoundIsFirst: boolean;
@@ -53,6 +60,11 @@ export interface PreparedRound {
   audioOffsetSec: number;
   roundType: RoundType;
   lyricCut?: SongLyricCut;
+  duelSongB?: CatalogSong;
+  duelAudioB?: ResolvedAudio;
+  duelAudioBOffsetSec?: number;
+  uniqueArtistName?: string;
+  uniqueArtistSongs?: CatalogSong[];
 }
 
 export interface RoomEventCallbacks {
@@ -67,17 +79,13 @@ export interface RoomEventCallbacks {
 export const COUNTDOWN_MS = 3000;
 export const REVEAL_MS_CLASSIC = 5000;
 export const REVEAL_MS_CHAOTIC = 8000;
+export const REVEAL_MS_PARTY_POINTS = 12_000;
 export const FLASH_LISTEN_MS = 5000;
 export const FLASH_ANSWER_MS = 10_000;
 export const GUESS_COOLDOWN_MS = 350;
 export const HOST_TRANSFER_LOBBY_GRACE_MS = 6_000;
 export const HOST_TRANSFER_GAME_GRACE_MS = 20_000;
 export const EMPTY_ROOM_ABORT_MS = 30_000;
-
-export const SIMPLE_POWERUPS: ReadonlySet<PowerUpType> = new Set([
-  'fifty_fifty',
-  'freeze',
-]);
 
 export const CLASSIC_POWERUPS: ReadonlySet<PowerUpType> = new Set([
   'options',
@@ -91,6 +99,14 @@ export const CHAOTIC_POWERUPS: ReadonlySet<PowerUpType> = new Set([
   'hangover',
   'tax',
   'spam',
+]);
+
+export const PARTY_POINTS_POWERUPS: ReadonlySet<PowerUpType> = new Set([
+  'freeze',
+  'hangover',
+  'tax',
+  'spam',
+  'godfather_vote',
 ]);
 
 export function shuffleArray<T>(arr: T[]): T[] {

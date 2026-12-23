@@ -6,6 +6,13 @@ import fs from 'node:fs';
 import { initDatabase, CatalogRepository, type CatalogSong } from '../db/index.js';
 import type { AudioPreviewResolver } from '../services/audioResolver.js';
 import { GameRoom } from './GameRoom.js';
+import {
+  buildPartyPodiumSummary,
+  createPartySession,
+  distributePartySips,
+  resolvePartyRound,
+  startPartyRoundTracker,
+} from './partyEngine.js';
 
 function createTempDbWithSongs() {
   const dbPath = path.join(os.tmpdir(), `regele-test-${Date.now()}-${Math.random()}.db`);
@@ -394,10 +401,10 @@ describe('GameRoom Engine', () => {
     assert.ok(host.player.lastRoundPoints >= 1800, `Expected 2x golden points, got ${host.player.lastRoundPoints}`);
   });
 
-  it('supports Simplu mode (4 song options, -30% penalty with 0 floor, Nu știu pass, and Reveal votes)', async () => {
+  it('supports 4-option rounds (-30% penalty with 0 floor, Nu știu pass, and Reveal votes)', async () => {
     const { appDb, dbPath } = createTempDbWithSongs();
     const catalog = new CatalogRepository(appDb);
-    const room = new GameRoom('SIMP', catalog, mockResolver, {
+    const room = new GameRoom('OPT4', catalog, mockResolver, {
       onBroadcastState: () => {},
       onToast: () => {},
       onPlayerFeedback: () => {},
@@ -413,44 +420,34 @@ describe('GameRoom Engine', () => {
     const p3 = room.addPlayer('s3', 'Trei', '💎', false);
     assert.ok('player' in p1 && 'player' in p2 && 'player' in p3);
 
-    // Switch to Simplu -> 2 tokens per 10 rounds (Doi Ași + Sechestru)
-    room.updateSettings('s1', { gameMode: 'simple' });
-    assert.equal(p1.player.tokensLeft, 2);
-    assert.equal(p2.player.tokensLeft, 2);
-
+    room.updateSettings('s1', { gameMode: 'chaotic' });
     await room.startGame('s1');
     // Seed p2 with 500 pts so we can observe the -30% penalty cleanly; p3 stays at 0
     p2.player.score = 500;
 
-    // Options must NOT leak during 3-2-1 countdown
-    assert.equal(room.getSnapshotForPlayer(p1.player.id).round?.options, undefined);
-
     const priv = room as unknown as {
       enterPlayingPhase: () => void;
       enterRevealPhase: () => void;
+      currentRoundType: string;
+      currentRoundOptions: string[] | null;
+      currentCorrectOption: string | null;
       currentPrepared: { song: CatalogSong };
     };
+    const correctTitle = priv.currentPrepared.song.title;
+    const distractors = catalog.getDistractorTitles(priv.currentPrepared.song, catalog.getSongsForSelection(['toate-piesele'], 'all'), 3);
+    priv.currentRoundType = 'song_options';
+    priv.currentCorrectOption = correctTitle;
+    priv.currentRoundOptions = [correctTitle, ...distractors];
+
+    // Options must NOT leak during 3-2-1 countdown
+    assert.equal(room.getSnapshotForPlayer(p1.player.id).round?.options, undefined);
+
     priv.enterPlayingPhase();
 
     const snapPlay = room.getSnapshotForPlayer(p1.player.id);
     assert.equal(snapPlay.round?.roundType, 'song_options');
     assert.equal(snapPlay.round?.options?.length, 4);
     assert.equal(snapPlay.round?.wrongPenaltyFactor, 0.3);
-    // Simplu only allows Doi Ași (fifty_fifty) & Sechestru (freeze)
-    assert.equal(room.usePowerUp('s1', 'hint').ok, false);
-    assert.equal(room.usePowerUp('s1', 'tax', p2.player.id).ok, false);
-    assert.equal(room.usePowerUp('s1', 'fifty_fifty').ok, true);
-    const after50 = room.getSnapshotForPlayer(p1.player.id);
-    const eliminated = after50.privateState.eliminatedOptions ?? [];
-    assert.equal(eliminated.length, 2);
-
-    const correctTitle = priv.currentPrepared.song.title;
-    assert.equal(eliminated.includes(correctTitle), false);
-    // Eliminated options are rejected by server
-    assert.equal(room.submitOption('s1', eliminated[0]).ok, false);
-    // Sechestru works in Simplu
-    assert.equal(room.usePowerUp('s2', 'freeze', p3.player.id).ok, true);
-    p3.player.frozenUntil = null;
 
     const wrongTitle = snapPlay.round!.options!.find((o) => o !== correctTitle)!;
 
@@ -1128,5 +1125,890 @@ describe('GameRoom Engine', () => {
     assert.ok(p3.player.score > p2.player.score && p2.player.score > 0, 'Taxer collects p1 lyric score');
     assert.equal(snapReveal.reveal?.lyricReveal?.guesses[0].playerName, 'GaveUp');
     assert.equal(snapReveal.reveal?.lyricReveal?.guesses.find((g) => g.playerName === 'FastExact')?.aiScore, 100);
+  });
+
+  it('supports Party Mode (Cu alcool): secret Deochi/Frăție/Țintă Vie, 2-step secret distribution -> simultaneous reveal, exact drink table, no cap, and 4 one-word stats', async () => {
+    const { appDb, dbPath } = createTempDbWithSongs();
+    const catalog = new CatalogRepository(appDb);
+    const toasts: string[] = [];
+    const room = new GameRoom('PRT1', catalog, mockResolver, {
+      onBroadcastState: () => {},
+      onToast: (_code, payload) => toasts.push(payload.text),
+      onPlayerFeedback: () => {},
+    });
+    cleanups.push(() => {
+      room.destroy();
+      appDb.sqlite.close();
+      try { fs.unlinkSync(dbPath); } catch {}
+    });
+
+    const p1 = room.addPlayer('p1', 'Alex', '👑', true);
+    const p2 = room.addPlayer('p2', 'Maria', '🦁', false);
+    const p3 = room.addPlayer('p3', 'Dani', '💎', false);
+    assert.ok('player' in p1 && 'player' in p2 && 'player' in p3);
+
+    room.updateSettings('p1', { gameMode: 'party', partyDrinking: true, roundsCount: 5 });
+    await room.startGame('p1');
+
+    const priv = room as unknown as {
+      enterPlayingPhase: () => void;
+      enterRevealPhase: () => Promise<void>;
+      enterPodiumPhase: () => void;
+      currentRoundType: string;
+      currentRoundOptions: string[] | null;
+      currentPrepared: { song: CatalogSong };
+      phaseTimer: ReturnType<typeof setTimeout> | null;
+    };
+
+    // Round 1: song_classic with secret Țintă Vie (Alex -> Dani), Deochi (Maria), Frăție (Dani -> Maria)
+    priv.currentRoundType = 'song_classic';
+    priv.currentRoundOptions = null;
+    priv.enterPlayingPhase();
+    toasts.length = 0;
+
+    assert.equal(room.usePowerUp('p1', 'target', p3.player.id).ok, true);
+    assert.equal(room.usePowerUp('p2', 'mirror').ok, true);
+    assert.equal(room.usePowerUp('p3', 'buddy', p2.player.id).ok, true);
+    assert.equal(toasts.length, 0, 'Deochi, Frăție, and Țintă Vie must all stay secret (zero room toasts)!');
+    // Non-Party power-ups like 'tax' or 'spam' are blocked in Party Cu alcool
+    assert.equal(room.usePowerUp('p1', 'tax', p2.player.id).ok, false);
+
+    // Alex guesses right (#1 -> +1 Pahar, gives 2); Maria passes (1 sip on typing round); Dani misses (1 sip on typing round)
+    assert.equal(room.submitGuess('p1', priv.currentPrepared.song.title).ok, true);
+    assert.equal(room.giveUp('p2').ok, true);
+
+    await priv.enterRevealPhase();
+
+    const snapDist = room.getSnapshotForPlayer(p1.player.id);
+    assert.equal(snapDist.phase, 'reveal');
+    assert.equal(snapDist.reveal?.manualAdvance, true);
+    assert.equal(priv.phaseTimer, null);
+    assert.equal(snapDist.reveal?.partyReveal?.phase, 'distributing', 'Step A must stay in secret distributing phase!');
+    assert.equal(snapDist.reveal?.partyReveal?.pouredByName, 'Alex');
+
+    const alexStepA = snapDist.reveal?.partyReveal?.players.find((x) => x.playerId === p1.player.id);
+    const mariaStepA = snapDist.reveal?.partyReveal?.players.find((x) => x.playerId === p2.player.id);
+    const daniStepA = snapDist.reveal?.partyReveal?.players.find((x) => x.playerId === p3.player.id);
+    assert.equal(alexStepA?.sipsRemainingToGive, 2);
+    assert.equal(mariaStepA?.selfSips, 1, 'Typing round Nu știu = 1 sip');
+    assert.equal(daniStepA?.selfSips, 1, 'Typing round miss = 1 sip');
+    // Secret abilities MUST NOT have leaked into receivedFrom yet!
+    assert.equal(mariaStepA?.receivedFrom.length, 0);
+
+    // Alex sends +1 to Maria (Deochi!) and +1 to Dani -> triggers simultaneous Step B reveal!
+    assert.equal(room.distributePartySips('p1', [{ targetPlayerId: p2.player.id, sips: 1 }]).ok, true);
+    assert.equal(
+      room.getSnapshotForPlayer(p1.player.id).reveal?.partyReveal?.phase,
+      'distributing',
+      'Still distributing until all sips sent'
+    );
+    assert.equal(room.distributePartySips('p1', [{ targetPlayerId: p3.player.id, sips: 1 }]).ok, true);
+
+    const afterRev = room.getSnapshotForPlayer(p1.player.id).reveal?.partyReveal;
+    assert.equal(afterRev?.phase, 'revealed');
+    assert.equal(afterRev?.allDistributed, true);
+
+    const alexAfter = afterRev?.players.find((x) => x.playerId === p1.player.id);
+    const mariaAfter = afterRev?.players.find((x) => x.playerId === p2.player.id);
+    const daniAfter = afterRev?.players.find((x) => x.playerId === p3.player.id);
+
+    // Settlement check:
+    // - Maria (Deochi): keeps own 1 selfSip, bounced 1 back to Alex (+1 Deochi)
+    // - Dani (Țintă Vie by Alex): 1 self + 1 from Alex = 2 -> doubled to 4 (+2 Țintă · Alex)!
+    // - Dani (Frăție -> Maria): Maria also drinks Dani's 4 (+4 Frăție · Dani) -> Maria total = 1 + 4 = 5!
+    assert.equal(alexAfter?.totalDrinkThisRound, 1);
+    assert.equal(alexAfter?.receivedFrom[0]?.mirrored, true);
+    assert.equal(daniAfter?.totalDrinkThisRound, 4);
+    assert.equal(daniAfter?.receivedFrom.some((n) => n.viaTarget && n.sips === 2), true);
+    assert.equal(mariaAfter?.totalDrinkThisRound, 5);
+    assert.equal(mariaAfter?.receivedFrom.some((n) => n.viaBuddy && n.sips === 4), true);
+
+    // Verify Sechestru blocked on Rundă Fulger in Party Cu alcool, while Deochi works
+    priv.currentRoundType = 'flash_options';
+    priv.currentRoundOptions = [priv.currentPrepared.song.title, 'A', 'B', 'C'];
+    for (const p of room.getPlayers()) {
+      p.tokensLeft = 2;
+      p.hasGuessedCurrent = false;
+      p.lockedOutCurrent = false;
+      p.gaveUpCurrent = false;
+      p.privateState = { usedPowerUpThisRound: false };
+    }
+    priv.enterPlayingPhase();
+    (room as unknown as { enterFlashAnswerPhase: () => void }).enterFlashAnswerPhase();
+    assert.equal(room.usePowerUp('p1', 'freeze', p2.player.id).ok, false, 'Sechestru blocked on Rundă Fulger in Party');
+    assert.equal(room.usePowerUp('p1', 'mirror').ok, true, 'Deochi allowed on Rundă Fulger in Party');
+
+    // Trigger Party Finale and verify #1 ceremonial pour (3+ players), Host-synced flicker, and 4 one-word stats
+    priv.enterPodiumPhase();
+    const podiumSnap = room.getSnapshotForPlayer(p1.player.id);
+    assert.ok(podiumSnap.podium?.partySummary);
+    assert.equal(podiumSnap.podium!.partySummary!.finaleStage, 'ready');
+    assert.equal(podiumSnap.podium!.partySummary!.kingFinalPourByName, 'Alex');
+    assert.equal(room.advancePartyFinale('p2').ok, false);
+    assert.equal(room.advancePartyFinale('p1').ok, true);
+    assert.equal(room.getSnapshotForPlayer(p2.player.id).podium?.partySummary?.finaleStage, 'flicker');
+    const awardTitles = podiumSnap.podium!.partySummary!.awards.map((a) => a.title);
+    assert.deepEqual(awardTitles, ['Buretele', 'Șoferul', 'Nașul', 'Dușmănia']);
+  });
+
+  it('supports Party Mode (Fără alcool) on points with standard auto-reveal', async () => {
+    const { appDb, dbPath } = createTempDbWithSongs();
+    const catalog = new CatalogRepository(appDb);
+    const room = new GameRoom('PRT2', catalog, mockResolver, {
+      onBroadcastState: () => {},
+      onToast: () => {},
+      onPlayerFeedback: () => {},
+    });
+    cleanups.push(() => {
+      room.destroy();
+      appDb.sqlite.close();
+      try { fs.unlinkSync(dbPath); } catch {}
+    });
+
+    const p1 = room.addPlayer('nf1', 'Alex', '👑', true);
+    const p2 = room.addPlayer('nf2', 'Maria', '🦁', false);
+    assert.ok('player' in p1 && 'player' in p2);
+
+    room.updateSettings('nf1', { gameMode: 'party', partyDrinking: false, roundsCount: 5 });
+    await room.startGame('nf1');
+
+    const priv = room as unknown as {
+      enterPlayingPhase: () => void;
+      enterRevealPhase: () => Promise<void>;
+      currentRoundType: string;
+      currentRoundOptions: string[] | null;
+      currentPrepared: { song: CatalogSong };
+    };
+    priv.currentRoundType = 'song_classic';
+    priv.currentRoundOptions = null;
+    priv.enterPlayingPhase();
+    assert.equal(room.submitGuess('nf1', priv.currentPrepared.song.title).ok, true);
+    await priv.enterRevealPhase();
+
+    const snap = room.getSnapshotForPlayer(p1.player.id);
+    assert.equal(snap.reveal?.partyReveal, undefined, 'Fără alcool plays on points without drinking reveal');
+    assert.equal(snap.reveal?.manualAdvance, undefined);
+    assert.ok(p1.player.score >= 900);
+  });
+
+  it('supports all 5 Party social rounds: Nota Manelei, Duel, Zi o Manea, Ruleta, and Versul/Titlul Fals', async () => {
+    const { appDb, dbPath } = createTempDbWithSongs();
+    // Seed 3 Florin Salam songs so "Zi o Manea de la Florin Salam" has rich canonical matching
+    const nowIso = new Date().toISOString();
+    appDb.sqlite
+      .prepare(
+        `INSERT INTO songs
+          (title, raw_title, normalized_title, aliases_json, artist_display, artists_json,
+           era, release_year, popularity_rank, audio_provider, external_id, external_url, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        'Nebunia lui Salam',
+        'Nebunia lui Salam',
+        'nebunia lui salam',
+        '[]',
+        'Florin Salam',
+        '["Florin Salam"]',
+        '2010s',
+        2014,
+        850000,
+        'deezer',
+        '201',
+        'https://www.deezer.com/track/201',
+        nowIso
+      );
+    appDb.sqlite
+      .prepare(
+        `INSERT INTO songs
+          (title, raw_title, normalized_title, aliases_json, artist_display, artists_json,
+           era, release_year, popularity_rank, audio_provider, external_id, external_url, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        'Zâna Zânelor',
+        'Zâna Zânelor',
+        'zana zanelor',
+        '[]',
+        'Florin Salam',
+        '["Florin Salam"]',
+        '2010s',
+        2013,
+        840000,
+        'deezer',
+        '202',
+        'https://www.deezer.com/track/202',
+        nowIso
+      );
+
+    const catalog = new CatalogRepository(appDb);
+    const room = new GameRoom('SOC5', catalog, mockResolver, {
+      onBroadcastState: () => {},
+      onToast: () => {},
+      onPlayerFeedback: () => {},
+    });
+    cleanups.push(() => {
+      room.destroy();
+      appDb.sqlite.close();
+      try { fs.unlinkSync(dbPath); } catch {}
+    });
+
+    const p1 = room.addPlayer('s1', 'Alex', '👑', true);
+    const p2 = room.addPlayer('s2', 'Maria', '🦁', false);
+    const p3 = room.addPlayer('s3', 'Dani', '💎', false);
+    const p4 = room.addPlayer('s4', 'Ion', '🔥', false);
+    assert.ok('player' in p1 && 'player' in p2 && 'player' in p3 && 'player' in p4);
+
+    room.updateSettings('s1', { gameMode: 'party', partyDrinking: true, roundsCount: 10 });
+    await room.startGame('s1');
+
+    const priv = room as unknown as {
+      enterPlayingPhase: () => void;
+      enterRevealPhase: () => Promise<void>;
+      enterBluffVotePhase: () => Promise<void>;
+      drawNextRoundType: (n?: number) => string;
+      currentRoundType: string;
+      currentRoundOptions: string[] | null;
+      currentPrepared: {
+        song: CatalogSong;
+        audio: { url: string; provider: 'deezer' | 'itunes'; externalUrl: string; coverUrl: string | null; expiresAt: number };
+        audioOffsetSec: number;
+        roundType: string;
+        duelSongB?: CatalogSong;
+        duelAudioB?: { url: string; provider: 'deezer' | 'itunes'; externalUrl: string; coverUrl: string | null; expiresAt: number };
+        uniqueArtistName?: string;
+        uniqueArtistSongs?: CatalogSong[];
+      };
+      bluffRealOptionId: string | null;
+      bluffEntries: Array<{ optionId: string; isReal: boolean; authorId: string | null }>;
+      rouletteState: { giverId: string; drinkerId: string; giveSips: number; drinkSips: number } | null;
+    };
+
+    const resetRoundPlayers = () => {
+      for (const p of room.getPlayers()) {
+        p.hasGuessedCurrent = false;
+        p.lockedOutCurrent = false;
+        p.gaveUpCurrent = false;
+        p.chosenOption = null;
+        p.submittedYear = null;
+        p.submittedRating = null;
+        p.submittedLyric = null;
+        p.submittedUniqueSong = null;
+        p.submittedBluff = null;
+        p.privateState = { usedPowerUpThisRound: false };
+      }
+    };
+
+    // 1. Nota Manelei (song_rating): average of (8, 8, 2) = 6 -> Alex(8) & Maria(8) closest, Dani(2) farthest, Ion timeout
+    resetRoundPlayers();
+    priv.currentRoundType = 'song_rating';
+    priv.currentRoundOptions = null;
+    priv.enterPlayingPhase();
+    assert.equal(room.usePowerUp('s1', 'freeze', p2.player.id).ok, false, 'Sechestru blocked on social rounds');
+    assert.equal(room.submitRating('s1', 8).ok, true);
+    assert.equal(room.submitRating('s2', 8).ok, true);
+    assert.equal(room.submitRating('s3', 2).ok, true);
+    await priv.enterRevealPhase();
+
+    const rateSnap = room.getSnapshotForPlayer(p1.player.id);
+    assert.equal(rateSnap.reveal?.ratingReveal?.average, 6);
+    const rAlex = rateSnap.reveal?.partyReveal?.players.find((x) => x.playerId === p1.player.id);
+    const rMaria = rateSnap.reveal?.partyReveal?.players.find((x) => x.playerId === p2.player.id);
+    const rDani = rateSnap.reveal?.partyReveal?.players.find((x) => x.playerId === p3.player.id);
+    const rIon = rateSnap.reveal?.partyReveal?.players.find((x) => x.playerId === p4.player.id);
+    assert.equal(rAlex?.pouredCup, true);
+    assert.equal(rAlex?.sipsToGiveTotal, 2);
+    assert.equal(rMaria?.sipsToGiveTotal, 1);
+    assert.equal(rDani?.selfSips, 2);
+    assert.equal(rIon?.selfSips, 2);
+
+    // 2. Duelul Manelelor (song_duel): locked before 15s (10s A + 5s B), then 3 vs 1 -> #1 +1 Pahar & gives 2, rest of majority 1, minority 1
+    resetRoundPlayers();
+    const allSongs = catalog.getSongsForSelection(['toate-piesele'], 'all');
+    priv.currentRoundType = 'song_duel';
+    priv.currentRoundOptions = ['A', 'B'];
+    priv.currentPrepared.duelSongB = allSongs.find((s) => s.id !== priv.currentPrepared.song.id)!;
+    priv.currentPrepared.duelAudioB = priv.currentPrepared.audio;
+    priv.enterPlayingPhase();
+    // Before 15s (10s A + 5s B), votes are locked!
+    assert.equal(room.submitOption('s1', 'A').ok, false, 'Duel votes stay locked until 5s into Track B');
+    // Fast-forward roundStartedAt by 15.5s so voting is unlocked
+    (room as unknown as { roundStartedAt: number }).roundStartedAt = Date.now() - 15_500;
+    assert.equal(room.submitOption('s1', 'A').ok, true);
+    p1.player.lastRoundTimeMs = 1500;
+    assert.equal(room.submitOption('s2', 'A').ok, true);
+    p2.player.lastRoundTimeMs = 2400;
+    assert.equal(room.submitOption('s3', 'A').ok, true);
+    p3.player.lastRoundTimeMs = 3100;
+    assert.equal(room.submitOption('s4', 'B').ok, true);
+    await priv.enterRevealPhase();
+
+    const duelSnap = room.getSnapshotForPlayer(p1.player.id);
+    assert.equal(duelSnap.reveal?.duelReveal?.winner, 'A');
+    assert.equal(duelSnap.reveal?.partyReveal?.players.find((x) => x.playerId === p1.player.id)?.sipsToGiveTotal, 2);
+    assert.equal(duelSnap.reveal?.partyReveal?.players.find((x) => x.playerId === p1.player.id)?.pouredCup, true);
+    assert.equal(duelSnap.reveal?.partyReveal?.players.find((x) => x.playerId === p2.player.id)?.sipsToGiveTotal, 1);
+    assert.equal(duelSnap.reveal?.partyReveal?.players.find((x) => x.playerId === p4.player.id)?.selfSips, 1);
+
+    // 3. Zi o Manea de la Florin Salam (artist_unique_song): unique gives 2, 2-way collision drinks 2 each, no answer drinks 3!
+    resetRoundPlayers();
+    priv.currentRoundType = 'artist_unique_song';
+    priv.currentRoundOptions = null;
+    priv.currentPrepared.uniqueArtistName = 'Florin Salam';
+    priv.currentPrepared.uniqueArtistSongs = catalog.getSongsByArtistAliases(['florin salam']);
+    priv.enterPlayingPhase();
+    // Invalid song rejected without locking player out
+    const badRes = room.submitGuess('s1', 'Piesa Inexistenta Totala');
+    assert.equal(badRes.evaluation?.status, 'wrong');
+    assert.equal(p1.player.lockedOutCurrent, false);
+    // Reset cooldown to submit real songs
+    p1.player.lastGuessAtMs = 0;
+    assert.equal(room.submitGuess('s1', 'Saint Tropez').evaluation?.status, 'correct');
+    assert.equal(room.submitGuess('s2', 'Nebunia lui Salam').evaluation?.status, 'correct');
+    assert.equal(room.submitGuess('s3', 'Nebunia lui Salam').evaluation?.status, 'correct');
+    // s4 times out -> drinks 3 sips!
+    await priv.enterRevealPhase();
+
+    const uniqSnap = room.getSnapshotForPlayer(p1.player.id);
+    assert.equal(uniqSnap.reveal?.artistUniqueReveal?.artistName, 'Florin Salam');
+    assert.equal(uniqSnap.reveal?.partyReveal?.players.find((x) => x.playerId === p1.player.id)?.sipsToGiveTotal, 2);
+    assert.equal(uniqSnap.reveal?.partyReveal?.players.find((x) => x.playerId === p1.player.id)?.pouredCup, true);
+    assert.equal(uniqSnap.reveal?.partyReveal?.players.find((x) => x.playerId === p2.player.id)?.selfSips, 2);
+    assert.equal(uniqSnap.reveal?.partyReveal?.players.find((x) => x.playerId === p3.player.id)?.selfSips, 2);
+    assert.equal(uniqSnap.reveal?.partyReveal?.players.find((x) => x.playerId === p4.player.id)?.selfSips, 3);
+
+    // 4. Ruleta Paharelor (party_roulette): giver gets N-1 = 3 sips to give, drinker takes 4 sips, no audio, no power-ups
+    resetRoundPlayers();
+    priv.currentRoundType = 'party_roulette';
+    priv.currentRoundOptions = null;
+    priv.enterPlayingPhase();
+    const roulPlaySnap = room.getSnapshotForPlayer(p1.player.id);
+    assert.equal(roulPlaySnap.round?.audioUrl, undefined);
+    assert.equal(roulPlaySnap.round?.roulette?.giveSips, 3);
+    assert.equal(roulPlaySnap.round?.roulette?.drinkSips, 4);
+    assert.equal(room.usePowerUp('s1', 'mirror').ok, false, 'No power-ups on Roulette');
+    const giverId = priv.rouletteState!.giverId;
+    const drinkerId = priv.rouletteState!.drinkerId;
+    await priv.enterRevealPhase();
+    const roulRev = room.getSnapshotForPlayer(p1.player.id).reveal?.partyReveal;
+    assert.equal(roulRev?.pouredByName, null, 'Nobody pours King Cup on Roulette');
+    assert.equal(roulRev?.players.find((x) => x.playerId === giverId)?.sipsToGiveTotal, 3);
+    assert.equal(roulRev?.players.find((x) => x.playerId === drinkerId)?.selfSips, 4);
+
+    // 5. Titlul Fals (bluff_title): >= 80% truth rejected, opaque options, own-vote blocked, fooling bonus +1 sip!
+    resetRoundPlayers();
+    priv.currentRoundType = 'bluff_title';
+    priv.currentRoundOptions = null;
+    const realTitle = priv.currentPrepared.song.title;
+    priv.enterPlayingPhase();
+    // Typing exact real title (>= 80% similarity) is rejected cleanly
+    const tooClose = room.submitGuess('s1', realTitle);
+    assert.equal(tooClose.evaluation?.status, 'wrong');
+    assert.ok(tooClose.evaluation?.message.includes('Inventează ceva nou'));
+    assert.equal(p1.player.submittedBluff, null);
+
+    // Players submit genuine fakes
+    assert.equal(room.submitGuess('s1', 'Diamante la Dubai').ok, true);
+    assert.equal(room.submitGuess('s2', 'Inima de Rege').ok, true);
+    assert.equal(room.submitGuess('s3', 'Fara Somn in Club').ok, true);
+    // Enter vote phase directly (uses instant local normalization when no API key is set in test)
+    const prevKey = process.env.GEMINI_API_KEY;
+    delete process.env.GEMINI_API_KEY;
+    try {
+      await priv.enterBluffVotePhase();
+    } finally {
+      if (prevKey) process.env.GEMINI_API_KEY = prevKey;
+    }
+
+    const voteSnap = room.getSnapshotForPlayer(p1.player.id);
+    assert.equal(voteSnap.round?.bluff?.subPhase, 'voting');
+    assert.equal(voteSnap.round?.bluff?.options?.length, 4); // 1 real + 3 fakes
+    const alexOwnOpt = voteSnap.round!.bluff!.options!.find((o) => o.isOwn)!;
+    assert.equal(room.submitOption('s1', alexOwnOpt.optionId).ok, false, 'Cannot vote own fake');
+
+    const realOptId = priv.bluffRealOptionId!;
+    const alexFakeId = priv.bluffEntries.find((e) => e.authorId === p1.player.id)!.optionId;
+    // Alex picks real (#1 -> +1 Pahar, 2 base) AND fools Maria + Dani (+2 bonus => 4 total to give!)
+    assert.equal(room.submitOption('s1', realOptId).ok, true);
+    p1.player.lastRoundTimeMs = 50; // Strictly faster than s4's 100ms floor when s4 triggers instant auto-reveal!
+    assert.equal(room.submitOption('s2', alexFakeId).ok, true);
+    assert.equal(room.submitOption('s3', alexFakeId).ok, true);
+    assert.equal(room.submitOption('s4', realOptId).ok, true);
+    await priv.enterRevealPhase();
+
+    const bluffRev = room.getSnapshotForPlayer(p1.player.id).reveal?.partyReveal;
+    const bAlex = bluffRev?.players.find((x) => x.playerId === p1.player.id);
+    const bMaria = bluffRev?.players.find((x) => x.playerId === p2.player.id);
+    const bIon = bluffRev?.players.find((x) => x.playerId === p4.player.id);
+    assert.equal(bAlex?.pouredCup, true);
+    assert.equal(bAlex?.sipsToGiveTotal, 4, '2 base (#1 correct) + 2 fooled (Maria & Dani) = 4');
+    assert.equal(bMaria?.selfSips, 1, 'Wrong voter drinks 1');
+    assert.equal(bIon?.sipsToGiveTotal, 1, 'Other correct voter gives 1');
+
+    // 6. Verify 50/50 balanced Party draw produces both musical & social rounds
+    const drawn = new Set<string>();
+    for (let r = 1; r <= 10; r++) {
+      drawn.add(priv.drawNextRoundType(r));
+    }
+    assert.ok(
+      ['song_rating', 'song_duel', 'artist_unique_song', 'bluff_title', 'bluff_lyric'].some((t) =>
+        drawn.has(t)
+      ),
+      'Party mix must include social rounds'
+    );
+  });
+
+  it('Vot de Naș (godfather_vote) doubles vote weight on Duel & Rating, doubles earned sips on Unique & Bluff, and is blocked on trivia rounds', async () => {
+    const { appDb, dbPath } = createTempDbWithSongs();
+    const catalog = new CatalogRepository(appDb);
+    const room = new GameRoom('GDFTHR', catalog, mockResolver, {
+      onBroadcastState: () => {},
+      onToast: () => {},
+      onPlayerFeedback: () => {},
+    });
+    cleanups.push(() => {
+      room.destroy();
+      appDb.sqlite.close();
+      try { fs.unlinkSync(dbPath); } catch {}
+    });
+
+    const p1 = room.addPlayer('s1', 'Alex', '👑', true);
+    const p2 = room.addPlayer('s2', 'Maria', '🦁', false);
+    const p3 = room.addPlayer('s3', 'Dani', '💎', false);
+    assert.ok('player' in p1 && 'player' in p2 && 'player' in p3);
+
+    room.updateSettings('s1', { gameMode: 'party', partyDrinking: true, roundsCount: 10 });
+    await room.startGame('s1');
+
+    const priv = room as unknown as {
+      enterPlayingPhase: () => void;
+      enterRevealPhase: () => Promise<void>;
+      enterBluffVotePhase: () => Promise<void>;
+      currentRoundType: string;
+      currentRoundOptions: string[] | null;
+      roundStartedAt: number;
+      currentPrepared: {
+        song: CatalogSong;
+        audio: { url: string; provider: 'deezer' | 'itunes'; externalUrl: string; coverUrl: string | null; expiresAt: number };
+        audioOffsetSec: number;
+        roundType: string;
+        duelSongB?: CatalogSong;
+        duelAudioB?: { url: string; provider: 'deezer' | 'itunes'; externalUrl: string; coverUrl: string | null; expiresAt: number };
+        uniqueArtistName?: string;
+        uniqueArtistSongs?: CatalogSong[];
+      };
+      bluffRealOptionId: string | null;
+      bluffEntries: Array<{ optionId: string; isReal: boolean; authorId: string | null }>;
+    };
+
+    const resetRound = () => {
+      priv.currentRoundOptions = null;
+      for (const p of room.getPlayers()) {
+        p.tokensLeft = 5;
+        p.hasGuessedCurrent = false;
+        p.lockedOutCurrent = false;
+        p.gaveUpCurrent = false;
+        p.chosenOption = null;
+        p.submittedYear = null;
+        p.submittedRating = null;
+        p.submittedLyric = null;
+        p.submittedUniqueSong = null;
+        p.submittedBluff = null;
+        p.godfatherVoteActive = false;
+        p.frozenUntil = null;
+        p.hangoverUntil = null;
+        p.lastGuessAtMs = 0;
+        p.privateState = { usedPowerUpThisRound: false };
+      }
+    };
+
+    // Blocked on trivia rounds; Sechestru blocked on flash_options & lyric_complete in Party Cu alcool
+    resetRound();
+    priv.currentRoundType = 'song_classic';
+    priv.enterPlayingPhase();
+    assert.equal(room.usePowerUp('s1', 'godfather_vote').ok, false, 'Vot de Naș blocked on trivia');
+    assert.equal(room.usePowerUp('s1', 'freeze', p2.player.id).ok, true, 'Sechestru allowed on song_classic');
+
+    resetRound();
+    priv.currentRoundType = 'flash_options';
+    priv.enterPlayingPhase();
+    (room as unknown as { flashListening: boolean }).flashListening = false;
+    assert.equal(room.usePowerUp('s1', 'freeze', p2.player.id).ok, false, 'Sechestru blocked on Fulger in Party Cu alcool');
+
+    // 1. Song Duel: 1-vs-1 tie flipped into 2-vs-1 win by Vot de Naș!
+    resetRound();
+    const allSongs = catalog.getSongsForSelection(['toate-piesele'], 'all');
+    priv.currentRoundType = 'song_duel';
+    priv.currentRoundOptions = ['A', 'B'];
+    priv.currentPrepared.duelSongB = allSongs.find((s) => s.id !== priv.currentPrepared.song.id)!;
+    priv.currentPrepared.duelAudioB = priv.currentPrepared.audio;
+    priv.enterPlayingPhase();
+    priv.roundStartedAt = Date.now() - 16_000;
+    assert.equal(room.usePowerUp('s1', 'godfather_vote').ok, true);
+    assert.equal(room.submitOption('s1', 'A').ok, true);
+    assert.equal(room.submitOption('s2', 'B').ok, true);
+    await priv.enterRevealPhase();
+
+    const duelSnap = room.getSnapshotForPlayer(p1.player.id);
+    assert.equal(duelSnap.reveal?.duelReveal?.winner, 'A', 'Weighted 2 vs 1 breaks tie in favor of A');
+    assert.equal(duelSnap.reveal?.duelReveal?.votesA[0]?.doubleVote, true);
+    assert.equal(duelSnap.reveal?.partyReveal?.players.find((x) => x.playerId === p1.player.id)?.sipsToGiveTotal, 2);
+    assert.equal(duelSnap.reveal?.partyReveal?.players.find((x) => x.playerId === p2.player.id)?.selfSips, 1);
+
+    // 2. Song Rating: Alex rates 10 (×2) vs Maria rates 1 -> weighted avg = 7.0 (not 5.5!) -> Alex wins!
+    resetRound();
+    priv.currentRoundType = 'song_rating';
+    priv.currentRoundOptions = null;
+    priv.enterPlayingPhase();
+    assert.equal(room.usePowerUp('s1', 'godfather_vote').ok, true);
+    assert.equal(room.submitRating('s1', 10).ok, true);
+    assert.equal(room.submitRating('s2', 1).ok, true);
+    await priv.enterRevealPhase();
+
+    const rateSnap = room.getSnapshotForPlayer(p1.player.id);
+    assert.equal(rateSnap.reveal?.ratingReveal?.average, 7);
+    assert.equal(
+      rateSnap.reveal?.ratingReveal?.ratings.find((r) => r.playerId === p1.player.id)?.doubleWeight,
+      true
+    );
+    assert.equal(rateSnap.reveal?.partyReveal?.players.find((x) => x.playerId === p1.player.id)?.pouredCup, true);
+
+    // 3. Artist Unique Song: Vot de Naș doubles earned sips (2 -> 4)!
+    resetRound();
+    priv.currentRoundType = 'artist_unique_song';
+    priv.currentPrepared.uniqueArtistName = 'Florin Salam';
+    priv.currentPrepared.uniqueArtistSongs = catalog.getSongsByArtistAliases(['florin salam']);
+    priv.enterPlayingPhase();
+    assert.equal(room.usePowerUp('s1', 'godfather_vote').ok, true);
+    assert.equal(room.submitGuess('s1', 'Saint Tropez').evaluation?.status, 'correct');
+    await priv.enterRevealPhase();
+    const uniqRev = room.getSnapshotForPlayer(p1.player.id).reveal?.partyReveal;
+    assert.equal(uniqRev?.players.find((x) => x.playerId === p1.player.id)?.sipsToGiveTotal, 4);
+    assert.equal(uniqRev?.players.find((x) => x.playerId === p1.player.id)?.godfatherVote, true);
+    assert.equal(
+      room
+        .getSnapshotForPlayer(p1.player.id)
+        .reveal?.artistUniqueReveal?.entries.find((e) => e.playerId === p1.player.id)?.godfatherVote,
+      true
+    );
+
+    // 4. Bluff Title: Vot de Naș doubles total earned sips (2 base + 1 fooled = 3 -> 6)!
+    resetRound();
+    priv.currentRoundType = 'bluff_title';
+    priv.enterPlayingPhase();
+    assert.equal(room.usePowerUp('s1', 'godfather_vote').ok, true);
+    assert.equal(room.submitGuess('s1', 'Nopti de Aur la Sinaia').ok, true);
+    assert.equal(room.submitGuess('s2', 'Lanturi de Diamant').ok, true);
+    const prevKey = process.env.GEMINI_API_KEY;
+    delete process.env.GEMINI_API_KEY;
+    try {
+      await priv.enterBluffVotePhase();
+    } finally {
+      if (prevKey) process.env.GEMINI_API_KEY = prevKey;
+    }
+    const realOptId = priv.bluffRealOptionId!;
+    const alexFakeId = priv.bluffEntries.find((e) => e.authorId === p1.player.id)!.optionId;
+    assert.equal(room.submitOption('s1', realOptId).ok, true);
+    p1.player.lastRoundTimeMs = 50;
+    assert.equal(room.submitOption('s2', alexFakeId).ok, true);
+    await priv.enterRevealPhase();
+    const bluffRev = room.getSnapshotForPlayer(p1.player.id).reveal?.partyReveal;
+    assert.equal(bluffRev?.players.find((x) => x.playerId === p1.player.id)?.sipsToGiveTotal, 6);
+  });
+
+  it('Party Fără alcool: Ruleta Norocului (+500/-400), 12s Reveal, Vot de Naș ×2 pts, final-round guard, and Enciclopedie + Sufletul Mesei awards', async () => {
+    const { appDb, dbPath } = createTempDbWithSongs();
+    const catalog = new CatalogRepository(appDb);
+    const room = new GameRoom('NOALC1', catalog, mockResolver, {
+      onBroadcastState: () => {},
+      onToast: () => {},
+      onPlayerFeedback: () => {},
+    });
+    cleanups.push(() => {
+      room.destroy();
+      appDb.sqlite.close();
+      try { fs.unlinkSync(dbPath); } catch {}
+    });
+
+    const p1 = room.addPlayer('s1', 'Alex', '👑', true);
+    const p2 = room.addPlayer('s2', 'Maria', '🦁', false);
+    const p3 = room.addPlayer('s3', 'Dani', '💎', false);
+    assert.ok('player' in p1 && 'player' in p2 && 'player' in p3);
+
+    room.updateSettings('s1', { gameMode: 'party', partyDrinking: false, roundsCount: 5 });
+    await room.startGame('s1');
+
+    const priv = room as unknown as {
+      enterPlayingPhase: () => void;
+      enterRevealPhase: () => Promise<void>;
+      enterPodiumPhase: () => void;
+      drawNextRoundType: (n?: number) => string;
+      currentRoundType: string;
+      currentRoundNumber: number;
+      currentRoundOptions: string[] | null;
+      currentPrepared: {
+        song: CatalogSong;
+        audio: { url: string; provider: 'deezer' | 'itunes'; externalUrl: string; coverUrl: string | null; expiresAt: number };
+        audioOffsetSec: number;
+        roundType: string;
+        uniqueArtistName?: string;
+        uniqueArtistSongs?: CatalogSong[];
+      };
+      rouletteState: {
+        mode: 'drinks' | 'points';
+        giverId: string;
+        drinkerId: string;
+        giveSips: number;
+        drinkSips: number;
+        winPoints?: number;
+        losePoints?: number;
+      } | null;
+    };
+
+    const resetRound = () => {
+      priv.currentRoundOptions = null;
+      for (const p of room.getPlayers()) {
+        p.tokensLeft = 5;
+        p.hasGuessedCurrent = false;
+        p.lockedOutCurrent = false;
+        p.gaveUpCurrent = false;
+        p.chosenOption = null;
+        p.submittedYear = null;
+        p.submittedRating = null;
+        p.submittedLyric = null;
+        p.submittedUniqueSong = null;
+        p.submittedBluff = null;
+        p.godfatherVoteActive = false;
+        p.taxTargetId = null;
+        p.frozenUntil = null;
+        p.hangoverUntil = null;
+        p.lastGuessAtMs = 0;
+        p.privateState = { usedPowerUpThisRound: false };
+      }
+    };
+
+    // 1. Ruleta Norocului (points mode): +500 / -400 (clamped >= 0), 12s Reveal, no partyReveal
+    resetRound();
+    p1.player.score = 1000;
+    p2.player.score = 1000;
+    p3.player.score = 1000;
+    priv.currentRoundNumber = 2;
+    priv.currentRoundType = 'party_roulette';
+    priv.enterPlayingPhase();
+    const roulPlay = room.getSnapshotForPlayer(p1.player.id).round?.roulette;
+    assert.equal(roulPlay?.mode, 'points');
+    assert.equal(roulPlay?.winPoints, 500);
+    assert.equal(roulPlay?.losePoints, 400);
+    const giverId = priv.rouletteState!.giverId;
+    const drinkerId = priv.rouletteState!.drinkerId;
+    await priv.enterRevealPhase();
+
+    const roulSnap = room.getSnapshotForPlayer(p1.player.id);
+    assert.equal(roulSnap.reveal?.revealDurationMs, 12_000, 'Party Fără alcool uses 12s Reveal');
+    assert.equal(roulSnap.reveal?.manualAdvance, undefined);
+    assert.equal(roulSnap.reveal?.partyReveal, undefined);
+    assert.equal(roulSnap.reveal?.rouletteReveal?.mode, 'points');
+    const giverPlayer = room.getPlayers().find((p) => p.id === giverId)!;
+    const drinkerPlayer = room.getPlayers().find((p) => p.id === drinkerId)!;
+    if (giverId === drinkerId) {
+      assert.equal(giverPlayer.score, 1100, '+500 - 400 = +100 when same player');
+    } else {
+      assert.equal(giverPlayer.score, 1500);
+      assert.equal(drinkerPlayer.score, 600);
+    }
+
+    // 2. Social round (artist_unique_song) with Vot de Naș doubles points & feeds socialPoints!
+    resetRound();
+    priv.currentRoundNumber = 3;
+    priv.currentRoundType = 'artist_unique_song';
+    priv.currentPrepared.uniqueArtistName = 'Florin Salam';
+    priv.currentPrepared.uniqueArtistSongs = catalog.getSongsByArtistAliases(['florin salam']);
+    priv.enterPlayingPhase();
+    assert.equal(room.usePowerUp('s1', 'godfather_vote').ok, true);
+    assert.equal(room.submitGuess('s1', 'Saint Tropez').evaluation?.status, 'correct');
+    await priv.enterRevealPhase();
+    assert.ok(p1.player.lastRoundPoints >= 1500, 'Vot de Naș doubles unique song points (750-1000 -> 1500-2000)');
+    assert.equal(p1.player.socialPoints, p1.player.lastRoundPoints);
+    assert.equal(p1.player.triviaPoints, 0);
+    assert.equal(
+      room
+        .getSnapshotForPlayer(p1.player.id)
+        .reveal?.roundResults.find((r) => r.playerId === p1.player.id)?.godfatherVote,
+      true
+    );
+
+    // 3. Trivia round (song_classic): Maria answers -> feeds triviaPoints!
+    resetRound();
+    priv.currentRoundNumber = 4;
+    priv.currentRoundType = 'song_classic';
+    priv.enterPlayingPhase();
+    assert.equal(room.usePowerUp('s2', 'godfather_vote').ok, false, 'Vot de Naș blocked on trivia');
+    assert.equal(room.usePowerUp('s2', 'hangover', p1.player.id).ok, true, 'Mahmureală allowed in Party Fără alcool');
+    assert.equal(room.submitGuess('s2', priv.currentPrepared.song.title).evaluation?.status, 'correct');
+    await priv.enterRevealPhase();
+    assert.ok(p2.player.triviaPoints > 0);
+    assert.equal(p2.player.socialPoints, 0);
+
+    // 4. Final round (Runda de Aur #5/5) NEVER draws party_roulette or song_duel!
+    for (let i = 0; i < 60; i++) {
+      const drawn = priv.drawNextRoundType(5);
+      assert.notEqual(drawn, 'party_roulette', 'Final round must never be Roulette');
+      assert.notEqual(drawn, 'song_duel', 'Final round must never be Duel');
+    }
+
+    // 5. Podium awards split Enciclopedie (Maria, trivia) & Sufletul Mesei (Alex, social)
+    priv.enterPodiumPhase();
+    const podium = room.getSnapshotForPlayer(p1.player.id).podium;
+    assert.equal(podium?.partySummary, undefined);
+    const enc = podium?.awards.find((a) => a.title === 'Enciclopedie');
+    const suf = podium?.awards.find((a) => a.title === 'Sufletul Mesei');
+    assert.equal(enc?.playerName, 'Maria');
+    assert.equal(suf?.playerName, 'Alex');
+  });
+
+  it('Party Cu alcool fair balance uses -2 per lost round (excluding Roulette) and -0.25 per gifted/roulette sip so a strong dogpiled player beats a weak player', () => {
+    const mkPlayer = (id: string, name: string) =>
+      ({
+        id,
+        name,
+        avatar: '👑',
+        hasGuessedCurrent: false,
+        lockedOutCurrent: false,
+        gaveUpCurrent: false,
+        chosenOption: null,
+        submittedYear: null,
+        submittedRating: null,
+        submittedLyric: null,
+        submittedUniqueSong: null,
+        submittedBluff: null,
+        godfatherVoteActive: false,
+        lastRoundTimeMs: null,
+      }) as unknown as Parameters<typeof resolvePartyRound>[1]['players'][number];
+
+    const strong = mkPlayer('p1', 'Alex');
+    const weak = mkPlayer('p2', 'Maria');
+    const third = mkPlayer('p3', 'Dani');
+    const all = [strong, weak, third];
+
+    const session = createPartySession(all, 5);
+
+    // Round 1: Alex (#1) wins trivia (+1 cup, gives 2), Dani (#2) gives 1 to Alex, Maria misses (-1 mistakeRound, 2 selfSips)
+    startPartyRoundTracker(session);
+    strong.hasGuessedCurrent = true;
+    strong.lastRoundTimeMs = 1000;
+    third.hasGuessedCurrent = true;
+    third.lastRoundTimeMs = 2000;
+    weak.hasGuessedCurrent = false;
+    resolvePartyRound(session, { roundType: 'song_options', players: all, actualYear: 2010 });
+    distributePartySips(session, 'p1', [{ targetPlayerId: 'p2', sips: 2 }]);
+    distributePartySips(session, 'p3', [{ targetPlayerId: 'p1', sips: 1 }]);
+
+    // Round 2: Roulette punishes Alex with 4 RNG sips (NOT a mistakeRound! only -0.25 each = -1.0) & Maria gives 2 more to Alex
+    startPartyRoundTracker(session);
+    resolvePartyRound(session, {
+      roundType: 'party_roulette',
+      players: all,
+      actualYear: null,
+      rouletteOutcome: { giverId: 'p2', drinkerId: 'p1', giveSips: 2, drinkSips: 4 },
+    });
+    distributePartySips(session, 'p2', [{ targetPlayerId: 'p1', sips: 2 }]);
+
+    // Round 3: Maria misses again (2nd mistakeRound!) while Alex wins again
+    startPartyRoundTracker(session);
+    strong.hasGuessedCurrent = true;
+    strong.lastRoundTimeMs = 900;
+    third.hasGuessedCurrent = false;
+    weak.hasGuessedCurrent = false;
+    resolvePartyRound(session, { roundType: 'song_options', players: all, actualYear: 2010 });
+    distributePartySips(session, 'p1', [{ targetPlayerId: 'p3', sips: 2 }]);
+
+    const summary = buildPartyPodiumSummary(session, all);
+    // Alex took MORE total sips (7: 4 roulette + 3 gifted) than Maria (6: 4 self + 2 gifted),
+    // yet Alex won 2 rounds cleanly while Maria missed 2 rounds -> Alex ranks #1 and NEVER drinks King's Cup!
+    assert.equal(summary.standings[0].playerId, 'p1', 'Strong dogpiled player must rank #1');
+    assert.equal(
+      summary.standings[summary.standings.length - 1].playerId,
+      'p2',
+      'Weakest player (2 mistakeRounds) finishes last & drinks King Cup'
+    );
+    assert.equal(session.stats.get('p1')?.mistakeRounds, 0, 'Roulette RNG must not add mistakeRounds');
+    assert.equal(session.stats.get('p1')?.rouletteSips, 4);
+    assert.equal(session.stats.get('p2')?.mistakeRounds, 2);
+  });
+
+  it('Stackable Țintă Vie yields exact x(N+1) sips for N casters, and Nota Manelei is skipped with only 2 players', async () => {
+    const { appDb, dbPath } = createTempDbWithSongs();
+    const catalog = new CatalogRepository(appDb);
+    const room = new GameRoom('STACKT', catalog, mockResolver, {
+      onBroadcastState: () => {},
+      onToast: () => {},
+      onPlayerFeedback: () => {},
+    });
+    cleanups.push(() => {
+      room.destroy();
+      appDb.sqlite.close();
+      try { fs.unlinkSync(dbPath); } catch {}
+    });
+
+    const p1 = room.addPlayer('s1', 'Alex', '👑', true);
+    const p2 = room.addPlayer('s2', 'Maria', '🦁', false);
+    assert.ok('player' in p1 && 'player' in p2);
+
+    // 1. With only 2 players, Nota Manelei (song_rating) is NEVER drawn!
+    room.updateSettings('s1', { gameMode: 'party', partyDrinking: true, roundsCount: 10 });
+    await room.startGame('s1');
+    const priv = room as unknown as {
+      drawNextRoundType: (n?: number) => string;
+      enterPlayingPhase: () => void;
+      enterRevealPhase: () => Promise<void>;
+      currentRoundType: string;
+      currentRoundOptions: string[] | null;
+      currentCorrectOption: string | null;
+    };
+    for (let i = 0; i < 60; i++) {
+      assert.notEqual(priv.drawNextRoundType(2), 'song_rating', 'song_rating skipped for 2 players');
+      assert.notEqual(priv.drawNextRoundType(10), 'song_rating', 'song_rating skipped on final round for 2 players');
+    }
+
+    // 2. Add 3rd player & test 2x Țintă Vie on Maria:
+    // Maria misses song_options (2 self) + receives 1 gift from Alex = 3 base sips
+    // BOTH Alex & Dani mark Maria with Țintă Vie (N = 2) -> total = 3 * (2 + 1) = 9 sips!
+    room.returnToLobby('s1');
+    const p3 = room.addPlayer('s3', 'Dani', '💎', false);
+    assert.ok('player' in p3);
+    await room.startGame('s1');
+    for (const p of room.getPlayers()) {
+      p.tokensLeft = 4;
+      p.hasGuessedCurrent = false;
+      p.lockedOutCurrent = false;
+      p.gaveUpCurrent = false;
+      p.privateState = { usedPowerUpThisRound: false };
+    }
+    priv.currentRoundType = 'song_options';
+    priv.currentRoundOptions = ['A', 'B', 'C', 'D'];
+    priv.currentCorrectOption = 'A';
+    priv.enterPlayingPhase();
+    assert.equal(room.usePowerUp('s1', 'target', p2.player.id).ok, true);
+    assert.equal(room.usePowerUp('s3', 'target', p2.player.id).ok, true);
+    assert.equal(room.submitOption('s1', 'A').ok, true); // #1 -> gives 2 sips
+    assert.equal(room.submitOption('s2', 'B').ok, true); // wrong -> 2 self sips
+    assert.equal(room.submitOption('s3', 'C').ok, true); // wrong -> 2 self sips
+    await priv.enterRevealPhase();
+
+    // Alex gives 1 to Maria (making Maria's base = 2 self + 1 gift = 3) and 1 to Dani
+    assert.equal(
+      room.distributePartySips('s1', [
+        { targetPlayerId: p2.player.id, sips: 1 },
+        { targetPlayerId: p3.player.id, sips: 1 },
+      ]).ok,
+      true
+    );
+
+    const rev = room.getSnapshotForPlayer(p1.player.id).reveal?.partyReveal;
+    const maria = rev?.players.find((x) => x.playerId === p2.player.id)!;
+    assert.equal(maria.totalDrinkThisRound, 9, 'Base 3 sips * (2 casters + 1) = exact 9 sips');
+    const targetNotes = maria.receivedFrom.filter((n) => n.viaTarget);
+    assert.equal(targetNotes.length, 2, 'Both Alex and Dani appear as Țintă Vie chips');
+    assert.equal(targetNotes[0].sips, 3);
+    assert.equal(targetNotes[1].sips, 3);
   });
 });

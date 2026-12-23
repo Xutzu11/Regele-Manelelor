@@ -459,6 +459,27 @@ export class CatalogRepository implements ICatalogRepository {
     return this.allByWeightedScore.slice(0, limit).map((e) => e.song);
   }
 
+  getSongsByArtistAliases(aliases: readonly string[]): CatalogSong[] {
+    const normAliases = aliases.map((a) => normalizeRomanian(a)).filter(Boolean);
+    if (normAliases.length === 0) return [];
+    const results: CatalogSong[] = [];
+    for (const { song } of this.allByPopularity) {
+      const creditNames = [
+        ...song.artists.map((a) => normalizeRomanian(a)),
+        normalizeRomanian(song.artistDisplay),
+      ].filter(Boolean);
+      const matched = creditNames.some((credit) =>
+        normAliases.some(
+          (alias) =>
+            credit === alias ||
+            (alias.length >= 4 && credit.includes(alias))
+        )
+      );
+      if (matched) results.push(song);
+    }
+    return results;
+  }
+
   getDistractorTitles(excludeSong: CatalogSong, pool: CatalogSong[], count = 3): string[] {
     const excludeNorm = excludeSong.normalizedTitle;
     const seen = new Set<string>([excludeNorm]);

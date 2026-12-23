@@ -1,7 +1,22 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { Coins, Crown, Lightbulb, ListChecks, Lock, Megaphone, Sparkles, Wine, X } from 'lucide-react';
+import {
+  Coins,
+  Crosshair,
+  Crown,
+  Eye,
+  Handshake,
+  Lightbulb,
+  ListChecks,
+  Lock,
+  Megaphone,
+  Scale,
+  Sparkles,
+  Wine,
+  X,
+} from 'lucide-react';
 import {
   getRoundSabotageProfile,
+  isSocialRoundType,
   type GameMode,
   type PowerUpType,
   type PublicPlayer,
@@ -14,9 +29,11 @@ interface PowerUpSheetProps {
   open: boolean;
   tokensLeft: number;
   gameMode: GameMode;
+  partyDrinking?: boolean;
   roundType: RoundType;
   targetPickerType: SabotageType | null;
   targetableRivals: PublicPlayer[];
+  partyAllRivals?: PublicPlayer[];
   leaderScore: number;
   nowMs: number;
   onClose: () => void;
@@ -28,18 +45,37 @@ export function PowerUpSheet({
   open,
   tokensLeft,
   gameMode,
+  partyDrinking = true,
   roundType,
   targetPickerType,
   targetableRivals,
+  partyAllRivals,
   leaderScore,
   nowMs,
   onClose,
   onSelectTargetPicker,
   onUsePowerUp,
 }: PowerUpSheetProps) {
+  const isPartyDrink = gameMode === 'party' && partyDrinking;
+  const isSocial = isSocialRoundType(roundType);
+  const isPartyFreezeBlocked =
+    isPartyDrink && (roundType === 'flash_options' || roundType === 'lyric_complete');
+  const godfatherHint =
+    roundType === 'song_rating'
+      ? 'Nota ta contează ×2'
+      : roundType === 'song_duel'
+        ? 'Votul tău contează ×2'
+        : isPartyDrink
+          ? 'Dublează gurile câștigate'
+          : 'Dublează punctele câștigate';
   const sabotage = getRoundSabotageProfile(roundType);
   const freezeSec = Math.round(sabotage.freezeMs / 1000);
   const hangoverSec = Math.round(sabotage.hangoverMs / 1000);
+  const partySecretRivals = partyAllRivals ?? targetableRivals;
+  const pickerRivals =
+    targetPickerType === 'buddy' || targetPickerType === 'target'
+      ? partySecretRivals
+      : targetableRivals;
   return (
     <AnimatePresence>
       {open && (
@@ -77,12 +113,12 @@ export function PowerUpSheet({
 
             {targetPickerType ? (
               <div className="space-y-2">
-                {targetableRivals.length === 0 ? (
+                {pickerRivals.length === 0 ? (
                   <p className="py-4 text-center text-xs text-[#C8B998]">
                     Nu există adversari eligibili în acest moment.
                   </p>
                 ) : (
-                  targetableRivals.map((rival) => {
+                  pickerRivals.map((rival) => {
                     const meta = SABOTAGE_META[targetPickerType];
                     const rivalFrozenSec =
                       rival.frozenUntil && rival.frozenUntil > nowMs
@@ -119,7 +155,11 @@ export function PowerUpSheet({
                               )}
                             </div>
                             <div className="flex items-center gap-2 text-[11px] text-[#D8C9A4]/80">
-                              <span>{rival.score.toLocaleString('ro-RO')} pct</span>
+                              <span>
+                                {isPartyDrink
+                                  ? `${rival.partySipsTaken ?? 0} guri`
+                                  : `${rival.score.toLocaleString('ro-RO')} pct`}
+                              </span>
                               {rivalFrozenSec > 0 && (
                                 <span className="font-bold text-slate-300">
                                   · Sechestru {rivalFrozenSec}s
@@ -150,50 +190,110 @@ export function PowerUpSheet({
                   ← Înapoi
                 </button>
               </div>
-            ) : gameMode === 'simple' ? (
+            ) : isPartyDrink ? (
               <div className="grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
                   onClick={() => {
-                    onUsePowerUp('fifty_fifty');
+                    onUsePowerUp('mirror');
                     onClose();
                   }}
-                  className="flex flex-col items-start rounded-2xl border border-fuchsia-400/35 bg-fuchsia-950/35 p-3.5 text-left transition-all hover:border-fuchsia-300 active:scale-95"
+                  className="flex flex-col items-start rounded-2xl border border-cyan-400/40 bg-cyan-950/35 p-3.5 text-left transition-all hover:border-cyan-300 active:scale-95"
                 >
-                  <ListChecks className="mb-1.5 h-5 w-5 text-fuchsia-300" />
-                  <span className="text-sm font-extrabold text-[#FBF7EE]">Doi Ași</span>
+                  <Eye className="mb-1.5 h-5 w-5 text-cyan-300" />
+                  <span className="text-sm font-extrabold text-[#FBF7EE]">Deochi</span>
                   <span className="mt-0.5 text-[11px] text-[#C8B998]">
-                    Elimină 2 variante greșite
+                    Întoarce gurile primite
                   </span>
                 </button>
 
                 <button
                   type="button"
-                  disabled={targetableRivals.length === 0}
-                  onClick={() => onSelectTargetPicker('freeze')}
-                  className="flex flex-col items-start rounded-2xl border border-slate-400/40 bg-slate-900/55 p-3.5 text-left transition-all hover:border-slate-300 disabled:opacity-40 active:scale-95"
+                  disabled={partySecretRivals.length === 0}
+                  onClick={() => onSelectTargetPicker('buddy')}
+                  className="flex flex-col items-start rounded-2xl border border-amber-400/40 bg-amber-950/35 p-3.5 text-left transition-all hover:border-amber-300 disabled:opacity-40 active:scale-95"
                 >
-                  <Lock className="mb-1.5 h-5 w-5 text-slate-200" />
-                  <span className="text-sm font-extrabold text-[#FBF7EE]">Sechestru</span>
+                  <Handshake className="mb-1.5 h-5 w-5 text-amber-300" />
+                  <span className="text-sm font-extrabold text-[#FBF7EE]">Frăție</span>
                   <span className="mt-0.5 text-[11px] text-[#C8B998]">
-                    Blochează un rival 10s
+                    Când bei tu, bea și el
                   </span>
                 </button>
-              </div>
-            ) : gameMode === 'chaotic' ? (
-              <div className="grid grid-cols-2 gap-2.5">
+
                 <button
                   type="button"
-                  disabled={targetableRivals.length === 0}
-                  onClick={() => onSelectTargetPicker('freeze')}
-                  className="flex flex-col items-start rounded-2xl border border-slate-400/40 bg-slate-900/55 p-3.5 text-left transition-all hover:border-slate-300 disabled:opacity-40 active:scale-95"
+                  disabled={partySecretRivals.length === 0}
+                  onClick={() => onSelectTargetPicker('target')}
+                  className="flex flex-col items-start rounded-2xl border border-rose-400/40 bg-rose-950/35 p-3.5 text-left transition-all hover:border-rose-300 disabled:opacity-40 active:scale-95"
                 >
-                  <Lock className="mb-1.5 h-5 w-5 text-slate-200" />
-                  <span className="text-sm font-extrabold text-[#FBF7EE]">Sechestru</span>
+                  <Crosshair className="mb-1.5 h-5 w-5 text-rose-300" />
+                  <span className="text-sm font-extrabold text-[#FBF7EE]">Țintă Vie</span>
                   <span className="mt-0.5 text-[11px] text-[#C8B998]">
-                    Blochează un rival {freezeSec}s
+                    Dublează gurile unui rival
                   </span>
                 </button>
+
+                {isSocial ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onUsePowerUp('godfather_vote');
+                      onClose();
+                    }}
+                    className="flex flex-col items-start rounded-2xl border border-[#F5C542]/45 bg-[#F5C542]/14 p-3.5 text-left transition-all hover:border-[#F5C542] active:scale-95"
+                  >
+                    <Scale className="mb-1.5 h-5 w-5 text-[#FCE38A]" />
+                    <span className="text-sm font-extrabold text-[#FBF7EE]">Vot de Naș</span>
+                    <span className="mt-0.5 text-[11px] text-[#C8B998]">{godfatherHint}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={isPartyFreezeBlocked || targetableRivals.length === 0}
+                    onClick={() => onSelectTargetPicker('freeze')}
+                    className="flex flex-col items-start rounded-2xl border border-slate-400/40 bg-slate-900/55 p-3.5 text-left transition-all hover:border-slate-300 disabled:opacity-40 active:scale-95"
+                  >
+                    <Lock className="mb-1.5 h-5 w-5 text-slate-200" />
+                    <span className="text-sm font-extrabold text-[#FBF7EE]">Sechestru</span>
+                    <span className="mt-0.5 text-[11px] text-[#C8B998]">
+                      {isPartyFreezeBlocked
+                        ? 'Indisponibil în această rundă'
+                        : `Blochează un rival ${freezeSec}s`}
+                    </span>
+                  </button>
+                )}
+              </div>
+            ) : gameMode === 'chaotic' || gameMode === 'party' ? (
+              <div className="grid grid-cols-2 gap-2.5">
+                {gameMode === 'party' && isSocial ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onUsePowerUp('godfather_vote');
+                      onClose();
+                    }}
+                    className="flex flex-col items-start rounded-2xl border border-[#F5C542]/45 bg-[#F5C542]/14 p-3.5 text-left transition-all hover:border-[#F5C542] active:scale-95"
+                  >
+                    <Scale className="mb-1.5 h-5 w-5 text-[#FCE38A]" />
+                    <span className="text-sm font-extrabold text-[#FBF7EE]">Vot de Naș</span>
+                    <span className="mt-0.5 text-[11px] text-[#C8B998]">{godfatherHint}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={isSocial || targetableRivals.length === 0}
+                    onClick={() => onSelectTargetPicker('freeze')}
+                    className="flex flex-col items-start rounded-2xl border border-slate-400/40 bg-slate-900/55 p-3.5 text-left transition-all hover:border-slate-300 disabled:opacity-40 active:scale-95"
+                  >
+                    <Lock className="mb-1.5 h-5 w-5 text-slate-200" />
+                    <span className="text-sm font-extrabold text-[#FBF7EE]">Sechestru</span>
+                    <span className="mt-0.5 text-[11px] text-[#C8B998]">
+                      {isSocial
+                        ? 'Indisponibil în această rundă'
+                        : `Blochează un rival ${freezeSec}s`}
+                    </span>
+                  </button>
+                )}
 
                 <button
                   type="button"

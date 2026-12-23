@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { YEAR_SLIDER_MAX, YEAR_SLIDER_MIN, type PublicRoomSnapshot } from '@regele/shared';
 import { PlayerAvatar } from './PlayerAvatar.js';
+import { SocialRevealBlocks } from './game/SocialRevealBlocks.js';
 
 interface RevealScreenProps {
   room: PublicRoomSnapshot;
@@ -120,7 +121,8 @@ export function RevealScreen({
           </motion.div>
         )}
 
-        {/* Clean Song Reveal Card */}
+        {/* Clean Song Reveal Card (hidden on social rounds that embed/replace the song info cleanly) */}
+        {!reveal.duelReveal && !reveal.artistUniqueReveal && !reveal.rouletteReveal && !reveal.bluffReveal && (
         <motion.div
           initial={{ opacity: 0, scale: 0.96, y: 10 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -156,6 +158,7 @@ export function RevealScreen({
             </div>
           </div>
         </motion.div>
+        )}
 
         {/* Secret Taxă de Rege Reveal Summary (only shown if someone cast Taxă de Rege!) */}
         {reveal.taxEvents && reveal.taxEvents.length > 0 && (
@@ -187,6 +190,9 @@ export function RevealScreen({
             ))}
           </div>
         )}
+
+        {/* Social Party Round Breakdown (Nota Manelei, Duel, Zi o Manea, Bluff) */}
+        <SocialRevealBlocks reveal={reveal} isPartyDrink={false} />
 
         {/* Year Slider Reveal Breakdown: Timeline Pin + Everyone's Guessed Year & Distance */}
         {reveal.yearGuesses && reveal.yearGuesses.length > 0 && reveal.releaseYear && (
@@ -547,6 +553,14 @@ export function RevealScreen({
                         <span className="truncate text-sm font-bold text-[#FBF7EE]">
                           {res.playerName}
                         </span>
+                        {res.godfatherVote && (
+                          <span
+                            title="Vot de Naș"
+                            className="shrink-0 rounded-full border border-[#F5C542]/55 bg-[#F5C542]/18 px-1.5 py-0 text-[9.5px] font-black leading-4 text-[#FCE38A]"
+                          >
+                            ×2
+                          </span>
+                        )}
                         {res.isFirst && <Zap className="h-3 w-3 text-[#F5C542]" />}
                         {res.streakBonus > 0 && <Flame className="h-3 w-3 text-orange-400" />}
                       </div>

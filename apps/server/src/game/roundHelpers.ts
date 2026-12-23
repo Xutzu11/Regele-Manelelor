@@ -23,7 +23,8 @@ export function comparePlayersForRanking(a: InternalPlayer, b: InternalPlayer): 
 
 export function computePodiumAwards(
   sorted: InternalPlayer[],
-  roundsPlayed: number
+  roundsPlayed: number,
+  hasSocialRounds = false
 ): PodiumAward[] {
   const awards: PodiumAward[] = [];
 
@@ -51,17 +52,48 @@ export function computePodiumAwards(
     });
   }
 
-  const mostCorrect = [...sorted].sort(
-    (a, b) => b.correctCount - a.correctCount || b.score - a.score
-  )[0];
-  if (mostCorrect && mostCorrect.correctCount > 0) {
-    awards.push({
-      icon: '🎯',
-      title: 'Enciclopedie',
-      playerName: mostCorrect.name,
-      avatar: mostCorrect.avatar,
-      detail: `${mostCorrect.correctCount}/${roundsPlayed} ghicite`,
-    });
+  if (hasSocialRounds) {
+    const topTrivia = [...sorted].sort(
+      (a, b) =>
+        b.triviaPoints - a.triviaPoints ||
+        b.triviaCorrectCount - a.triviaCorrectCount ||
+        b.score - a.score
+    )[0];
+    if (topTrivia && topTrivia.triviaPoints > 0) {
+      awards.push({
+        icon: '🎯',
+        title: 'Enciclopedie',
+        playerName: topTrivia.name,
+        avatar: topTrivia.avatar,
+        detail: `${topTrivia.triviaPoints.toLocaleString('ro-RO')} pct trivia`,
+      });
+    }
+
+    const topSocial = [...sorted].sort(
+      (a, b) => b.socialPoints - a.socialPoints || b.score - a.score
+    )[0];
+    if (topSocial && topSocial.socialPoints > 0) {
+      awards.push({
+        icon: '🎭',
+        title: 'Sufletul Mesei',
+        playerName: topSocial.name,
+        avatar: topSocial.avatar,
+        detail: `${topSocial.socialPoints.toLocaleString('ro-RO')} pct social`,
+      });
+    }
+  } else {
+    const mostCorrect = [...sorted].sort(
+      (a, b) => b.correctCount - a.correctCount || b.score - a.score
+    )[0];
+    if (mostCorrect && mostCorrect.correctCount > 0) {
+      awards.push({
+        icon: '🎯',
+        title: 'Enciclopedie',
+        playerName: mostCorrect.name,
+        avatar: mostCorrect.avatar,
+        detail: `${mostCorrect.correctCount}/${roundsPlayed} ghicite`,
+      });
+    }
   }
 
   return awards;

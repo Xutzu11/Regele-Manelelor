@@ -37,6 +37,9 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
   const lyricRevealRoundRef = useRef<number>(0);
   const fadeTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const flashStopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const duelFadeOutTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const duelSwitchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const duelRampTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const lyricRafRef = useRef<number | null>(null);
   const phaseRef = useRef<string>('lobby');
   const isLyricRoundRef = useRef<boolean>(false);
@@ -50,14 +53,29 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
   const roundNumber = room?.round?.roundNumber ?? 0;
   const audioOffsetSec = room?.round?.audioOffsetSec ?? 0;
   const audioStopAt = room?.round?.audioStopAt ?? null;
+  const duel = room?.round?.duel ?? null;
+  const duelAudioBUrl = duel?.trackB.audioUrl ?? null;
+  const duelAudioBOffset = duel?.trackB.audioOffsetSec ?? 0;
+  const duelSwitchAtMs = duel?.switchAtMs ?? null;
+  const duelStopAtMs = duel?.audioStopAtMs ?? null;
   const isLyricRound =
-    room?.round?.roundType === 'lyric_complete' || room?.reveal?.roundType === 'lyric_complete';
+    room?.round?.roundType === 'lyric_complete' ||
+    room?.reveal?.roundType === 'lyric_complete' ||
+    room?.round?.roundType === 'bluff_lyric' ||
+    room?.reveal?.roundType === 'bluff_lyric';
   const lyricSilent =
-    room?.round?.roundType === 'lyric_complete' && room?.round?.lyricListening === false;
+    (room?.round?.roundType === 'lyric_complete' || room?.round?.roundType === 'bluff_lyric') &&
+    room?.round?.lyricListening === false;
   const lyricCutAtSec =
-    room?.reveal?.lyricReveal?.cutAtSec ?? room?.round?.lyricCutAtSec ?? null;
+    room?.reveal?.lyricReveal?.cutAtSec ??
+    room?.reveal?.bluffReveal?.cutAtSec ??
+    room?.round?.lyricCutAtSec ??
+    null;
   const lyricRevealEndSec =
-    room?.reveal?.lyricReveal?.revealPlayUntilSec ?? room?.round?.lyricRevealEndSec ?? null;
+    room?.reveal?.lyricReveal?.revealPlayUntilSec ??
+    room?.reveal?.bluffReveal?.revealPlayUntilSec ??
+    room?.round?.lyricRevealEndSec ??
+    null;
   const flashSilent =
     (room?.round?.roundType === 'flash_options' && room?.round?.flashListening === false) ||
     lyricSilent;
@@ -124,6 +142,18 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
     if (flashStopTimerRef.current) {
       clearTimeout(flashStopTimerRef.current);
       flashStopTimerRef.current = null;
+    }
+    if (duelFadeOutTimerRef.current) {
+      clearTimeout(duelFadeOutTimerRef.current);
+      duelFadeOutTimerRef.current = null;
+    }
+    if (duelSwitchTimerRef.current) {
+      clearTimeout(duelSwitchTimerRef.current);
+      duelSwitchTimerRef.current = null;
+    }
+    if (duelRampTimerRef.current) {
+      clearInterval(duelRampTimerRef.current);
+      duelRampTimerRef.current = null;
     }
     if (lyricRafRef.current !== null) {
       cancelAnimationFrame(lyricRafRef.current);
@@ -256,15 +286,21 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
   // Pre-decode round audio on Apple WebKit (all modes on iOS for smooth Web Audio fade-out,
   // plus macOS Safari Chaotic Online for instant 0ms Mahmureală handoff!)
   useEffect(() => {
+    const hasHangoverMode =
+      room?.settings.gameMode === 'chaotic' ||
+      (room?.settings.gameMode === 'party' && room?.settings.partyDrinking === false);
     const shouldPreloadWebKit =
       shouldPlay &&
       Boolean(audioUrl) &&
       (phase === 'countdown' || phase === 'playing') &&
-      (isIOSDevice() || (isRemoteAudio && room?.settings.gameMode === 'chaotic'));
+      (isIOSDevice() || (isRemoteAudio && hasHangoverMode));
     if (shouldPreloadWebKit) {
       hangoverAudio.preloadBufferForUrl(audioUrl);
+      if (duelAudioBUrl) {
+        hangoverAudio.preloadBufferForUrl(duelAudioBUrl);
+      }
     }
-  }, [isRemoteAudio, room?.settings.gameMode, shouldPlay, audioUrl, phase]);
+  }, [isRemoteAudio, room?.settings.gameMode, room?.settings.partyDrinking, shouldPlay, audioUrl, duelAudioBUrl, phase]);
 
   useEffect(() => {
     const audio = getSharedAudio();
@@ -288,7 +324,9 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
       return;
     }
 
-    if (loadedUrlRef.current !== audioUrl) {
+    const keepDuelTrackBOnReveal =
+      phase === 'reveal' && Boolean(duelAudioBUrl && loadedUrlRef.current === duelAudioBUrl);
+    if (loadedUrlRef.current !== audioUrl && !keepDuelTrackBOnReveal) {
       stopFade();
       loadedUrlRef.current = audioUrl;
       retryCountRef.current = 0;
@@ -348,6 +386,124 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
           flashStopTimerRef.current = null;
           if (!audio.paused) audio.pause();
         }, msLeft);
+      }
+
+      // Duelul Manelelor: Track A (0-10s with 1s tail fade-out at 9-10s) -> Track B (10-25s with 1s head fade-in at 10-11s)
+      if (duelAudioBUrl && duelSwitchAtMs && duelStopAtMs) {
+        const syncedNow = Date.now() + clockOffsetRef.current;
+        const msUntilStop = duelStopAtMs - syncedNow;
+        if (msUntilStop <= 0) {
+          if (!audio.paused) audio.pause();
+          return;
+        }
+        flashStopTimerRef.current = setTimeout(() => {
+          flashStopTimerRef.current = null;
+          if (!audio.paused) audio.pause();
+        }, msUntilStop);
+
+        const playTrackB = (extraElapsedSec = 0, withFadeIn = true) => {
+          if (phaseRef.current !== 'playing') return;
+          if (duelRampTimerRef.current) {
+            clearInterval(duelRampTimerRef.current);
+            duelRampTimerRef.current = null;
+          }
+          hangoverAudio.stopSmoothFadeOut();
+          loadedUrlRef.current = duelAudioBUrl;
+          retryCountRef.current = 0;
+          audio.crossOrigin = 'anonymous';
+          audio.pause();
+          audio.src = duelAudioBUrl;
+          audio.load();
+          const startB = () => {
+            if (phaseRef.current !== 'playing') return;
+            const dur = Number.isFinite(audio.duration) ? audio.duration : 30;
+            const target = Math.min(Math.max(0, dur - 1), duelAudioBOffset + extraElapsedSec);
+            try {
+              if (target > 0) audio.currentTime = target;
+            } catch {}
+            const doRamp = withFadeIn && !isIOSDevice();
+            safeSetVolume(audio, doRamp ? 0.02 : 1);
+            hangoverAudio.resumeIfNeeded();
+            audio
+              .play()
+              .then(() => {
+                if (doRamp) {
+                  const rampStart = Date.now();
+                  duelRampTimerRef.current = setInterval(() => {
+                    if (phaseRef.current !== 'playing') {
+                      if (duelRampTimerRef.current) {
+                        clearInterval(duelRampTimerRef.current);
+                        duelRampTimerRef.current = null;
+                      }
+                      return;
+                    }
+                    const p = Math.min(1, (Date.now() - rampStart) / 1000);
+                    safeSetVolume(audio, Math.max(0.02, Math.pow(p, 1.2)));
+                    if (p >= 1 && duelRampTimerRef.current) {
+                      clearInterval(duelRampTimerRef.current);
+                      duelRampTimerRef.current = null;
+                    }
+                  }, 30);
+                }
+              })
+              .catch(() => {
+                needsGestureResumeRef.current = true;
+              });
+          };
+          if (audio.readyState >= 2) {
+            startB();
+          } else {
+            const onReadyB = () => {
+              audio.removeEventListener('loadedmetadata', onReadyB);
+              audio.removeEventListener('canplay', onReadyB);
+              startB();
+            };
+            audio.addEventListener('loadedmetadata', onReadyB);
+            audio.addEventListener('canplay', onReadyB);
+          }
+        };
+
+        const msUntilSwitch = duelSwitchAtMs - syncedNow;
+        if (msUntilSwitch <= 0) {
+          if (startedRoundRef.current !== roundNumber) {
+            startedRoundRef.current = roundNumber;
+            playTrackB(Math.max(0, (syncedNow - duelSwitchAtMs) / 1000), false);
+          }
+          return;
+        }
+
+        // Schedule 1-second smooth fade-out on the tail of Track A (9s -> 10s)
+        const fadeOutDelay = Math.max(0, msUntilSwitch - 1000);
+        duelFadeOutTimerRef.current = setTimeout(() => {
+          duelFadeOutTimerRef.current = null;
+          if (phaseRef.current !== 'playing') return;
+          if (isIOSDevice()) {
+            hangoverAudio.startSmoothFadeOut(audioUrl, audio.currentTime || 0, 1000);
+          } else if (!audio.paused) {
+            const fadeStart = Date.now();
+            const startVol = audio.volume > 0 ? audio.volume : 1;
+            duelRampTimerRef.current = setInterval(() => {
+              if (phaseRef.current !== 'playing') {
+                if (duelRampTimerRef.current) {
+                  clearInterval(duelRampTimerRef.current);
+                  duelRampTimerRef.current = null;
+                }
+                return;
+              }
+              const p = Math.min(1, (Date.now() - fadeStart) / 1000);
+              safeSetVolume(audio, startVol * Math.pow(Math.max(0, 1 - p), 1.4));
+              if (p >= 1 && duelRampTimerRef.current) {
+                clearInterval(duelRampTimerRef.current);
+                duelRampTimerRef.current = null;
+              }
+            }, 30);
+          }
+        }, fadeOutDelay);
+
+        duelSwitchTimerRef.current = setTimeout(() => {
+          duelSwitchTimerRef.current = null;
+          playTrackB(0, true);
+        }, msUntilSwitch);
       }
 
       safeSetVolume(audio, 1);
@@ -500,8 +656,9 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
           // On iOS, HTMLAudioElement.volume is read-only (1.0), so hand off seamlessly
           // to a pre-decoded AudioBufferSourceNode + GainNode for a genuine smooth 4.5s fade-out!
           const startPos = recentBufPos ?? (audio.currentTime || 0);
+          const fadeUrl = loadedUrlRef.current || audioUrl;
           const startedWebAudioFade = hangoverAudio.startSmoothFadeOut(
-            audioUrl,
+            fadeUrl,
             startPos,
             4500
           );
@@ -542,6 +699,10 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
     isLyricRound,
     lyricCutAtSec,
     lyricRevealEndSec,
+    duelAudioBUrl,
+    duelAudioBOffset,
+    duelSwitchAtMs,
+    duelStopAtMs,
   ]);
 
   const resumeSyncedPlayback = useCallback(() => {

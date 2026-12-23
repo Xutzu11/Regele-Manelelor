@@ -516,6 +516,11 @@ export function useGameSession() {
       emitRoomAction('game:powerup', { type, targetPlayerId }),
     handleSubmitOption: (option: string) => emitRoomAction('game:option', { option }),
     handleSubmitYear: (year: number) => emitRoomAction('game:year', { year }),
+    handleSubmitRating: (rating: number) => emitRoomAction('game:rating', { rating }),
+    handleDistributeSips: (allocations: Array<{ targetPlayerId: string; sips: number }>) =>
+      emitRoomAction('party:distribute-sips', { allocations }),
+    handleSkipPartySips: () => emitRoomAction('party:skip-sips'),
+    handleAdvancePartyFinale: () => emitRoomAction('party:finale-next'),
     handleNextRound: () => emitRoomAction('room:next-round'),
     handleReturnLobby: () => emitRoomAction('room:return-lobby'),
     handleKickPlayer: (targetPlayerId: string) => emitRoomAction('room:kick', { targetPlayerId }),

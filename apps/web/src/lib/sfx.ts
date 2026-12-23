@@ -75,6 +75,69 @@ class SoundEffects {
     this.playTone(urgent ? 920 : 620, 0.06, 'sine', urgent ? 0.1 : 0.06, 0);
   }
 
+  /**
+   * Mechanical Wheel-of-Fortune wooden peg / rubber flapper click.
+   * `speedRatio` (1 = fast start, 0 = final slow pegs) subtly deepens the click as the wheel slows down.
+   */
+  public playWheelPeg(speedRatio = 0.5) {
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const clamped = Math.max(0, Math.min(1, speedRatio));
+
+    // 1. Crisp short bandpass-filtered noise snap (rubber flapper hitting peg)
+    const sampleCount = Math.floor(ctx.sampleRate * 0.016);
+    const buf = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < sampleCount; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (sampleCount * 0.24));
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buf;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1450 + clamped * 950, now);
+    filter.Q.setValueAtTime(2.6, now);
+
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.22 + (1 - clamped) * 0.08, now);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.016);
+
+    noise.connect(filter);
+    filter.connect(nGain);
+    nGain.connect(ctx.destination);
+    noise.start(now);
+
+    // 2. Subtle woody resonant thump
+    const osc = ctx.createOscillator();
+    const oGain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(290 + clamped * 110, now);
+    osc.frequency.exponentialRampToValueAtTime(110, now + 0.022);
+    oGain.gain.setValueAtTime(0.11, now);
+    oGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.024);
+    osc.connect(oGain);
+    oGain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.026);
+  }
+
+  public playWheelStop(isDrinker = false) {
+    if (isDrinker) {
+      // Dramatic low casino gong/chord for the 4-sip victim
+      this.playTone(392, 0.22, 'triangle', 0.16, 0);
+      this.playTone(311.13, 0.26, 'triangle', 0.16, 0.08);
+      this.playTone(261.63, 0.45, 'sawtooth', 0.09, 0.16);
+      this.playTone(196, 0.48, 'triangle', 0.16, 0.16);
+    } else {
+      // Bright golden prize bell for the sip giver
+      this.playTone(783.99, 0.16, 'triangle', 0.16, 0);
+      this.playTone(1046.5, 0.24, 'sine', 0.16, 0.07);
+      this.playTone(1567.98, 0.36, 'sine', 0.13, 0.14);
+    }
+  }
+
   public playVinylStop() {
     const ctx = this.ensureContext();
     if (!ctx) return;

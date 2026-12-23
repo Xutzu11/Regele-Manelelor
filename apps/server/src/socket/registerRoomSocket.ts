@@ -1,11 +1,13 @@
 import type { Server as SocketIOServer } from 'socket.io';
 import {
   CreateRoomPayloadSchema,
+  DistributeSipsPayloadSchema,
   JoinRoomPayloadSchema,
   KickPlayerPayloadSchema,
   ReconnectPayloadSchema,
   SubmitGuessPayloadSchema,
   SubmitOptionPayloadSchema,
+  SubmitRatingPayloadSchema,
   SubmitYearPayloadSchema,
   UpdateSettingsPayloadSchema,
   UsePowerUpPayloadSchema,
@@ -287,6 +289,38 @@ export function registerRoomSocket(
       const room = roomManager.getRoomForSocket(socket.id);
       if (!room) return ack?.({ ok: false, error: 'Nu ești într-o cameră.' });
       const res = room.submitYear(socket.id, parsed.data.year);
+      ack?.(res);
+    });
+
+    socket.on('game:rating', (rawPayload: unknown, ack?: (res: RoomActionAck) => void) => {
+      const parsed = SubmitRatingPayloadSchema.safeParse(rawPayload);
+      if (!parsed.success) return ack?.({ ok: false, error: 'Notă invalidă.' });
+      const room = roomManager.getRoomForSocket(socket.id);
+      if (!room) return ack?.({ ok: false, error: 'Nu ești într-o cameră.' });
+      const res = room.submitRating(socket.id, parsed.data.rating);
+      ack?.(res);
+    });
+
+    socket.on('party:distribute-sips', (rawPayload: unknown, ack?: (res: RoomActionAck) => void) => {
+      const parsed = DistributeSipsPayloadSchema.safeParse(rawPayload);
+      if (!parsed.success) return ack?.({ ok: false, error: 'Distribuție invalidă.' });
+      const room = roomManager.getRoomForSocket(socket.id);
+      if (!room) return ack?.({ ok: false, error: 'Nu ești într-o cameră.' });
+      const res = room.distributePartySips(socket.id, parsed.data.allocations);
+      ack?.(res);
+    });
+
+    socket.on('party:skip-sips', (ack?: (res: RoomActionAck) => void) => {
+      const room = roomManager.getRoomForSocket(socket.id);
+      if (!room) return ack?.({ ok: false, error: 'Nu ești într-o cameră.' });
+      const res = room.skipPartySipDistribution(socket.id);
+      ack?.(res);
+    });
+
+    socket.on('party:finale-next', (ack?: (res: RoomActionAck) => void) => {
+      const room = roomManager.getRoomForSocket(socket.id);
+      if (!room) return ack?.({ ok: false, error: 'Nu ești într-o cameră.' });
+      const res = room.advancePartyFinale(socket.id);
       ack?.(res);
     });
 

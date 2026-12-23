@@ -5,7 +5,9 @@ import { HomeScreen } from './components/HomeScreen.js';
 import { LobbyScreen } from './components/LobbyScreen.js';
 import { GameScreen } from './components/GameScreen.js';
 import { RevealScreen } from './components/RevealScreen.js';
+import { PartyRevealScreen } from './components/PartyRevealScreen.js';
 import { PodiumScreen } from './components/PodiumScreen.js';
+import { PartyPodiumScreen } from './components/PartyPodiumScreen.js';
 import { DailyChallengeScreen } from './components/DailyChallengeScreen.js';
 import { ReportProblemButton, type ReportContextSnapshot } from './components/ReportProblemButton.js';
 import { AdminPanel } from './components/AdminPanel.js';
@@ -94,8 +96,14 @@ function GameApp() {
                 : 'playing',
         roomCode: room.code,
         roundNumber: room.round?.roundNumber,
-        songTitle: room.phase === 'reveal' ? room.reveal?.songTitle : undefined,
-        songArtist: room.phase === 'reveal' ? room.reveal?.artistDisplay : undefined,
+        songTitle:
+          room.phase === 'reveal' && !room.reveal?.rouletteReveal
+            ? room.reveal?.songTitle
+            : undefined,
+        songArtist:
+          room.phase === 'reveal' && !room.reveal?.rouletteReveal
+            ? room.reveal?.artistDisplay
+            : undefined,
         reporterName: selfPlayer?.name || profile.playerName || undefined,
       };
 
@@ -202,15 +210,35 @@ function GameApp() {
           onUsePowerUp={game.handleUsePowerUp}
           onSubmitOption={game.handleSubmitOption}
           onSubmitYear={game.handleSubmitYear}
+          onSubmitRating={game.handleSubmitRating}
           onGiveUp={game.handleGiveUp}
           onEndGame={game.handleReturnLobby}
         />
       ) : room.phase === 'reveal' ? (
-        <RevealScreen
+        room.reveal?.partyReveal ? (
+          <PartyRevealScreen
+            room={room}
+            onDistributeSips={game.handleDistributeSips}
+            onSkipSips={game.handleSkipPartySips}
+            onNextRound={game.handleNextRound}
+            onEndGame={game.handleReturnLobby}
+          />
+        ) : (
+          <RevealScreen
+            room={room}
+            clockOffsetMs={game.clockOffsetMs}
+            onNextRound={game.handleNextRound}
+            onEndGame={game.handleReturnLobby}
+          />
+        )
+      ) : room.podium?.partySummary ? (
+        <PartyPodiumScreen
           room={room}
-          clockOffsetMs={game.clockOffsetMs}
-          onNextRound={game.handleNextRound}
-          onEndGame={game.handleReturnLobby}
+          starting={game.starting}
+          error={game.error}
+          onAdvanceFinale={game.handleAdvancePartyFinale}
+          onPlayAgain={game.handleStartGame}
+          onReturnLobby={game.handleReturnLobby}
         />
       ) : (
         <PodiumScreen

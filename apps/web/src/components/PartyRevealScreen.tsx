@@ -1,0 +1,572 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import {
+  ArrowRight,
+  Check,
+  CheckCircle2,
+  Crown,
+  Disc3,
+  Minus,
+  Plus,
+  Send,
+  Square,
+  Wine,
+} from 'lucide-react';
+import type { PublicRoomSnapshot } from '@regele/shared';
+import { PlayerAvatar } from './PlayerAvatar.js';
+import { KingCupGraphic } from './KingCupGraphic.js';
+import { SocialRevealBlocks } from './game/SocialRevealBlocks.js';
+import { sfx } from '../lib/sfx.js';
+
+interface PartyRevealScreenProps {
+  room: PublicRoomSnapshot;
+  onDistributeSips: (allocations: Array<{ targetPlayerId: string; sips: number }>) => void;
+  onSkipSips: () => void;
+  onNextRound: () => void;
+  onEndGame: () => void;
+}
+
+const HOLD_SKIP_MS = 1000;
+
+export function PartyRevealScreen({
+  room,
+  onDistributeSips,
+  onSkipSips,
+  onNextRound,
+  onEndGame,
+}: PartyRevealScreenProps) {
+  const reveal = room.reveal;
+  const party = reveal?.partyReveal;
+  const self = room.players.find((p) => p.id === room.selfPlayerId);
+  const isHost = Boolean(self?.isHost);
+
+  const [confirmEnd, setConfirmEnd] = useState(false);
+  const [draft, setDraft] = useState<Record<string, number>>({});
+  const [holdPct, setHoldPct] = useState(0);
+
+  const holdRafRef = useRef<number | null>(null);
+  const holdStartRef = useRef<number>(0);
+  const holdFiredRef = useRef<boolean>(false);
+
+  const cancelHold = useCallback(() => {
+    if (holdRafRef.current !== null) {
+      cancelAnimationFrame(holdRafRef.current);
+      holdRafRef.current = null;
+    }
+    holdFiredRef.current = false;
+    setHoldPct(0);
+  }, []);
+
+  useEffect(() => {
+    setDraft({});
+    cancelHold();
+  }, [reveal?.roundNumber, party?.phase, cancelHold]);
+
+  useEffect(() => cancelHold, [cancelHold]);
+
+  useEffect(() => {
+    if (!confirmEnd) return;
+    const t = setTimeout(() => setConfirmEnd(false), 3000);
+    return () => clearTimeout(t);
+  }, [confirmEnd]);
+
+  const startHoldSkip = () => {
+    cancelHold();
+    holdStartRef.current = performance.now();
+    const tick = (now: number) => {
+      const pct = Math.min(100, ((now - holdStartRef.current) / HOLD_SKIP_MS) * 100);
+      setHoldPct(pct);
+      if (pct >= 100) {
+        if (!holdFiredRef.current) {
+          holdFiredRef.current = true;
+          sfx.playTick(false);
+          onSkipSips();
+        }
+        holdRafRef.current = null;
+        return;
+      }
+      holdRafRef.current = requestAnimationFrame(tick);
+    };
+    holdRafRef.current = requestAnimationFrame(tick);
+  };
+
+  const selfEntry = useMemo(
+    () => party?.players.find((p) => p.playerId === room.selfPlayerId) ?? null,
+    [party, room.selfPlayerId]
+  );
+
+  if (!reveal || !party) return null;
+
+  const isDistributing = party.phase === 'distributing';
+  const remainingToGive = isDistributing ? (selfEntry?.sipsRemainingToGive ?? 0) : 0;
+  const draftSum = Object.values(draft).reduce((s, n) => s + n, 0);
+  const leftToAssign = Math.max(0, remainingToGive - draftSum);
+
+  const rivals = party.players.filter((p) => p.playerId !== room.selfPlayerId);
+  const pouredThisRound = Boolean(party.pouredByName);
+
+  const adjustDraft = (targetId: string, delta: number) => {
+    setDraft((prev) => {
+      const current = prev[targetId] ?? 0;
+      const next = current + delta;
+      if (next < 0) return prev;
+      if (delta > 0 && leftToAssign <= 0) return prev;
+      const copy = { ...prev };
+      if (next === 0) delete copy[targetId];
+      else copy[targetId] = next;
+      return copy;
+    });
+  };
+
+  const handleSendSips = () => {
+    const allocations = Object.entries(draft)
+      .filter(([, sips]) => sips > 0)
+      .map(([targetPlayerId, sips]) => ({ targetPlayerId, sips }));
+    if (allocations.length === 0) return;
+    onDistributeSips(allocations);
+    setDraft({});
+  };
+
+  const lyricById = new Map(
+    (reveal.lyricReveal?.guesses ?? []).map((g) => [g.playerId, g])
+  );
+
+  return (
+    <div className="mx-auto flex min-h-[100dvh] max-w-xl flex-col justify-between px-4 pb-safe-5 pt-safe-3">
+      <div>
+        {/* Top Bar */}
+        <div
+          className={`mb-3 flex items-center justify-between gap-2 ${
+            room.round?.shouldPlayAudio ? 'pr-24' : 'pr-12'
+          }`}
+        >
+          <span className="flex h-9 items-center rounded-xl border border-[#F5C542]/30 bg-[#F5C542]/10 px-3 text-xs sm:text-sm font-extrabold uppercase tracking-wider text-[#FCE38A]">
+            Runda {reveal.roundNumber}/{reveal.totalRounds}
+          </span>
+          {isHost && (
+            <button
+              type="button"
+              onClick={() => {
+                if (!confirmEnd) {
+                  setConfirmEnd(true);
+                  return;
+                }
+                setConfirmEnd(false);
+                onEndGame();
+              }}
+              className={`flex h-9 items-center gap-1 rounded-xl border px-2.5 text-xs font-bold transition-all active:scale-95 ${
+                confirmEnd
+                  ? 'border-rose-400 bg-rose-600/90 text-white'
+                  : 'border-white/12 bg-black/40 text-[#C8B998]/85 hover:border-rose-400/50 hover:text-rose-200'
+              }`}
+            >
+              <Square className="h-3 w-3 fill-current" />
+              {confirmEnd ? 'Sigur?' : 'Încheie'}
+            </button>
+          )}
+        </div>
+
+        {/* Continuă Versul Correct Line */}
+        {reveal.lyricReveal && (
+          <motion.div
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="card-royal-glow mb-3 rounded-3xl border-[#F5C542]/55 px-4 py-3 text-center"
+          >
+            <p className="text-base sm:text-lg font-black leading-snug text-gold-24k">
+              „{reveal.lyricReveal.missingLine}”
+            </p>
+          </motion.div>
+        )}
+
+        {/* Compact Song Reveal Card (hidden on social rounds that embed/replace the song info cleanly) */}
+        {!reveal.duelReveal && !reveal.artistUniqueReveal && !reveal.rouletteReveal && !reveal.bluffReveal && (
+        <motion.div
+          initial={{ opacity: 0, scale: 0.97 }}
+          animate={{ opacity: 1, scale: 1 }}
+          className="card-royal mb-2.5 rounded-3xl p-3"
+        >
+          <div className="flex items-center gap-3.5">
+            {reveal.coverUrl ? (
+              <img
+                src={reveal.coverUrl}
+                alt={reveal.songTitle}
+                className="h-16 w-16 shrink-0 rounded-2xl border border-[#F5C542]/45 object-cover shadow-md shadow-black/50"
+              />
+            ) : (
+              <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-[#F5C542]/40 bg-black/50">
+                <Disc3 className="h-7 w-7 text-[#F5C542]" />
+              </div>
+            )}
+            <div className="min-w-0 flex-1">
+              <h2 className="truncate text-base sm:text-lg font-extrabold text-[#FBF7EE]">
+                {reveal.songTitle}
+              </h2>
+              <p className="truncate text-xs sm:text-sm font-semibold text-[#FCE38A]/90">
+                {reveal.artistDisplay}
+                {reveal.releaseYear ? ` · ${reveal.releaseYear}` : ''}
+              </p>
+            </div>
+          </div>
+        </motion.div>
+        )}
+
+        {/* Social Round Reveal Block (Media mesei / Duel / Duplicate / Bluff) */}
+        <SocialRevealBlocks reveal={reveal} isPartyDrink={true} />
+
+        {/* King's Cup Animated Card (hidden on Roulette where nobody ever pours into Paharul Regelui) */}
+        {!reveal.rouletteReveal && (
+        <motion.div
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="card-royal-glow mb-2.5 rounded-3xl border-[#F5C542]/45 px-3.5 py-2.5"
+        >
+          <div className="flex items-center gap-3.5">
+            <KingCupGraphic fillPct={party.cup.fillPct} pouring={pouredThisRound} size="md" />
+            <div className="min-w-0 flex-1 space-y-1.5">
+              <div className="font-royal text-sm font-black tracking-wider text-gold-24k">
+                PAHARUL REGELUI
+              </div>
+              {party.pouredByName ? (
+                <span className="inline-block rounded-lg border border-[#F5C542]/45 bg-[#F5C542]/18 px-2.5 py-0.5 text-xs sm:text-sm font-extrabold text-[#FFF4C2]">
+                  +1 {party.pouredByName}
+                </span>
+              ) : (
+                <p className="text-xs font-semibold text-[#C8B998]/60">
+                  Nimeni nu toarnă runda asta!
+                </p>
+              )}
+            </div>
+          </div>
+        </motion.div>
+        )}
+
+        {/* Step A: Secret Interactive Sip Distribution Selector (Unlimited — No Cap!) */}
+        {remainingToGive > 0 && rivals.length > 0 && (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.96 }}
+            animate={{ opacity: 1, scale: 1 }}
+            className="card-royal-glow mb-2.5 rounded-3xl border-emerald-400/50 p-2.5"
+          >
+            <div className="mb-1.5 flex items-center justify-between gap-2 px-0.5">
+              <span className="inline-flex items-center gap-1.5 font-royal text-xs sm:text-sm font-black tracking-wider text-emerald-200">
+                <Wine className="h-3.5 w-3.5 text-[#F5C542]" />
+                DĂ {remainingToGive} {remainingToGive === 1 ? 'GURĂ' : 'GURI'}
+              </span>
+              <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10.5px] font-extrabold text-emerald-200 tabular-nums">
+                Rămase: {leftToAssign}
+              </span>
+            </div>
+
+            <div className="space-y-1">
+              {rivals.map((r) => {
+                const picked = draft[r.playerId] ?? 0;
+                return (
+                  <div
+                    key={r.playerId}
+                    className={`flex items-center justify-between rounded-xl border px-2.5 py-1.5 transition-all ${
+                      picked > 0
+                        ? 'border-[#F5C542]/55 bg-[#F5C542]/14'
+                        : 'border-white/10 bg-black/35'
+                    }`}
+                  >
+                    <div className="flex min-w-0 items-center gap-2">
+                      <PlayerAvatar avatar={r.avatar} size={26} ringClassName="border-white/25" />
+                      <div className="flex min-w-0 items-baseline gap-1.5">
+                        <span className="truncate text-xs sm:text-sm font-bold text-[#FBF7EE]">
+                          {r.playerName}
+                        </span>
+                        <span className="shrink-0 text-[10px] font-semibold text-[#C8B998]/65">
+                          · {r.totalSipsTaken} {r.totalSipsTaken === 1 ? 'gură' : 'guri'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={picked <= 0}
+                        onClick={() => adjustDraft(r.playerId, -1)}
+                        className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/15 bg-black/45 text-[#FCE38A] active:scale-90 disabled:opacity-30"
+                      >
+                        <Minus className="h-3 w-3" />
+                      </button>
+                      <span className="w-5 text-center text-xs sm:text-sm font-black text-[#FCE38A] tabular-nums">
+                        {picked}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={leftToAssign <= 0}
+                        onClick={() => adjustDraft(r.playerId, 1)}
+                        className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#F5C542]/45 bg-[#F5C542]/20 text-[#FCE38A] active:scale-90 disabled:opacity-30"
+                      >
+                        <Plus className="h-3 w-3" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              disabled={draftSum <= 0}
+              onClick={handleSendSips}
+              className="btn-gold-24k mt-2 flex w-full items-center justify-center gap-2 rounded-xl py-2.5 text-xs sm:text-sm font-extrabold uppercase tracking-widest disabled:opacity-45"
+            >
+              <Send className="h-3.5 w-3.5" />
+              Trimite {draftSum > 0 ? (draftSum === 1 ? '1 gură' : `${draftSum} guri`) : ''}
+            </button>
+          </motion.div>
+        )}
+
+        {/* Table Summary:
+            Step A: [Main Card (name, +X, ?)] + [Animated Gold->Green Giver Side Box]
+            Step B: Side box collapses smoothly to 0px while main card expands to 100% width with Bea X / Scăpat! */}
+        <div className="card-royal rounded-3xl p-2.5">
+          <div className="space-y-1">
+            {party.players.map((p, idx) => {
+              const lyricG = lyricById.get(p.playerId);
+              const showRedCard = !isDistributing && p.totalDrinkThisRound > 0;
+              const showGreenCard = !isDistributing && p.totalDrinkThisRound === 0;
+              const showGiverBox = isDistributing && p.sipsToGiveTotal > 0;
+              const giverDone = p.sipsRemainingToGive === 0;
+              return (
+                <div key={p.playerId} className="flex items-stretch">
+                  <motion.div
+                    layout
+                    initial={{ opacity: 0, x: -6 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    transition={{
+                      opacity: { duration: 0.2, delay: idx * 0.03 },
+                      x: { duration: 0.2, delay: idx * 0.03 },
+                      layout: { duration: 0.36, ease: [0.22, 1, 0.36, 1] },
+                    }}
+                    className={`min-w-0 flex-1 rounded-xl border px-2.5 py-1.5 transition-colors duration-300 ${
+                      showRedCard
+                        ? 'border-rose-400/35 bg-rose-950/25'
+                        : showGreenCard
+                          ? 'border-emerald-400/30 bg-emerald-950/20'
+                          : 'border-white/10 bg-black/30'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <PlayerAvatar
+                          avatar={p.avatar}
+                          size={28}
+                          crown={p.pouredCup}
+                          ringClassName={
+                            p.pouredCup ? 'border-2 border-[#F5C542]' : 'border-white/20'
+                          }
+                        />
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0">
+                            <span className="truncate text-xs sm:text-sm font-bold leading-tight text-[#FBF7EE]">
+                              {p.playerName}
+                            </span>
+                            {p.godfatherVote && (
+                              <span
+                                title="Vot de Naș"
+                                className="shrink-0 rounded-full border border-[#F5C542]/55 bg-[#F5C542]/18 px-1.5 py-0 text-[9.5px] font-black leading-4 text-[#FCE38A]"
+                              >
+                                ×2
+                              </span>
+                            )}
+                            {p.reason && (
+                              <span className="truncate text-[10.5px] font-semibold leading-tight text-[#C8B998]/70">
+                                · {p.reason}
+                              </span>
+                            )}
+                          </div>
+                          {lyricG?.guessText && (
+                            <p className="mt-0.5 truncate text-[10.5px] italic text-[#FBF7EE]/75">
+                              „{lyricG.guessText}”
+                            </p>
+                          )}
+                          {/* Base +X mistake chip (visible immediately!) + Simultaneous Step B gift/ability chips */}
+                          {(p.selfSips > 0 || (!isDistributing && p.receivedFrom.length > 0)) && (
+                            <div className="mt-0.5 flex flex-wrap gap-1">
+                              {p.selfSips > 0 && (
+                                <span className="rounded-full border border-rose-400/35 bg-rose-950/50 px-1.5 py-0 text-[10px] font-extrabold leading-4 text-rose-200 tabular-nums">
+                                  +{p.selfSips}
+                                </span>
+                              )}
+                              {!isDistributing &&
+                                p.receivedFrom.map((note, ni) => (
+                                  <motion.span
+                                    key={ni}
+                                    initial={{ scale: 0.75, opacity: 0 }}
+                                    animate={{ scale: 1, opacity: 1 }}
+                                    className={`rounded-full border px-1.5 py-0 text-[10px] font-bold leading-4 ${
+                                      note.mirrored
+                                        ? 'border-cyan-400/40 bg-cyan-950/55 text-cyan-200'
+                                        : note.viaTarget
+                                          ? 'border-rose-400/45 bg-rose-950/60 text-rose-200'
+                                          : 'border-amber-400/30 bg-amber-950/50 text-amber-200'
+                                    }`}
+                                  >
+                                    +{note.sips}{' '}
+                                    {note.mirrored
+                                      ? `Deochi · ${note.fromName}`
+                                      : note.viaTarget
+                                        ? `Țintă · ${note.fromName}`
+                                        : note.viaBuddy
+                                          ? `Frăție · ${note.fromName}`
+                                          : note.fromName}
+                                  </motion.span>
+                                ))}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-1.5 text-right">
+                        {isDistributing ? (
+                          <span className="inline-flex h-6 min-w-[2rem] items-center justify-center rounded-full border border-white/15 bg-white/[0.07] px-2 text-xs font-black text-white/50">
+                            ?
+                          </span>
+                        ) : (
+                          <div className="text-right">
+                            {p.totalDrinkThisRound > 0 ? (
+                              <motion.span
+                                initial={{ scale: 0.75, opacity: 0 }}
+                                animate={{ scale: 1, opacity: 1 }}
+                                className="inline-flex items-center gap-1 rounded-full border border-rose-400/45 bg-rose-500/20 px-2 py-0.5 text-[11px] font-black text-rose-100 tabular-nums"
+                              >
+                                <Wine className="h-2.5 w-2.5 text-rose-300" />
+                                Bea {p.totalDrinkThisRound}
+                              </motion.span>
+                            ) : (
+                              <motion.span
+                                initial={{ scale: 0.75, opacity: 0 }}
+                                animate={{ scale: 1, opacity: 1 }}
+                                className="inline-flex items-center gap-1 rounded-full border border-emerald-400/35 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-extrabold text-emerald-200"
+                              >
+                                <CheckCircle2 className="h-2.5 w-2.5" />
+                                Scăpat
+                              </motion.span>
+                            )}
+                            <div className="mt-0.5 text-[9.5px] font-semibold leading-none text-[#E6D5A9]/55 tabular-nums">
+                              {p.totalSipsTaken} {p.totalSipsTaken === 1 ? 'gură' : 'guri'}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </motion.div>
+
+                  {/* Animated Side Box: Gold ("X guri") -> smooth fade to Green Check -> collapses smoothly into full row! */}
+                  <AnimatePresence initial={false}>
+                    {showGiverBox && (
+                      <motion.div
+                        key={`giver-${p.playerId}`}
+                        initial={{ width: 0, marginLeft: 0, opacity: 0 }}
+                        animate={{ width: 58, marginLeft: 6, opacity: 1 }}
+                        exit={{ width: 0, marginLeft: 0, opacity: 0 }}
+                        transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
+                        className="shrink-0 overflow-hidden"
+                      >
+                        <div
+                          className={`flex h-full w-[58px] items-center justify-center rounded-xl border px-1 text-center transition-colors duration-500 ${
+                            giverDone
+                              ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
+                              : 'border-[#F5C542]/60 bg-[#F5C542]/18 text-[#FCE38A]'
+                          }`}
+                        >
+                          <AnimatePresence mode="wait" initial={false}>
+                            {giverDone ? (
+                              <motion.div
+                                key="done"
+                                initial={{ scale: 0.6, opacity: 0 }}
+                                animate={{ scale: 1, opacity: 1 }}
+                                exit={{ scale: 0.6, opacity: 0 }}
+                                transition={{ duration: 0.22 }}
+                                className="flex items-center justify-center"
+                              >
+                                <Check className="h-4 w-4 text-emerald-300" />
+                              </motion.div>
+                            ) : (
+                              <motion.div
+                                key={`rem-${p.sipsRemainingToGive}`}
+                                initial={{ scale: 0.85, opacity: 0 }}
+                                animate={{ scale: 1, opacity: 1 }}
+                                exit={{ scale: 0.85, opacity: 0 }}
+                                transition={{ duration: 0.16 }}
+                                className="flex items-baseline gap-0.5 leading-none"
+                              >
+                                <span className="text-xs font-black tabular-nums">
+                                  {p.sipsRemainingToGive}
+                                </span>
+                                <span className="text-[9px] font-extrabold opacity-85">
+                                  {p.sipsRemainingToGive === 1 ? 'gură' : 'guri'}
+                                </span>
+                              </motion.div>
+                            )}
+                          </AnimatePresence>
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      {/* Host Footer: Hold "Sari peste guri" during Step A -> Normal "Continuă" during Step B */}
+      <div className="mt-4">
+        {isHost ? (
+          isDistributing ? (
+            <button
+              type="button"
+              onPointerDown={startHoldSkip}
+              onPointerUp={cancelHold}
+              onPointerLeave={cancelHold}
+              onPointerCancel={cancelHold}
+              onContextMenu={(e) => e.preventDefault()}
+              className="relative flex w-full select-none touch-none items-center justify-center overflow-hidden rounded-2xl border border-[#F5C542]/45 bg-black/50 py-3.5 text-xs sm:text-sm font-extrabold uppercase tracking-wider text-[#FCE38A]"
+            >
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 left-0 bg-gradient-to-r from-[#C98A12] via-[#F5C542] to-[#FCE38A]"
+                style={{ width: `${holdPct}%` }}
+              />
+              <span
+                className={`relative z-10 inline-flex items-center gap-2 transition-colors ${
+                  holdPct > 45 ? 'text-[#160B02]' : 'text-[#FCE38A]'
+                }`}
+              >
+                <ArrowRight className="h-4 w-4" />
+                Sari peste guri
+              </span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onNextRound}
+              className="btn-gold-24k flex w-full items-center justify-center gap-2 rounded-2xl py-3.5 text-sm font-extrabold uppercase tracking-widest"
+            >
+              {reveal.isFinalRound ? (
+                <>
+                  <Crown className="h-4.5 w-4.5" />
+                  Final
+                </>
+              ) : (
+                <>
+                  Continuă
+                  <ArrowRight className="h-4.5 w-4.5" />
+                </>
+              )}
+            </button>
+          )
+        ) : (
+          <p className="py-2 text-center text-xs font-semibold text-[#C8B998]/70">
+            {isDistributing ? 'Se împart gurile...' : 'Gazda continuă runda următoare...'}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}

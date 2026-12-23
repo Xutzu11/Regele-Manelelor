@@ -297,6 +297,57 @@ class PodiumAudioEngine {
     ]);
   }
 
+  /** Suspenseful crescendo snare drum roll for the Final-2 King's Cup flicker */
+  public playDrumRoll(durationSec = 3.35) {
+    const ctx = this.getRunningContext();
+    if (!ctx || !this.masterGain) return;
+    const now = ctx.currentTime + 0.02;
+    const noise = this.getNoiseBuffer(ctx);
+    let t = 0;
+    let step = 0;
+    while (t < durationSec) {
+      const progress = t / durationSec;
+      // Snappy ~17-22 hits/sec snare buzz with rising crescendo volume
+      const gap = 0.058 - progress * 0.014;
+      const hitTime = now + t;
+      const vel = 0.07 + Math.pow(progress, 1.45) * 0.24;
+      const isAccent = step % 2 === 0;
+
+      // Snare wires burst
+      const src = ctx.createBufferSource();
+      src.buffer = noise;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = isAccent ? 2100 : 1850;
+      bp.Q.value = 1.4;
+      const nGain = ctx.createGain();
+      nGain.gain.setValueAtTime(0.0001, hitTime);
+      nGain.gain.linearRampToValueAtTime(vel * (isAccent ? 1.0 : 0.78), hitTime + 0.004);
+      nGain.gain.exponentialRampToValueAtTime(0.0005, hitTime + 0.048);
+      src.connect(bp);
+      bp.connect(nGain);
+      nGain.connect(this.masterGain);
+      src.start(hitTime, Math.random() * 1.4, 0.055);
+
+      // Subtle snare body thump
+      const body = ctx.createOscillator();
+      const bGain = ctx.createGain();
+      body.type = 'triangle';
+      body.frequency.setValueAtTime(210 + progress * 35, hitTime);
+      body.frequency.exponentialRampToValueAtTime(135, hitTime + 0.032);
+      bGain.gain.setValueAtTime(vel * 0.45, hitTime);
+      bGain.gain.exponentialRampToValueAtTime(0.0005, hitTime + 0.038);
+      body.connect(bGain);
+      bGain.connect(this.masterGain);
+      body.start(hitTime);
+      body.stop(hitTime + 0.042);
+
+      t += gap;
+      step++;
+    }
+    this.triggerCrash(now + durationSec, 0.24);
+  }
+
   /**
    * 1st place (Regele / Regina):
    * Massive 1.85s crowd explosion (applause + cheers + 4 whistles + crash),

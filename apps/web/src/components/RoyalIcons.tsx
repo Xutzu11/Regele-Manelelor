@@ -7,6 +7,7 @@ import {
   Heart,
   Mic2,
   Music2,
+  PartyPopper,
   Sparkles,
   Target,
   Zap,
@@ -210,6 +211,13 @@ export function AwardIcon({ title }: { title: string }) {
     return (
       <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-emerald-400/55 bg-gradient-to-br from-emerald-500/25 to-[#160B26] text-emerald-300 shadow-sm">
         <Target className="h-4.5 w-4.5" />
+      </span>
+    );
+  }
+  if (lower.includes('suflet') || lower.includes('social')) {
+    return (
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-fuchsia-400/55 bg-gradient-to-br from-fuchsia-500/25 to-[#160B26] text-fuchsia-300 shadow-sm">
+        <PartyPopper className="h-4.5 w-4.5" />
       </span>
     );
   }

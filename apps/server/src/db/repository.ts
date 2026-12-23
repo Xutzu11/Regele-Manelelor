@@ -58,6 +58,7 @@ export interface ICatalogRepository {
   getSongById?(id: number): CatalogSong | null;
   getLyricCutsForSong?(songId: number): SongLyricCut[];
   getLyricSongs?(): Array<{ song: CatalogSong; cuts: SongLyricCut[] }>;
+  getSongsByArtistAliases?(aliases: readonly string[]): CatalogSong[];
   getDistractorTitles(excludeSong: CatalogSong, pool: CatalogSong[], count?: number): string[];
   getDistractorArtists(excludeSong: CatalogSong, pool: CatalogSong[], count?: number): string[];
   recordSongOutcome(songId: number, guessedByAnyone: boolean): void;

@@ -3,8 +3,15 @@ import { z } from 'zod';
 export const AudioModeSchema = z.enum(['party', 'remote']);
 export type AudioMode = z.infer<typeof AudioModeSchema>;
 
-export const GameModeSchema = z.enum(['simple', 'classic', 'chaotic']);
+export const GameModeSchema = z.enum(['classic', 'chaotic', 'party']);
 export type GameMode = z.infer<typeof GameModeSchema>;
+
+export const MAX_PLAYERS_PARTY = 8;
+export const MAX_PLAYERS_STANDARD = 16;
+
+export function getMaxPlayersForMode(gameMode: GameMode): number {
+  return gameMode === 'party' ? MAX_PLAYERS_PARTY : MAX_PLAYERS_STANDARD;
+}
 
 export const RoundTypeSchema = z.enum([
   'song_classic',
@@ -15,10 +22,47 @@ export const RoundTypeSchema = z.enum([
   'year_slider',
   'flash_options',
   'lyric_complete',
+  'song_rating',
+  'song_duel',
+  'artist_unique_song',
+  'party_roulette',
+  'bluff_lyric',
+  'bluff_title',
 ]);
 export type RoundType = z.infer<typeof RoundTypeSchema>;
 
 export const LYRIC_ANSWER_MS = 15_000;
+export const SONG_RATING_MIN = 1;
+export const SONG_RATING_MAX = 10;
+export const SONG_RATING_MS = 15_000;
+export const DUEL_TRACK_A_MS = 10_000;
+export const DUEL_TRACK_B_MS = 15_000;
+export const DUEL_VOTE_UNLOCK_MS = 15_000;
+export const DUEL_TOTAL_MS = DUEL_TRACK_A_MS + DUEL_TRACK_B_MS;
+export const ARTIST_UNIQUE_MS = 25_000;
+export const ROULETTE_TOTAL_MS = 13_000;
+export const ROULETTE_DRINK_SIPS = 4;
+export const ROULETTE_WIN_POINTS = 500;
+export const ROULETTE_LOSE_POINTS = 400;
+export const BLUFF_WRITE_MS = 25_000;
+export const BLUFF_VOTE_MS = 12_000;
+
+export function computeBluffVoteMs(optionsCount: number): number {
+  if (optionsCount >= 7) return 20_000;
+  if (optionsCount >= 5) return 16_000;
+  return BLUFF_VOTE_MS;
+}
+
+export function isSocialRoundType(roundType: RoundType): boolean {
+  return (
+    roundType === 'song_rating' ||
+    roundType === 'song_duel' ||
+    roundType === 'artist_unique_song' ||
+    roundType === 'party_roulette' ||
+    roundType === 'bluff_lyric' ||
+    roundType === 'bluff_title'
+  );
+}
 
 export const YEAR_SLIDER_MIN = 1995;
 export const YEAR_SLIDER_MAX = 2026;
@@ -53,7 +97,10 @@ export const PowerUpTypeSchema = z.enum([
   'spam',
   'hint',
   'options',
-  'fifty_fifty',
+  'mirror',
+  'buddy',
+  'target',
+  'godfather_vote',
 ]);
 export type PowerUpType = z.infer<typeof PowerUpTypeSchema>;
 
@@ -108,6 +155,7 @@ export type RoomPhase = z.infer<typeof RoomPhaseSchema>;
 
 export const RoomSettingsSchema = z.object({
   gameMode: GameModeSchema,
+  partyDrinking: z.boolean().default(true),
   playlistSlugs: z.array(z.string().regex(/^[a-z0-9-]+$/).min(1).max(64)).max(40),
   roundsCount: RoundsCountSchema,
   roundDurationSec: RoundDurationSchema,
@@ -157,6 +205,9 @@ export interface PublicPlayer {
   frozenDurationMs?: number | null;
   hangoverUntil: number | null;
   hangoverByName: string | null;
+  partySipsTaken?: number;
+  partySipsGiven?: number;
+  partyCupPours?: number;
 }
 
 export interface RecentGuesser {
@@ -166,6 +217,128 @@ export interface RecentGuesser {
   timeMs: number;
   points: number;
   isFirst: boolean;
+}
+
+export interface DuelTrackInfo {
+  title: string;
+  artistDisplay: string;
+  coverUrl: string | null;
+  audioUrl?: string;
+  audioOffsetSec: number;
+}
+
+export interface DuelRoundPayload {
+  trackA: DuelTrackInfo;
+  trackB: DuelTrackInfo;
+  switchAtMs: number;
+  voteUnlockAtMs: number;
+  audioStopAtMs: number;
+}
+
+export interface DuelRevealInfo {
+  trackA: { title: string; artistDisplay: string; coverUrl: string | null };
+  trackB: { title: string; artistDisplay: string; coverUrl: string | null };
+  winner: 'A' | 'B' | 'tie';
+  votesA: Array<{
+    playerId: string;
+    playerName: string;
+    avatar: string;
+    pointsEarned: number;
+    doubleVote?: boolean;
+  }>;
+  votesB: Array<{
+    playerId: string;
+    playerName: string;
+    avatar: string;
+    pointsEarned: number;
+    doubleVote?: boolean;
+  }>;
+}
+
+export interface ArtistUniqueEntry {
+  playerId: string;
+  playerName: string;
+  avatar: string;
+  songTitle: string | null;
+  duplicateCount: number; // 0 = no answer, 1 = unique, >=2 = K-way collision
+  timeMs: number | null;
+  pointsEarned: number;
+  godfatherVote?: boolean;
+}
+
+export interface ArtistUniqueRevealInfo {
+  artistName: string;
+  entries: ArtistUniqueEntry[];
+}
+
+export interface RouletteParticipant {
+  playerId: string;
+  playerName: string;
+  avatar: string;
+}
+
+export interface RouletteRoundPayload {
+  mode: 'drinks' | 'points';
+  participants: RouletteParticipant[];
+  giverId: string;
+  drinkerId: string;
+  giveSips: number;
+  drinkSips: number;
+  winPoints?: number;
+  losePoints?: number;
+  spin1EndsAt: number;
+  spin2StartsAt: number;
+  spin2EndsAt: number;
+}
+
+export interface RouletteRevealInfo {
+  mode: 'drinks' | 'points';
+  giverName: string;
+  giverAvatar: string;
+  giveSips: number;
+  drinkerName: string;
+  drinkerAvatar: string;
+  drinkSips: number;
+  winPoints?: number;
+  losePoints?: number;
+  samePerson: boolean;
+}
+
+export type BluffSubPhase = 'listening' | 'writing' | 'preparing' | 'voting';
+
+export interface BluffVoteOption {
+  optionId: string;
+  text: string;
+  isOwn: boolean;
+}
+
+export interface BluffRoundPayload {
+  kind: 'lyric' | 'title';
+  subPhase: BluffSubPhase;
+  promptLine?: string;
+  options?: BluffVoteOption[];
+}
+
+export interface BluffRevealEntry {
+  optionId: string;
+  text: string;
+  isReal: boolean;
+  authorId: string | null;
+  authorName: string | null;
+  authorAvatar: string | null;
+  voters: Array<{
+    playerId: string;
+    playerName: string;
+    avatar: string;
+  }>;
+}
+
+export interface BluffRevealInfo {
+  kind: 'lyric' | 'title';
+  realText: string;
+  entries: BluffRevealEntry[];
+  cutAtSec?: number;
+  revealPlayUntilSec?: number;
 }
 
 export interface PublicRoundState {
@@ -191,6 +364,11 @@ export interface PublicRoundState {
   lyricCutAtMs?: number;
   lyricListening?: boolean;
   yearRange?: { min: number; max: number };
+  displaySong?: { title: string; artistDisplay: string; coverUrl: string | null };
+  duel?: DuelRoundPayload;
+  uniqueArtistName?: string;
+  roulette?: RouletteRoundPayload;
+  bluff?: BluffRoundPayload;
   wrongPenaltyFactor?: number;
   rewardMultiplier?: number;
   recentGuessers: RecentGuesser[];
@@ -209,6 +387,7 @@ export interface RoundPlayerResult {
   rank: number;
   rankDelta: number; // positive = climbed ranks, negative = dropped
   taxNote?: string;
+  godfatherVote?: boolean;
 }
 
 export interface RoundOptionVote {
@@ -253,6 +432,87 @@ export interface LyricRevealInfo {
   guesses: RoundLyricGuess[];
 }
 
+export interface RoundRatingEntry {
+  playerId: string;
+  playerName: string;
+  avatar: string;
+  rating: number;
+  diff: number;
+  pointsEarned: number;
+  doubleWeight?: boolean;
+}
+
+export interface SongRatingRevealInfo {
+  average: number;
+  ratings: RoundRatingEntry[];
+}
+
+export interface PartyCupState {
+  pours: number;
+  targetPours: number;
+  fillPct: number;
+  lastPourByName: string | null;
+}
+
+export interface PartySipTransferNote {
+  fromName: string;
+  sips: number;
+  mirrored?: boolean;
+  viaBuddy?: boolean;
+  viaTarget?: boolean;
+}
+
+export interface PartyRoundPlayerSips {
+  playerId: string;
+  playerName: string;
+  avatar: string;
+  selfSips: number;
+  giftedSips: number;
+  totalDrinkThisRound: number;
+  sipsToGiveTotal: number;
+  sipsRemainingToGive: number;
+  pouredCup: boolean;
+  reason: string;
+  receivedFrom: PartySipTransferNote[];
+  totalSipsTaken: number;
+  totalSipsGiven: number;
+  godfatherVote?: boolean;
+}
+
+export type PartyRevealPhase = 'distributing' | 'revealed';
+
+export interface PartyRevealState {
+  phase: PartyRevealPhase;
+  cup: PartyCupState;
+  pouredByName: string | null;
+  players: PartyRoundPlayerSips[];
+  allDistributed: boolean;
+}
+
+export interface PartyPodiumPlayer {
+  playerId: string;
+  playerName: string;
+  avatar: string;
+  rank: number;
+  sipsTaken: number;
+  selfSips: number;
+  giftedSips: number;
+  sipsGiven: number;
+  cupPours: number;
+  passCount: number;
+  drinksKingCup: boolean;
+}
+
+export type PartyFinaleStage = 'ready' | 'flicker' | 'verdict';
+
+export interface PartyPodiumSummary {
+  cup: PartyCupState;
+  standings: PartyPodiumPlayer[];
+  awards: PodiumAward[];
+  finaleStage: PartyFinaleStage;
+  kingFinalPourByName: string | null;
+}
+
 export interface RoundRevealState {
   roundNumber: number;
   totalRounds: number;
@@ -269,7 +529,14 @@ export interface RoundRevealState {
   optionVotes?: RoundOptionVote[];
   yearGuesses?: RoundYearGuess[];
   lyricReveal?: LyricRevealInfo;
+  ratingReveal?: SongRatingRevealInfo;
+  duelReveal?: DuelRevealInfo;
+  artistUniqueReveal?: ArtistUniqueRevealInfo;
+  rouletteReveal?: RouletteRevealInfo;
+  bluffReveal?: BluffRevealInfo;
   taxEvents?: TaxRevealEvent[];
+  partyReveal?: PartyRevealState;
+  manualAdvance?: boolean;
   revealDurationMs: number;
   nextRoundAt: number;
   isFinalRound: boolean;
@@ -288,6 +555,7 @@ export interface PodiumState {
   awards: PodiumAward[];
   playlistLabel: string;
   roundsPlayed: number;
+  partySummary?: PartyPodiumSummary;
 }
 
 export type GuessStatus = 'correct' | 'close' | 'artist' | 'wrong';
@@ -301,12 +569,18 @@ export interface GuessEvaluation {
 export interface PrivateRoundState {
   revealedHint?: string;
   options?: string[];
-  eliminatedOptions?: string[];
   selectedOption?: string;
   submittedYear?: number;
+  submittedRating?: number;
   submittedLyric?: string;
+  submittedUniqueSongTitle?: string;
+  submittedBluff?: string;
   taxTargetName?: string;
   spamBursts?: SpamBurst[];
+  partyMirrorActive?: boolean;
+  partyTargetName?: string;
+  partyBuddyTargetName?: string;
+  godfatherVoteActive?: boolean;
   usedPowerUpThisRound: boolean;
 }
 
@@ -319,6 +593,7 @@ export interface PublicRoomSnapshot {
   round: PublicRoundState | null;
   reveal: RoundRevealState | null;
   podium: PodiumState | null;
+  partyCup?: PartyCupState;
   privateState: PrivateRoundState;
   serverNow: number;
 }
@@ -358,6 +633,22 @@ export const SubmitOptionPayloadSchema = z.object({
 
 export const SubmitYearPayloadSchema = z.object({
   year: z.number().int().min(YEAR_SLIDER_MIN).max(YEAR_SLIDER_MAX),
+});
+
+export const SubmitRatingPayloadSchema = z.object({
+  rating: z.number().int().min(SONG_RATING_MIN).max(SONG_RATING_MAX),
+});
+
+export const DistributeSipsPayloadSchema = z.object({
+  allocations: z
+    .array(
+      z.object({
+        targetPlayerId: z.string().min(1).max(64),
+        sips: z.number().int().min(1).max(30),
+      })
+    )
+    .min(1)
+    .max(24),
 });
 
 export const KickPlayerPayloadSchema = z.object({

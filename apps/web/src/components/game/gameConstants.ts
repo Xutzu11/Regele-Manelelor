@@ -1,7 +1,20 @@
-import { Calendar, ListChecks, Mic, Music, Quote, Scale, Zap } from 'lucide-react';
+import {
+  Calendar,
+  Dices,
+  Flame,
+  ListChecks,
+  Mic,
+  Music,
+  Quote,
+  Scale,
+  Star,
+  Swords,
+  VenetianMask,
+  Zap,
+} from 'lucide-react';
 import type { RoundType } from '@regele/shared';
 
-export type SabotageType = 'freeze' | 'hangover' | 'tax' | 'spam';
+export type SabotageType = 'freeze' | 'hangover' | 'tax' | 'spam' | 'buddy' | 'target';
 
 export interface ActiveSpamPopup {
   id: string;
@@ -87,6 +100,22 @@ export const SABOTAGE_META: Record<
     accentBg: 'bg-rose-950/40',
     accentPill: 'bg-rose-400/20 text-rose-200',
   },
+  buddy: {
+    title: 'Frăție',
+    pickerTitle: 'FRĂȚIE · ALEGE PARTENERUL',
+    ctaLabel: 'Alege',
+    accentBorder: 'border-amber-400/40 hover:border-amber-300',
+    accentBg: 'bg-amber-950/40',
+    accentPill: 'bg-amber-400/20 text-amber-200',
+  },
+  target: {
+    title: 'Țintă Vie',
+    pickerTitle: 'ȚINTĂ VIE · ALEGE RIVALUL',
+    ctaLabel: 'Marchează',
+    accentBorder: 'border-rose-400/45 hover:border-rose-300',
+    accentBg: 'bg-rose-950/40',
+    accentPill: 'bg-rose-400/20 text-rose-200',
+  },
 };
 
 export function getRoundChallengeMeta(roundType: RoundType) {
@@ -105,6 +134,26 @@ export function getRoundChallengeMeta(roundType: RoundType) {
       return { title: 'Rundă Fulger', placeholder: '', Icon: Zap };
     case 'lyric_complete':
       return { title: 'Continuă Versul', placeholder: 'Scrie continuarea versului...', Icon: Quote };
+    case 'song_rating':
+      return { title: 'Nota Manelei', placeholder: '', Icon: Star };
+    case 'song_duel':
+      return { title: 'Duelul Manelelor', placeholder: '', Icon: Swords };
+    case 'artist_unique_song':
+      return { title: 'Numește o Manea', placeholder: 'Scrie o manea a artistului...', Icon: Flame };
+    case 'party_roulette':
+      return { title: 'Ruleta Norocului', placeholder: '', Icon: Dices };
+    case 'bluff_lyric':
+      return {
+        title: 'Versul Fals',
+        placeholder: 'Inventează o continuare credibilă...',
+        Icon: VenetianMask,
+      };
+    case 'bluff_title':
+      return {
+        title: 'Titlul Fals',
+        placeholder: 'Inventează un titlu fals de manea...',
+        Icon: VenetianMask,
+      };
     case 'song_classic':
     default:
       return { title: 'Ghicește Piesa', placeholder: 'Numele piesei...', Icon: Music };

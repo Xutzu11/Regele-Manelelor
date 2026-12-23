@@ -3,23 +3,26 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   Check,
+  CircleHelp,
   Copy,
   Crown,
+  Disc3,
   Flame,
   Headphones,
-  Keyboard,
-  ListChecks,
   LogOut,
+  PartyPopper,
   Play,
   QrCode,
   Scale,
-  Shuffle,
   Volume2,
+  Wine,
+  WineOff,
   X,
   Zap,
 } from 'lucide-react';
 import {
   computeStartingTokens,
+  getMaxPlayersForMode,
   type Difficulty,
   type GameMode,
   type PlaylistSummary,
@@ -28,6 +31,7 @@ import {
   type RoundsCount,
 } from '@regele/shared';
 import { GoldCrownLogo } from './GoldCrownLogo.js';
+import { HowToPlayModal } from './HowToPlayModal.js';
 import { PlayerAvatar } from './PlayerAvatar.js';
 import { PlaylistIcon } from './RoyalIcons.js';
 import { copyTextToClipboard } from '../lib/formatters.js';
@@ -60,20 +64,9 @@ const GAME_MODES: Array<{
   description: ReactNode;
 }> = [
   {
-    id: 'simple',
-    label: 'Simplu',
-    Icon: ListChecks,
-    description: (
-      <>
-        Alege <span className="font-bold text-[#FCE38A]">numele piesei</span> din{' '}
-        <span className="font-bold text-[#FCE38A]">4 variante</span>.
-      </>
-    ),
-  },
-  {
     id: 'classic',
     label: 'Clasic',
-    Icon: Keyboard,
+    Icon: Disc3,
     description: (
       <>
         Ghicește <span className="font-bold text-[#FCE38A]">numele piesei</span> și folosește
@@ -83,15 +76,28 @@ const GAME_MODES: Array<{
   },
   {
     id: 'chaotic',
-    label: 'Haotic',
-    Icon: Shuffle,
+    label: 'Suprem',
+    Icon: Crown,
     description: (
       <>
-        Fiecare rundă e o <span className="font-bold text-[#FCE38A]">surpriză</span> — ghicește{' '}
+        Fiecare rundă e o <span className="font-bold text-[#FCE38A]">surpriză</span>: ghicește{' '}
         <span className="font-bold text-[#FCE38A]">piesa</span>,{' '}
         <span className="font-bold text-[#FCE38A]">artistul</span>,{' '}
-        <span className="font-bold text-[#FCE38A]">anul</span> și descoperă{' '}
-        <span className="font-bold text-[#FCE38A]">provocări speciale</span>.
+        <span className="font-bold text-[#FCE38A]">versul</span> sau{' '}
+        <span className="font-bold text-[#FCE38A]">anul</span>.
+      </>
+    ),
+  },
+  {
+    id: 'party',
+    label: 'Party',
+    Icon: PartyPopper,
+    description: (
+      <>
+        Runde <span className="font-bold text-[#FCE38A]">muzicale</span> și{' '}
+        <span className="font-bold text-[#FCE38A]">sociale</span>:{' '}
+        <span className="font-bold text-[#FCE38A]">dă guri</span> și umple{' '}
+        <span className="font-bold text-[#FCE38A]">Paharul Regelui</span>!
       </>
     ),
   },
@@ -109,6 +115,7 @@ export function LobbyScreen({
 }: LobbyScreenProps) {
   const [copied, setCopied] = useState(false);
   const [showQr, setShowQr] = useState(false);
+  const [howToPlayOpen, setHowToPlayOpen] = useState(false);
   const [catFilter, setCatFilter] = useState(() => {
     const slugs = room.settings.playlistSlugs;
     if (!slugs.length || slugs.includes('toate-piesele')) return 'all';
@@ -122,6 +129,8 @@ export function LobbyScreen({
   const self = room.players.find((p) => p.id === room.selfPlayerId);
   const isHost = Boolean(self?.isHost);
   const { settings } = room;
+  const maxPlayers = getMaxPlayersForMode(settings.gameMode ?? 'classic');
+  const tooManyPlayers = room.players.length > maxPlayers;
 
   // Keep non-host players' visible album category tab synced in real time with Host's selection
   useEffect(() => {
@@ -207,15 +216,28 @@ export function LobbyScreen({
       {/* Minimal Top Bar */}
       <div className="mb-4 flex items-center justify-between pr-12">
         <GoldCrownLogo compact />
-        <button
-          type="button"
-          onClick={onLeaveRoom}
-          className="flex h-9 items-center gap-1.5 rounded-xl border border-white/10 bg-black/30 px-3 text-xs font-semibold text-[#C8B998]/80 hover:border-rose-400/40 hover:text-rose-300"
-        >
-          <LogOut className="h-3.5 w-3.5" />
-          Ieși
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setHowToPlayOpen(true)}
+            title="Cum se joacă?"
+            aria-label="Cum se joacă?"
+            className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#F5C542]/28 bg-black/30 text-[#FCE38A]/85 transition-colors hover:border-[#F5C542]/60 hover:text-[#FFF4C2] active:scale-95"
+          >
+            <CircleHelp className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={onLeaveRoom}
+            className="flex h-9 items-center gap-1.5 rounded-xl border border-white/10 bg-black/30 px-3 text-xs font-semibold text-[#C8B998]/80 hover:border-rose-400/40 hover:text-rose-300"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            Ieși
+          </button>
+        </div>
       </div>
+
+      <HowToPlayModal open={howToPlayOpen} onClose={() => setHowToPlayOpen(false)} />
 
       {/* Unified Room Code + Players Card */}
       <div className="card-royal-glow mb-4 rounded-3xl p-4">
@@ -275,6 +297,16 @@ export function LobbyScreen({
 
         {/* Compact Players Strip */}
         <div className="mt-3.5 border-t border-[#F5C542]/15 pt-3">
+          <div className="mb-2 flex items-center justify-between text-[11px] font-bold">
+            <span className="uppercase tracking-wider text-[#E6D5A9]/70">Jucători</span>
+            <span
+              className={`tabular-nums ${
+                tooManyPlayers ? 'text-rose-300' : 'text-[#FCE38A]/80'
+              }`}
+            >
+              {room.players.length}/{maxPlayers}
+            </span>
+          </div>
           <div className="flex flex-wrap items-center gap-1.5">
             {room.players.map((p) => (
               <span
@@ -312,7 +344,7 @@ export function LobbyScreen({
 
       {/* Streamlined Settings Card (Only Essentials) */}
       <div className="card-royal mb-4 rounded-3xl p-4 space-y-4">
-        {/* Row 0: Game Mode Selector (Simplu / Clasic / Haotic) + Integrated Caption */}
+        {/* Row 0: Game Mode Selector (Clasic / Suprem / Party) + Integrated Caption & Party Toggle */}
         <div>
           <span className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-[#E6D5A9]/75">
             Mod Joc
@@ -339,13 +371,82 @@ export function LobbyScreen({
                 );
               })}
             </div>
-            <p className="mt-1 flex min-h-[2.75rem] items-center justify-center border-t border-white/[0.06] px-2 py-1.5 text-center text-[11.5px] sm:text-xs font-medium leading-snug text-balance text-[#D8C9A4]/75">
-              <span>
-                {(
-                  GAME_MODES.find((m) => m.id === (settings.gameMode ?? 'classic')) ?? GAME_MODES[1]
-                ).description}
-              </span>
-            </p>
+            <div
+              className={`mt-1 flex min-h-[2.75rem] items-center border-t border-white/[0.06] px-2 py-1.5 ${
+                settings.gameMode === 'party' ? 'justify-between gap-2.5' : 'justify-center'
+              }`}
+            >
+              <p
+                className={`font-medium leading-snug text-[#D8C9A4]/75 ${
+                  settings.gameMode === 'party'
+                    ? 'text-left text-[11px] sm:text-xs'
+                    : 'text-center text-[11.5px] sm:text-xs text-balance'
+                }`}
+              >
+                {settings.gameMode === 'party' && settings.partyDrinking === false ? (
+                  <>
+                    Distracție la masă cu runde{' '}
+                    <span className="font-bold text-[#FCE38A]">muzicale</span> și{' '}
+                    <span className="font-bold text-[#FCE38A]">sociale</span>,{' '}
+                    <span className="font-bold text-[#FCE38A]">fără alcool</span>.
+                  </>
+                ) : (
+                  (
+                    GAME_MODES.find((m) => m.id === (settings.gameMode ?? 'classic')) ??
+                    GAME_MODES[0]
+                  ).description
+                )}
+              </p>
+              {settings.gameMode === 'party' && (
+                <div
+                  role="group"
+                  aria-label="Cu alcool sau fără alcool"
+                  className="relative grid shrink-0 grid-cols-2 rounded-xl border border-white/10 bg-black/55 p-0.5"
+                >
+                  <motion.span
+                    aria-hidden="true"
+                    initial={false}
+                    animate={{ x: settings.partyDrinking !== false ? 0 : '100%' }}
+                    transition={{ type: 'spring', stiffness: 520, damping: 36 }}
+                    className={`pointer-events-none absolute top-0.5 left-0.5 h-[calc(100%-4px)] w-[calc(50%-2px)] rounded-[10px] border shadow-sm transition-colors duration-200 ${
+                      settings.partyDrinking !== false
+                        ? 'border-[#F5C542]/55 bg-[#F5C542]/24 shadow-[#F5C542]/20'
+                        : 'border-emerald-400/50 bg-emerald-500/20 shadow-emerald-400/15'
+                    }`}
+                  />
+                  <button
+                    type="button"
+                    disabled={!isHost}
+                    title="Cu alcool"
+                    aria-label="Cu alcool"
+                    aria-pressed={settings.partyDrinking !== false}
+                    onClick={() => onUpdateSettings({ partyDrinking: true })}
+                    className={`relative z-10 flex h-8 w-8 items-center justify-center rounded-[10px] transition-colors ${
+                      settings.partyDrinking !== false
+                        ? 'text-[#FCE38A]'
+                        : 'text-[#C8B998]/45 hover:text-[#FBF7EE]'
+                    }`}
+                  >
+                    <Wine className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!isHost}
+                    title="Fără alcool"
+                    aria-label="Fără alcool"
+                    aria-pressed={settings.partyDrinking === false}
+                    onClick={() => onUpdateSettings({ partyDrinking: false })}
+                    className={`relative z-10 flex h-8 w-8 items-center justify-center rounded-[10px] transition-colors ${
+                      settings.partyDrinking === false
+                        ? 'text-emerald-300'
+                        : 'text-[#C8B998]/45 hover:text-[#FBF7EE]'
+                    }`}
+                  >
+                    <WineOff className="h-4 w-4" />
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
@@ -590,9 +691,11 @@ export function LobbyScreen({
         </div>
       </div>
 
-      {error && (
+      {(error || tooManyPlayers) && (
         <div className="mb-3 rounded-2xl border border-rose-500/40 bg-rose-950/60 px-4 py-2.5 text-center text-xs font-semibold text-rose-200">
-          {error}
+          {tooManyPlayers
+            ? `Modul Party suportă maxim ${maxPlayers} jucători. Scoate ${room.players.length - maxPlayers} sau schimbă modul!`
+            : error}
         </div>
       )}
 
@@ -602,7 +705,7 @@ export function LobbyScreen({
           {isHost ? (
             <button
               type="button"
-              disabled={starting || settings.playlistSlugs.length === 0}
+              disabled={starting || settings.playlistSlugs.length === 0 || tooManyPlayers}
               onClick={() => {
                 unlockMobileAudio();
                 sfx.unlock();

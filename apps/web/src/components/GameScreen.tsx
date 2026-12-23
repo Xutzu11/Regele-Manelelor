@@ -5,17 +5,24 @@ import {
   CheckCircle2,
   Coins,
   Crown,
+  Disc3,
   Flag,
   Headphones,
   Lock,
   Minus,
   Plus,
   Send,
+  Shield,
   Square,
+  Star,
+  Swords,
+  Vote,
   XCircle,
   Zap,
 } from 'lucide-react';
 import {
+  BLUFF_WRITE_MS,
+  isSocialRoundType,
   LYRIC_ANSWER_MS,
   YEAR_SLIDER_MAX,
   YEAR_SLIDER_MIN,
@@ -36,6 +43,13 @@ import {
 } from './game/gameConstants.js';
 import { SabotageOverlays } from './game/SabotageOverlays.js';
 import { PowerUpSheet } from './game/PowerUpSheet.js';
+import {
+  BluffShufflingStage,
+  BluffVoteCard,
+  RouletteWheelStage,
+  SongDuelCard,
+  SongRatingCard,
+} from './game/SocialRoundCards.js';
 
 interface GameScreenProps {
   room: PublicRoomSnapshot;
@@ -45,6 +59,7 @@ interface GameScreenProps {
   onUsePowerUp: (type: PowerUpType, targetPlayerId?: string) => void;
   onSubmitOption: (option: string) => void;
   onSubmitYear: (year: number) => void;
+  onSubmitRating: (rating: number) => void;
   onGiveUp: () => void;
   onEndGame: () => void;
 }
@@ -57,11 +72,13 @@ export function GameScreen({
   onUsePowerUp,
   onSubmitOption,
   onSubmitYear,
+  onSubmitRating,
   onGiveUp,
   onEndGame,
 }: GameScreenProps) {
   const [guessText, setGuessText] = useState('');
   const [selectedYear, setSelectedYear] = useState(2012);
+  const [selectedRating, setSelectedRating] = useState(5);
   const [nowMs, setNowMs] = useState(() => Date.now() + clockOffsetMs);
   const [powerUpOpen, setPowerUpOpen] = useState(false);
   const [targetPickerType, setTargetPickerType] = useState<SabotageType | null>(null);
@@ -116,6 +133,7 @@ export function GameScreen({
   useEffect(() => {
     setGuessText('');
     setSelectedYear(2012);
+    setSelectedRating(5);
     setPowerUpOpen(false);
     setTargetPickerType(null);
     setActiveSpamPopups([]);
@@ -258,6 +276,8 @@ export function GameScreen({
     } else if (
       room.phase === 'playing' &&
       !isHungover &&
+      round?.roundType !== 'party_roulette' &&
+      round?.bluff?.subPhase !== 'preparing' &&
       remainingPlayingSec <= 5 &&
       remainingPlayingSec >= 1
     ) {
@@ -266,14 +286,14 @@ export function GameScreen({
         sfx.playTick(true);
       }
     }
-  }, [room.phase, countdownSec, remainingPlayingSec, isHungover]);
+  }, [room.phase, countdownSec, remainingPlayingSec, isHungover, round?.roundType, round?.bluff?.subPhase]);
 
   const progressRatio = useMemo(() => {
     if (!round?.durationMs) return 1;
     return Math.max(0, Math.min(1, remainingPlayingMs / round.durationMs));
   }, [remainingPlayingMs, round?.durationMs]);
 
-  // All active rivals can be targeted (including already-frozen/hungover rivals so durations stack cleanly!)
+  // Active rivals for disruption sabotages (Sechestru, Mahmureală, Taxă, Fără Număr!)
   const targetableRivals = useMemo(
     () =>
       room.players.filter(
@@ -283,6 +303,12 @@ export function GameScreen({
           !p.hasGuessedCurrent &&
           !p.lockedOutCurrent
       ),
+    [room.players, room.selfPlayerId]
+  );
+
+  // All connected rivals for Party drinking secret abilities (Frăție, Țintă Vie — resolve at Reveal!)
+  const partyAllRivals = useMemo(
+    () => room.players.filter((p) => p.id !== room.selfPlayerId && p.isConnected),
     [room.players, room.selfPlayerId]
   );
 
@@ -300,8 +326,17 @@ export function GameScreen({
     () => room.players.filter((p) => p.hasGuessedCurrent).length,
     [room.players]
   );
+  const answeredCount = useMemo(
+    () => room.players.filter((p) => p.isConnected && (p.hasGuessedCurrent || p.lockedOutCurrent)).length,
+    [room.players]
+  );
 
-  const isLyricRound = round?.roundType === 'lyric_complete';
+  const isBluffRound =
+    round?.roundType === 'bluff_lyric' || round?.roundType === 'bluff_title';
+  const bluffSubPhase = round?.bluff?.subPhase;
+  const isLyricRound =
+    round?.roundType === 'lyric_complete' ||
+    (round?.roundType === 'bluff_lyric' && bluffSubPhase !== 'voting' && bluffSubPhase !== 'preparing');
   const isLyricListening = Boolean(isLyricRound && round?.lyricListening);
   const isLyricAnswering = Boolean(isLyricRound && room.phase === 'playing' && !round?.lyricListening);
   const isFlashRoundEarly = round?.roundType === 'flash_options';
@@ -314,6 +349,8 @@ export function GameScreen({
     modeHasPowerUps &&
     !isFlashListeningEarly &&
     !isLyricListening &&
+    round?.roundType !== 'party_roulette' &&
+    bluffSubPhase !== 'preparing' &&
     Boolean(self && self.tokensLeft > 0) &&
     !self?.hasGuessedCurrent &&
     !self?.lockedOutCurrent &&
@@ -339,28 +376,38 @@ export function GameScreen({
     }
   }, [isLyricRound, room.phase, isLyricListening]);
 
-  // Auto-submit whatever the player has typed right as the 15s lyric timer expires
+  // Auto-submit whatever the player has typed right as the lyric / bluff writing timer expires
   useEffect(() => {
-    if (!isLyricAnswering || lyricAutoSubmittedRef.current || isFrozen) return;
+    const canAutoSubmitLyric = round?.roundType === 'lyric_complete' && isLyricAnswering;
+    const canAutoSubmitBluff = isBluffRound && bluffSubPhase === 'writing';
+    if ((!canAutoSubmitLyric && !canAutoSubmitBluff) || lyricAutoSubmittedRef.current || isFrozen) {
+      return;
+    }
     if (
       self?.hasGuessedCurrent ||
       self?.lockedOutCurrent ||
-      room.privateState.submittedLyric !== undefined
+      room.privateState.submittedLyric !== undefined ||
+      room.privateState.submittedBluff !== undefined
     ) {
       return;
     }
-    if (remainingPlayingMs <= 220 && guessText.trim().length > 0) {
+    const minChars = canAutoSubmitBluff ? 2 : 1;
+    if (remainingPlayingMs <= 260 && guessText.trim().length >= minChars) {
       lyricAutoSubmittedRef.current = true;
       onSubmitGuess(guessText.trim());
     }
   }, [
+    round?.roundType,
     isLyricAnswering,
+    isBluffRound,
+    bluffSubPhase,
     isFrozen,
     remainingPlayingMs,
     guessText,
     self?.hasGuessedCurrent,
     self?.lockedOutCurrent,
     room.privateState.submittedLyric,
+    room.privateState.submittedBluff,
     onSubmitGuess,
   ]);
 
@@ -370,7 +417,9 @@ export function GameScreen({
     if (!cleaned || isFrozen || self?.hasGuessedCurrent || self?.lockedOutCurrent) return;
     if (isLyricRound) {
       if (isLyricListening) return;
-      lyricAutoSubmittedRef.current = true;
+      if (round?.roundType === 'lyric_complete') {
+        lyricAutoSubmittedRef.current = true;
+      }
     }
     onSubmitGuess(cleaned);
   };
@@ -378,23 +427,29 @@ export function GameScreen({
   if (!round || !self) return null;
 
   const roundType: RoundType = round.roundType ?? 'song_classic';
+  const isPartyDrinking =
+    room.settings.gameMode === 'party' && room.settings.partyDrinking !== false;
   const challengeMeta = getRoundChallengeMeta(roundType);
   const ChallengeIcon = challengeMeta.Icon;
-  const isChaoticMode = room.settings.gameMode === 'chaotic';
+  const isChaoticMode = room.settings.gameMode === 'chaotic' || room.settings.gameMode === 'party';
+
+  const isBluffPreparing = Boolean(isBluffRound && bluffSubPhase === 'preparing');
 
   const urgent =
     room.phase === 'playing' &&
     !isHungover &&
     !isLyricListening &&
+    !isBluffPreparing &&
     remainingPlayingSec <= 5;
   const ringRadius = 56;
   const ringCircumference = 2 * Math.PI * ringRadius;
   const dashOffset = isHungover ? 0 : ringCircumference * (1 - progressRatio);
 
-  // Two-zone ring geometry for Continuă Versul: gold listening arc -> glowing cut line -> rose 15s typing arc
+  // Two-zone ring geometry for Continuă Versul / Versul Fals: gold listening arc -> glowing cut line -> rose typing arc
+  const lyricPhaseAnswerMs = roundType === 'bluff_lyric' ? BLUFF_WRITE_MS : LYRIC_ANSWER_MS;
   const lyricCutRatio =
     isLyricRound && round.durationMs > 0
-      ? Math.max(0.15, Math.min(0.85, LYRIC_ANSWER_MS / round.durationMs))
+      ? Math.max(0.15, Math.min(0.85, lyricPhaseAnswerMs / round.durationMs))
       : 0;
   const lyricCutAngleRad = lyricCutRatio * 2 * Math.PI;
   const lyricCutX1 = 64 + (ringRadius - 6.5) * Math.cos(lyricCutAngleRad);
@@ -407,6 +462,9 @@ export function GameScreen({
   const options = room.privateState.options ?? round.options;
   const isTrueFalse = roundType === 'true_false';
   const isYearSlider = roundType === 'year_slider';
+  const isSongRating = roundType === 'song_rating';
+  const isSongDuel = roundType === 'song_duel';
+  const isPartyRoulette = roundType === 'party_roulette';
   const isFlashRound = roundType === 'flash_options';
   const isFlashListening = Boolean(isFlashRound && round.flashListening);
   const isFlashSilentAnswer = Boolean(isFlashRound && !round.flashListening);
@@ -467,6 +525,70 @@ export function GameScreen({
 
   const renderActiveControls = (isGhost: boolean) => {
     const cardSurface = isGhost ? 'drunk-ghost-card' : 'card-royal-glow';
+
+    if (isBluffRound && bluffSubPhase === 'voting' && round.bluff?.options) {
+      return (
+        <BluffVoteCard
+          cardSurface={cardSurface}
+          kind={round.bluff.kind}
+          promptLine={round.bluff.promptLine}
+          options={round.bluff.options}
+          onVote={onSubmitOption}
+          isGhost={isGhost}
+          isFrozen={isFrozen}
+          isHungover={isHungover}
+          modeHasPowerUps={modeHasPowerUps}
+          canUsePowerUp={canUsePowerUp}
+          tokensLeft={self.tokensLeft}
+          onOpenPowerUps={() => {
+            setTargetPickerType(null);
+            setPowerUpOpen(true);
+          }}
+        />
+      );
+    }
+
+    if (isSongDuel && round.duel) {
+      return (
+        <SongDuelCard
+          cardSurface={cardSurface}
+          duel={round.duel}
+          syncedNowMs={effectiveNow}
+          onVote={onSubmitOption}
+          isGhost={isGhost}
+          isFrozen={isFrozen}
+          isHungover={isHungover}
+          modeHasPowerUps={modeHasPowerUps}
+          canUsePowerUp={canUsePowerUp}
+          tokensLeft={self.tokensLeft}
+          onOpenPowerUps={() => {
+            setTargetPickerType(null);
+            setPowerUpOpen(true);
+          }}
+        />
+      );
+    }
+
+    if (isSongRating) {
+      return (
+        <SongRatingCard
+          cardSurface={cardSurface}
+          rating={selectedRating}
+          onChangeRating={setSelectedRating}
+          onSubmitRating={onSubmitRating}
+          isGhost={isGhost}
+          isFrozen={isFrozen}
+          isHungover={isHungover}
+          modeHasPowerUps={modeHasPowerUps}
+          canUsePowerUp={canUsePowerUp}
+          tokensLeft={self.tokensLeft}
+          onOpenPowerUps={() => {
+            setTargetPickerType(null);
+            setPowerUpOpen(true);
+          }}
+        />
+      );
+    }
 
     if (isYearSlider) {
       return (
@@ -681,40 +803,27 @@ export function GameScreen({
             </div>
           )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 sm:gap-2">
-            {options.map((opt, idx) => {
-              const isEliminated = Boolean(room.privateState.eliminatedOptions?.includes(opt));
-              return (
-                <button
-                  key={opt}
-                  type="button"
-                  tabIndex={isGhost || isEliminated ? -1 : undefined}
-                  disabled={isEliminated || (!isGhost && isFrozen)}
-                  onClick={isGhost || isEliminated ? undefined : () => onSubmitOption(opt)}
-                  className={`flex items-center gap-2.5 rounded-2xl border px-3 py-2.5 text-left text-xs sm:text-sm font-bold transition-all ${
-                    isEliminated
-                      ? 'border-white/8 bg-black/20 text-[#C8B998]/35 line-through opacity-35 cursor-not-allowed'
-                      : 'border-[#F5C542]/38 bg-black/50 text-[#FBF7EE] hover:border-[#F5C542] hover:bg-[#F5C542]/15 active:scale-[0.98]'
+            {options.map((opt, idx) => (
+              <button
+                key={opt}
+                type="button"
+                tabIndex={isGhost ? -1 : undefined}
+                disabled={!isGhost && isFrozen}
+                onClick={isGhost ? undefined : () => onSubmitOption(opt)}
+                className="flex items-center gap-2.5 rounded-2xl border border-[#F5C542]/38 bg-black/50 px-3 py-2.5 text-left text-xs sm:text-sm font-bold text-[#FBF7EE] transition-all hover:border-[#F5C542] hover:bg-[#F5C542]/15 active:scale-[0.98]"
+              >
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#F5C542]/20 text-xs font-extrabold text-[#FCE38A]">
+                  {String.fromCharCode(65 + idx)}
+                </span>
+                <span
+                  className={`line-clamp-2 leading-tight transition-all ${
+                    isHungover ? 'blur-[8.5px] select-none' : ''
                   }`}
                 >
-                  <span
-                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-xs font-extrabold ${
-                      isEliminated
-                        ? 'bg-white/5 text-[#C8B998]/35'
-                        : 'bg-[#F5C542]/20 text-[#FCE38A]'
-                    }`}
-                  >
-                    {String.fromCharCode(65 + idx)}
-                  </span>
-                  <span
-                    className={`line-clamp-2 leading-tight transition-all ${
-                      isHungover && !isEliminated ? 'blur-[8.5px] select-none' : ''
-                    }`}
-                  >
-                    {opt}
-                  </span>
-                </button>
-              );
-            })}
+                  {opt}
+                </span>
+              </button>
+            ))}
 
             <button
               type="button"
@@ -861,19 +970,21 @@ export function GameScreen({
           </form>
         )}
 
-        {/* Discreet Give-Up Trigger */}
-        <div className="flex justify-center pt-0.5">
-          <button
-            type="button"
-            tabIndex={isGhost ? -1 : undefined}
-            disabled={!isGhost && isFrozen}
-            onClick={isGhost ? undefined : onGiveUp}
-            className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold text-[#C8B998]/65 transition-colors hover:bg-white/5 hover:text-[#FCE38A] disabled:opacity-40"
-          >
-            <Flag className="h-3.5 w-3.5" />
-            Nu știu
-          </button>
-        </div>
+        {/* Discreet Give-Up Trigger (hidden on all social & bluff rounds — nothing to pass!) */}
+        {!isSocialRoundType(roundType) && (
+          <div className="flex justify-center pt-0.5">
+            <button
+              type="button"
+              tabIndex={isGhost ? -1 : undefined}
+              disabled={!isGhost && isFrozen}
+              onClick={isGhost ? undefined : onGiveUp}
+              className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold text-[#C8B998]/65 transition-colors hover:bg-white/5 hover:text-[#FCE38A] disabled:opacity-40"
+            >
+              <Flag className="h-3.5 w-3.5" />
+              Nu știu
+            </button>
+          </div>
+        )}
       </div>
     );
   };
@@ -978,7 +1089,9 @@ export function GameScreen({
           </span>
           <span className="flex h-9 items-center rounded-xl border border-white/10 bg-black/40 px-3 text-xs sm:text-sm font-bold text-[#E6D5A9]">
             <span className={isHungover ? 'blur-[5px] select-none transition-all' : ''}>
-              #{selfRank} · {self.score.toLocaleString('ro-RO')}
+              {isPartyDrinking
+                ? `${self.partySipsTaken ?? 0} ${(self.partySipsTaken ?? 0) === 1 ? 'gură' : 'guri'}`
+                : `#${selfRank} · ${self.score.toLocaleString('ro-RO')}`}
             </span>
           </span>
         </div>
@@ -1026,11 +1139,38 @@ export function GameScreen({
                 </span>
               </span>
             )}
+            {room.privateState.partyMirrorActive && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-cyan-400/50 bg-cyan-950/60 px-2.5 py-1 text-[11px] font-extrabold text-cyan-200">
+                <Shield className="h-3 w-3" />
+                Deochi
+              </span>
+            )}
+            {room.privateState.partyTargetName && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-rose-400/55 bg-rose-950/60 px-2.5 py-1 text-[11px] font-extrabold text-rose-200">
+                Țintă: {room.privateState.partyTargetName}
+              </span>
+            )}
+            {room.privateState.partyBuddyTargetName && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/50 bg-amber-950/60 px-2.5 py-1 text-[11px] font-extrabold text-amber-200">
+                Frăție: {room.privateState.partyBuddyTargetName}
+              </span>
+            )}
+            {room.privateState.godfatherVoteActive && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-[#F5C542]/60 bg-[#F5C542]/18 px-2.5 py-1 text-[11px] font-extrabold text-[#FFF4C2]">
+                Vot de Naș ×2
+              </span>
+            )}
           </motion.div>
         )}
 
+        {isPartyRoulette && round.roulette ? (
+          <RouletteWheelStage roulette={round.roulette} syncedNowMs={effectiveNow} />
+        ) : isBluffPreparing ? (
+          <BluffShufflingStage />
+        ) : (
+        <>
         <div
-          className={`${options || isYearSlider ? 'vinyl-stage-options' : 'vinyl-stage'} relative flex items-center justify-center`}
+          className={`${options || isYearSlider || isSongRating || isSongDuel || (isBluffRound && bluffSubPhase === 'voting') ? 'vinyl-stage-options' : 'vinyl-stage'} relative flex items-center justify-center`}
         >
           {/* SVG Circular Countdown Ring — two-zone ring + glowing cut line for Continuă Versul! */}
           <svg
@@ -1195,17 +1335,97 @@ export function GameScreen({
             />
           ))}
         </div>
-
-        {/* Live Round Progress Counter */}
-        {connectedPlayersCount > 1 && (
-          <div
-            className={`mt-2 text-[11px] font-bold tracking-wide text-[#E6D5A9]/70 transition-all ${
-              isHungover ? 'blur-[5px] select-none' : ''
-            }`}
-          >
-            {guessedCount}/{connectedPlayersCount} au ghicit
-          </div>
+        </>
         )}
+
+        {/* Song Title Banner for Nota Manelei */}
+        {round.displaySong && (
+          <motion.div
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="mt-2.5 flex max-w-sm items-center gap-2.5 rounded-2xl border border-[#F5C542]/30 bg-black/50 px-3 py-2"
+          >
+            {round.displaySong.coverUrl ? (
+              <img
+                src={round.displaySong.coverUrl}
+                alt={round.displaySong.title}
+                className="h-10 w-10 shrink-0 rounded-xl border border-[#F5C542]/40 object-cover"
+              />
+            ) : (
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#F5C542]/35 bg-black/60">
+                <Disc3 className="h-5 w-5 text-[#F5C542]" />
+              </div>
+            )}
+            <div className="min-w-0 text-left">
+              <div className="truncate text-xs sm:text-sm font-extrabold text-[#FBF7EE]">
+                {round.displaySong.title}
+              </div>
+              <div className="truncate text-[11px] font-semibold text-[#FCE38A]/85">
+                {round.displaySong.artistDisplay}
+              </div>
+            </div>
+          </motion.div>
+        )}
+
+        {/* Prompt Banner for Numește o Manea de la [Artist] */}
+        {round.uniqueArtistName && (
+          <motion.div
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="mt-2.5 w-full max-w-sm rounded-2xl border border-[#F5C542]/45 bg-[#1B1030]/85 px-4 py-2.5 text-center shadow-[0_0_24px_rgba(245,197,66,0.16)]"
+          >
+            <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#E6D5A9]/75">
+              Numește o manea de la
+            </div>
+            <div
+              className={`mt-0.5 font-royal text-xl sm:text-2xl font-black text-gold-24k ${
+                isHungover ? 'blur-[8px] select-none' : ''
+              }`}
+            >
+              {round.uniqueArtistName}
+            </div>
+            <p className="mt-1 text-[11px] font-semibold text-[#D8C9A4]/80">
+              Încearcă să alegi o manea diferită de ceilalți jucători!
+            </p>
+          </motion.div>
+        )}
+
+        {/* Bluff Write Prompt Subtitle */}
+        {isBluffRound && bluffSubPhase === 'writing' && (
+          <motion.div
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="mt-2 rounded-full border border-[#F5C542]/35 bg-black/45 px-3.5 py-1 text-center text-[11px] font-bold text-[#FCE38A]"
+          >
+            {round.bluff?.kind === 'lyric'
+              ? 'Inventează o continuare falsă care să-i păcălească pe ceilalți!'
+              : 'Inventează un titlu fals care să-i păcălească pe ceilalți!'}
+          </motion.div>
+        )}
+
+        {/* Live Round Progress Counter (hidden on Roulette & listen-only sub-phases; accurate verb per round!) */}
+        {connectedPlayersCount > 1 &&
+          !isPartyRoulette &&
+          !isFlashListening &&
+          !isLyricListening &&
+          !(isBluffRound && (bluffSubPhase === 'listening' || bluffSubPhase === 'preparing')) &&
+          !(isSongDuel && round.duel && effectiveNow < round.duel.voteUnlockAtMs) && (
+            <div
+              className={`mt-2 text-[11px] font-bold tracking-wide text-[#E6D5A9]/70 transition-all ${
+                isHungover ? 'blur-[5px] select-none' : ''
+              }`}
+            >
+              {isSongDuel || (isBluffRound && bluffSubPhase === 'voting')
+                ? `${answeredCount}/${connectedPlayersCount} au votat`
+                : isSongRating ||
+                    isYearSlider ||
+                    roundType === 'lyric_complete' ||
+                    roundType === 'artist_unique_song' ||
+                    isBluffRound
+                  ? `${answeredCount}/${connectedPlayersCount} au răspuns`
+                  : `${guessedCount}/${connectedPlayersCount} au ghicit`}
+            </div>
+          )}
 
         {/* Private Clues Revealed via "La Ureche" Power-Up */}
         {room.privateState.revealedHint && (
@@ -1260,7 +1480,8 @@ export function GameScreen({
         )}
       </div>
 
-      {/* Bottom Interactive Area (Keyboard-Safe) */}
+      {/* Bottom Interactive Area (Keyboard-Safe — hidden during automated Roulette spin & Bluff shuffle) */}
+      {!isPartyRoulette && !isBluffPreparing && (
       <div className="relative shrink-0">
         {/* Already Guessed Right State */}
         {self.hasGuessedCurrent ? (
@@ -1272,7 +1493,7 @@ export function GameScreen({
             <div className="flex items-center justify-center gap-2 text-emerald-300">
               <CheckCircle2 className="h-6 w-6" />
               <span className="font-royal text-lg font-extrabold tracking-wide">
-                AI GHICIT! +{self.lastRoundPoints} PCT
+                {isPartyDrinking ? 'AI GHICIT!' : `AI GHICIT! +${self.lastRoundPoints} PCT`}
               </span>
             </div>
             <p className="mt-1 text-xs text-[#E6D5A9]/80">
@@ -1295,6 +1516,94 @@ export function GameScreen({
             <p className="mt-1 text-xs text-[#E6D5A9]/80">
               Secret până la final
             </p>
+          </motion.div>
+        ) : isBluffRound && bluffSubPhase === 'writing' && room.privateState.submittedBluff ? (
+          /* Bluff Written Locked-In Waiting Card */
+          <motion.div
+            initial={{ scale: 0.94, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            className="card-royal-glow rounded-3xl border-[#F5C542]/55 p-4 text-center"
+          >
+            <div className="flex items-center justify-center gap-2 text-[#FCE38A]">
+              <CheckCircle2 className="h-5 w-5 text-[#F5C542]" />
+              <span className="font-royal text-base font-extrabold tracking-wide">
+                CACEALMA TRIMISĂ
+              </span>
+            </div>
+            <p className="mt-1 truncate text-xs sm:text-sm font-semibold italic text-[#FBF7EE]/90">
+              „{room.privateState.submittedBluff}”
+            </p>
+            <p className="mt-0.5 text-xs text-[#E6D5A9]/75">
+              Așteptăm restul mesei pentru vot...
+            </p>
+          </motion.div>
+        ) : isBluffRound && bluffSubPhase === 'voting' && room.privateState.selectedOption ? (
+          /* Bluff Vote Locked-In Waiting Card */
+          <motion.div
+            initial={{ scale: 0.94, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            className="card-royal-glow rounded-3xl border-[#F5C542]/55 p-4 text-center"
+          >
+            <div className="flex items-center justify-center gap-2 text-[#FCE38A]">
+              <Vote className="h-5 w-5 text-[#F5C542]" />
+              <span className="font-royal text-base font-extrabold tracking-wide">
+                VOT TRIMIS
+              </span>
+            </div>
+            <p className="mt-0.5 text-xs text-[#E6D5A9]/75">
+              Așteptăm ceilalți jucători...
+            </p>
+          </motion.div>
+        ) : room.privateState.submittedUniqueSongTitle ? (
+          /* Zi o Manea de la [Artist] Validated Waiting Card */
+          <motion.div
+            initial={{ scale: 0.94, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            className="card-royal-glow rounded-3xl border-emerald-400/50 p-4 text-center"
+          >
+            <div className="flex items-center justify-center gap-2 text-emerald-300">
+              <CheckCircle2 className="h-5 w-5" />
+              <span className="font-royal text-base font-extrabold tracking-wide">
+                PIESĂ VALIDATĂ
+              </span>
+            </div>
+            <p className="mt-1 truncate text-sm font-bold text-[#FCE38A]">
+              „{room.privateState.submittedUniqueSongTitle}”
+            </p>
+            <p className="mt-0.5 text-xs text-[#E6D5A9]/75">
+              Așteptăm ceilalți jucători...
+            </p>
+          </motion.div>
+        ) : isSongDuel && room.privateState.selectedOption ? (
+          /* Duelul Manelelor Locked-In Waiting Card */
+          <motion.div
+            initial={{ scale: 0.94, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            className="card-royal-glow rounded-3xl border-[#F5C542]/55 p-4 text-center"
+          >
+            <div className="flex items-center justify-center gap-2 text-[#FCE38A]">
+              <Swords className="h-5 w-5 text-[#F5C542]" />
+              <span className="font-royal text-lg font-extrabold tracking-wide">
+                AI VOTAT VARIANTA {room.privateState.selectedOption}
+              </span>
+            </div>
+            <p className="mt-1 text-xs text-[#E6D5A9]/80">
+              Așteptăm restul mesei...
+            </p>
+          </motion.div>
+        ) : room.privateState.submittedRating !== undefined ? (
+          /* Nota Manelei Locked-In Waiting Card */
+          <motion.div
+            initial={{ scale: 0.94, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            className="card-royal-glow rounded-3xl border-[#F5C542]/55 p-4 text-center"
+          >
+            <div className="flex items-center justify-center gap-2 text-[#FCE38A]">
+              <Star className="h-5 w-5 text-[#F5C542]" />
+              <span className="font-royal text-lg font-extrabold tracking-wide tabular-nums">
+                AI DAT NOTA {room.privateState.submittedRating}/10
+              </span>
+            </div>
           </motion.div>
         ) : room.privateState.submittedYear !== undefined ? (
           /* Year Slider Locked-In Waiting Card (never spoils real year mid-round!) */
@@ -1340,7 +1649,7 @@ export function GameScreen({
               <span className="text-sm font-extrabold">
                 {self.gaveUpCurrent
                   ? 'Ai ales „Nu știu”'
-                  : self.lastRoundPoints < 0
+                  : !isPartyDrinking && self.lastRoundPoints < 0
                     ? `Răspuns greșit · ${self.lastRoundPoints} pct`
                     : 'Răspuns greșit'}
               </span>
@@ -1360,7 +1669,11 @@ export function GameScreen({
               </span>
             </div>
             <p className="mt-1 text-xs font-semibold text-[#D8C9A4]/80">
-              {isLyricListening ? 'Continuă versul la oprirea piesei' : 'Variantele apar imediat'}
+              {roundType === 'bluff_lyric'
+                ? 'Inventează următorul vers la oprirea piesei!'
+                : isLyricListening
+                  ? 'Continuă versul la oprirea piesei'
+                  : 'Variantele apar imediat'}
             </p>
           </motion.div>
         ) : (
@@ -1392,6 +1705,7 @@ export function GameScreen({
           </div>
         )}
       </div>
+      )}
       </div>
 
       <SabotageOverlays
@@ -1413,9 +1727,11 @@ export function GameScreen({
         open={powerUpOpen}
         tokensLeft={self.tokensLeft}
         gameMode={room.settings.gameMode ?? 'classic'}
+        partyDrinking={room.settings.partyDrinking !== false}
         roundType={roundType}
         targetPickerType={targetPickerType}
         targetableRivals={targetableRivals}
+        partyAllRivals={partyAllRivals}
         leaderScore={leaderScore}
         nowMs={nowMs}
         onClose={() => setPowerUpOpen(false)}
