@@ -2,7 +2,6 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   Coins,
   Crosshair,
-  Crown,
   Eye,
   Handshake,
   Lightbulb,
@@ -149,8 +148,8 @@ export function PowerUpSheet({
                             <div className="flex items-center gap-1.5">
                               <span className="text-sm font-bold text-[#FBF7EE]">{rival.name}</span>
                               {leaderScore > 0 && rival.score === leaderScore && (
-                                <span className="inline-flex items-center gap-0.5 rounded-full bg-[#F5C542]/25 px-1.5 py-0.5 text-[10px] font-extrabold text-[#FCE38A]">
-                                  <Crown className="h-2.5 w-2.5 text-[#F5C542]" /> #1
+                                <span className="inline-flex items-center rounded-full bg-[#F5C542]/25 px-1.5 py-0.5 text-[10px] font-extrabold text-[#FCE38A]">
+                                  #1
                                 </span>
                               )}
                             </div>

@@ -9,6 +9,7 @@ import { PartyRevealScreen } from './components/PartyRevealScreen.js';
 import { PodiumScreen } from './components/PodiumScreen.js';
 import { PartyPodiumScreen } from './components/PartyPodiumScreen.js';
 import { DailyChallengeScreen } from './components/DailyChallengeScreen.js';
+import type { DailyCalendarSelection } from './components/daily/DailyCalendarModal.js';
 import { ReportProblemButton, type ReportContextSnapshot } from './components/ReportProblemButton.js';
 import { AdminPanel } from './components/AdminPanel.js';
 import { useVisualViewport } from './hooks/useVisualViewport.js';
@@ -29,12 +30,19 @@ export default function App() {
 function GameApp() {
   useVisualViewport();
   const [homeView, setHomeView] = useState<'home' | 'daily'>('home');
+  const [dailyInitialSelection, setDailyInitialSelection] =
+    useState<DailyCalendarSelection | null>(null);
   const [dailyHideReport, setDailyHideReport] = useState(false);
+  const [dailyReportSong, setDailyReportSong] = useState<{ title: string; artist: string } | null>(
+    null
+  );
   const game = useGameSession();
   const { room, profile, refreshDailyBadge } = game;
 
   const handleBackFromDaily = useCallback(() => {
     setDailyHideReport(false);
+    setDailyReportSong(null);
+    setDailyInitialSelection(null);
     setHomeView('home');
     refreshDailyBadge();
   }, [refreshDailyBadge]);
@@ -83,6 +91,8 @@ function GameApp() {
   const reportContext: ReportContextSnapshot = !room
     ? {
         contextScreen: homeView === 'daily' ? 'daily' : 'home',
+        songTitle: homeView === 'daily' ? dailyReportSong?.title : undefined,
+        songArtist: homeView === 'daily' ? dailyReportSong?.artist : undefined,
         reporterName: profile.playerName || undefined,
       }
     : {
@@ -170,7 +180,9 @@ function GameApp() {
           <DailyChallengeScreen
             playerName={profile.playerName}
             avatar={profile.avatar}
+            initialSelection={dailyInitialSelection}
             onHideReportChange={setDailyHideReport}
+            onActiveSongChange={setDailyReportSong}
             onBack={handleBackFromDaily}
           />
         ) : (
@@ -184,8 +196,9 @@ function GameApp() {
             error={game.error}
             onCreateRoom={game.handleCreateRoom}
             onJoinRoom={game.handleJoinRoom}
-            onOpenDaily={(playerName, avatar) => {
-              game.updateProfile(playerName, avatar);
+            onOpenDaily={(playerName, avatar, selection) => {
+              if (playerName) game.updateProfile(playerName, avatar);
+              setDailyInitialSelection(selection ?? null);
               setHomeView('daily');
             }}
           />

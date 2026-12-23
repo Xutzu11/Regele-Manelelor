@@ -1,12 +1,14 @@
 import { useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
+  Calendar,
   CircleHelp,
-  Crown,
   Dices,
   DoorOpen,
   Flame,
+  Headphones,
   Play,
+  PlusCircle,
   SlidersHorizontal,
   Sparkles,
   Trophy,
@@ -17,6 +19,10 @@ import { GoldCrownLogo } from './GoldCrownLogo.js';
 import { PlayerAvatar } from './PlayerAvatar.js';
 import { AvatarEditorModal } from './AvatarEditorModal.js';
 import { HowToPlayModal } from './HowToPlayModal.js';
+import {
+  DailyCalendarModal,
+  type DailyCalendarSelection,
+} from './daily/DailyCalendarModal.js';
 import { InstallAppButton } from './InstallAppButton.js';
 import { unlockMobileAudio } from '../lib/audioUnlock.js';
 import { sfx } from '../lib/sfx.js';
@@ -33,7 +39,7 @@ interface HomeScreenProps {
   error: string | null;
   onCreateRoom: (name: string, avatar: string) => void;
   onJoinRoom: (code: string, name: string, avatar: string) => void;
-  onOpenDaily: (name: string, avatar: string) => void;
+  onOpenDaily: (name: string, avatar: string, selection?: DailyCalendarSelection) => void;
 }
 
 export function HomeScreen({
@@ -55,6 +61,7 @@ export function HomeScreen({
   );
   const [editorOpen, setEditorOpen] = useState(false);
   const [howToPlayOpen, setHowToPlayOpen] = useState(false);
+  const [calendarOpen, setCalendarOpen] = useState(false);
   const [roomCode, setRoomCode] = useState(initialRoomCode.toUpperCase());
   const [nameHint, setNameHint] = useState(false);
   const [nameShakeKey, setNameShakeKey] = useState(0);
@@ -122,7 +129,7 @@ export function HomeScreen({
                   : 'text-[#C8B998]/65 hover:text-[#FBF7EE]'
               }`}
             >
-              <Crown className="h-3.5 w-3.5" />
+              <PlusCircle className="h-3.5 w-3.5" />
               Creează
             </button>
             <button
@@ -253,61 +260,73 @@ export function HomeScreen({
           </form>
         </div>
 
-        {/* Maneaua Zilei — Instant-Start Daily Challenge Button */}
-        <button
-          type="button"
-          onClick={() => {
-            unlockMobileAudio();
-            sfx.unlock();
-            const trimmed = name.trim();
-            if (!dailyAlreadyPlayed && !trimmed) {
-              promptForName();
-              return;
-            }
-            onOpenDaily(trimmed, encodeAvatar(avatarConfig));
-          }}
-          className="group mt-3.5 flex w-full items-center justify-between gap-3 rounded-3xl border border-[#F5C542]/45 bg-gradient-to-r from-[#23123A]/92 via-[#190D2C]/94 to-[#26170B]/88 px-4 py-3.5 text-left shadow-lg shadow-black/45 transition-all hover:border-[#F5C542]/80 hover:shadow-[0_0_24px_rgba(245,197,66,0.18)] active:scale-[0.99]"
-        >
-          <div className="flex min-w-0 items-center gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-[#F5C542]/50 bg-gradient-to-br from-[#F5C542]/24 via-[#C98A12]/14 to-[#140A24] text-[#FCE38A]">
-              <Crown className="h-5 w-5" />
-            </span>
-
-            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-              <span className="font-royal text-sm sm:text-base font-black tracking-[0.12em] text-gold-24k">
-                MANEAUA ZILEI
-              </span>
-              {dailyStreak > 0 && (
-                <span
-                  title={`Serie activă: ${formatStreakDays(dailyStreak)} la rând`}
-                  className="inline-flex items-center gap-1 rounded-full border border-amber-400/45 bg-amber-500/15 px-2 py-0.5 text-[10px] font-extrabold tracking-wide text-[#FCE38A]"
-                >
-                  <Flame className="h-3 w-3 fill-amber-400 text-amber-300" />
-                  {formatStreakDays(dailyStreak)}
-                </span>
-              )}
-              {dailyAlreadyPlayed && (
-                <span className="rounded-full border border-emerald-400/40 bg-emerald-950/60 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-emerald-300">
-                  Jucată
-                </span>
-              )}
-            </div>
-          </div>
-
-          <span
-            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-transform group-hover:scale-105 ${
-              dailyAlreadyPlayed
-                ? 'border border-[#F5C542]/45 bg-[#F5C542]/16 text-[#FCE38A]'
-                : 'btn-gold-24k'
-            }`}
+        {/* Maneaua Zilei — Instant-Start Daily Challenge Banner + Archive Calendar Trigger */}
+        <div className="mt-3.5 flex w-full items-center gap-2 rounded-3xl border border-[#F5C542]/45 bg-gradient-to-r from-[#23123A]/92 via-[#190D2C]/94 to-[#26170B]/88 p-2 shadow-lg shadow-black/45 transition-all hover:border-[#F5C542]/80 hover:shadow-[0_0_24px_rgba(245,197,66,0.18)]">
+          <button
+            type="button"
+            onClick={() => {
+              unlockMobileAudio();
+              sfx.unlock();
+              const trimmed = name.trim();
+              if (!dailyAlreadyPlayed && !trimmed) {
+                promptForName();
+                return;
+              }
+              onOpenDaily(trimmed, encodeAvatar(avatarConfig));
+            }}
+            className="group flex min-w-0 flex-1 items-center justify-between gap-2.5 rounded-2xl px-2 py-1.5 text-left active:scale-[0.99]"
           >
-            {dailyAlreadyPlayed ? (
-              <Trophy className="h-4 w-4" />
-            ) : (
-              <Play className="h-4 w-4 translate-x-[1px] fill-current" />
-            )}
-          </span>
-        </button>
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-[#F5C542]/50 bg-gradient-to-br from-[#F5C542]/24 via-[#C98A12]/14 to-[#140A24] text-[#FCE38A]">
+                <Headphones className="h-5 w-5" />
+              </span>
+
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="font-royal text-sm sm:text-base font-black tracking-[0.12em] text-gold-24k">
+                  MANEAUA ZILEI
+                </span>
+                {dailyStreak > 0 && (
+                  <span
+                    title={`Serie activă: ${formatStreakDays(dailyStreak)} la rând`}
+                    className="inline-flex items-center gap-1 rounded-full border border-amber-400/45 bg-amber-500/15 px-2 py-0.5 text-[10px] font-extrabold tracking-wide text-[#FCE38A]"
+                  >
+                    <Flame className="h-3 w-3 fill-amber-400 text-amber-300" />
+                    {formatStreakDays(dailyStreak)}
+                  </span>
+                )}
+                {dailyAlreadyPlayed && (
+                  <span className="rounded-full border border-emerald-400/40 bg-emerald-950/60 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-emerald-300">
+                    Jucată
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <span
+              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-transform group-hover:scale-105 ${
+                dailyAlreadyPlayed
+                  ? 'border border-[#F5C542]/45 bg-[#F5C542]/16 text-[#FCE38A]'
+                  : 'btn-gold-24k'
+              }`}
+            >
+              {dailyAlreadyPlayed ? (
+                <Trophy className="h-4 w-4" />
+              ) : (
+                <Play className="h-4 w-4 translate-x-[1px] fill-current" />
+              )}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setCalendarOpen(true)}
+            title="Arhivă Maneaua Zilei"
+            aria-label="Arhivă Maneaua Zilei"
+            className="mr-1.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#F5C542]/38 bg-black/40 text-[#FCE38A] transition-all hover:border-[#F5C542] hover:bg-[#F5C542]/18 active:scale-90"
+          >
+            <Calendar className="h-4 w-4" />
+          </button>
+        </div>
 
         {/* Discreet PWA Install App Button (auto-hidden when already installed) */}
         <InstallAppButton />
@@ -321,6 +340,22 @@ export function HomeScreen({
       />
 
       <HowToPlayModal open={howToPlayOpen} onClose={() => setHowToPlayOpen(false)} />
+
+      <DailyCalendarModal
+        open={calendarOpen}
+        onClose={() => setCalendarOpen(false)}
+        onSelectDay={(selection) => {
+          setCalendarOpen(false);
+          unlockMobileAudio();
+          sfx.unlock();
+          const trimmed = name.trim();
+          if (selection.isToday && selection.kind === 'unplayed' && !trimmed) {
+            promptForName();
+            return;
+          }
+          onOpenDaily(trimmed, encodeAvatar(avatarConfig), selection);
+        }}
+      />
     </div>
   );
 }

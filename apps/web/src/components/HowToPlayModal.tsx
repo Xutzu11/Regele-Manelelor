@@ -10,9 +10,12 @@ import {
   Disc3,
   Eye,
   Flame,
+  Gamepad2,
   Handshake,
+  Headphones,
   Lightbulb,
   ListChecks,
+  ListMusic,
   Lock,
   Megaphone,
   Mic,
@@ -60,7 +63,7 @@ const MUSICAL_ROUNDS: RoundGuideItem[] = [
   {
     title: 'Ghicește Piesa',
     tag: 'Tastatură',
-    desc: 'Scrii titlul melodiei (încercări multiple). Diacriticele și micile greșeli sunt iertate.',
+    desc: 'Scrie titlul melodiei în 25s (încercări multiple). Diacriticele și micile greșeli sunt iertate.',
     Icon: Music,
     iconBg: 'bg-[#F5C542]/18 border-[#F5C542]/40',
     iconColor: 'text-[#FCE38A]',
@@ -68,7 +71,7 @@ const MUSICAL_ROUNDS: RoundGuideItem[] = [
   {
     title: 'Ghicește Artistul',
     tag: 'Tastatură',
-    desc: 'Scrii numele artistului (merge oricare artist dintr-o colaborare).',
+    desc: 'Scrie numele artistului în 25s (oricare artist dintr-o colaborare este acceptat).',
     Icon: Mic,
     iconBg: 'bg-purple-500/18 border-purple-400/40',
     iconColor: 'text-purple-200',
@@ -76,7 +79,7 @@ const MUSICAL_ROUNDS: RoundGuideItem[] = [
   {
     title: '4 Variante',
     tag: 'Grilă',
-    desc: 'O singură alegere pentru piesă sau artist. Greșeala penalizează, dar ai și „Nu știu”.',
+    desc: 'O singură alegere pentru piesă sau artist în 25s. Greșeala penalizează, dar ai și varianta „Nu știu”.',
     Icon: ListChecks,
     iconBg: 'bg-fuchsia-500/18 border-fuchsia-400/40',
     iconColor: 'text-fuchsia-200',
@@ -84,7 +87,7 @@ const MUSICAL_ROUNDS: RoundGuideItem[] = [
   {
     title: 'Adevărat sau Fals',
     tag: '2 opțiuni',
-    desc: 'Alegi rapid dacă afirmația e adevărată sau falsă. „Nu știu” te scapă de penalizare.',
+    desc: 'Alege rapid în 25s dacă afirmația e adevărată sau falsă. „Nu știu” te scapă de penalizare.',
     Icon: Scale,
     iconBg: 'bg-cyan-500/18 border-cyan-400/40',
     iconColor: 'text-cyan-200',
@@ -92,7 +95,7 @@ const MUSICAL_ROUNDS: RoundGuideItem[] = [
   {
     title: 'Ghicește Anul',
     tag: 'Slider',
-    desc: 'Muți sliderul cât mai aproape de anul lansării piesei.',
+    desc: 'Mută slider-ul în 25s cât mai aproape de anul lansării piesei.',
     Icon: Calendar,
     iconBg: 'bg-amber-500/18 border-amber-400/40',
     iconColor: 'text-amber-200',
@@ -100,7 +103,7 @@ const MUSICAL_ROUNDS: RoundGuideItem[] = [
   {
     title: 'Rundă Fulger',
     tag: '5s',
-    desc: 'Asculți doar 5 secunde, apoi alegi rapid din 4 variante.',
+    desc: 'Ascultă 5s din piesă, apoi ai 10s să alegi rapid din 4 variante.',
     Icon: Zap,
     iconBg: 'bg-orange-500/18 border-orange-400/40',
     iconColor: 'text-orange-200',
@@ -108,7 +111,7 @@ const MUSICAL_ROUNDS: RoundGuideItem[] = [
   {
     title: 'Continuă Versul',
     tag: 'AI',
-    desc: 'Piesa se oprește brusc — scrii următorul vers și AI-ul îți dă scor 0–100%.',
+    desc: 'Piesa se oprește brusc, ai 15s să scrii următorul vers și AI-ul îți dă scor 0–100%.',
     Icon: Quote,
     iconBg: 'bg-emerald-500/18 border-emerald-400/40',
     iconColor: 'text-emerald-200',
@@ -119,7 +122,7 @@ const SOCIAL_ROUNDS: RoundGuideItem[] = [
   {
     title: 'Nota Manelei',
     tag: '1–10',
-    desc: 'Dai o notă piesei. Câștigă cel mai aproape de media mesei.',
+    desc: 'Dă o notă piesei în 15s. Câștigă cel mai aproape de media mesei.',
     Icon: Star,
     iconBg: 'bg-[#F5C542]/18 border-[#F5C542]/40',
     iconColor: 'text-[#FCE38A]',
@@ -127,7 +130,7 @@ const SOCIAL_ROUNDS: RoundGuideItem[] = [
   {
     title: 'Duelul Manelelor',
     tag: 'A vs B',
-    desc: 'Asculți piesa A, apoi B, și votezi preferata. Majoritatea câștigă (egal = bea toată masa).',
+    desc: 'Asculți 10s piesa A, apoi 15s piesa B, și votezi preferata. Majoritatea câștigă, în caz de egalitate pierde toată lumea.',
     Icon: Swords,
     iconBg: 'bg-orange-500/18 border-orange-400/40',
     iconColor: 'text-orange-200',
@@ -135,7 +138,7 @@ const SOCIAL_ROUNDS: RoundGuideItem[] = [
   {
     title: 'Numește o Manea',
     tag: 'Unic',
-    desc: 'Scrii o piesă validă a artistului, diferită de ceilalți. Duplicatele pierd!',
+    desc: 'Scrie în 25s o piesă validă a artistului, diferită de ceilalți. Cei ce scriu aceeași piesă pierd.',
     Icon: Flame,
     iconBg: 'bg-rose-500/18 border-rose-400/40',
     iconColor: 'text-rose-200',
@@ -143,7 +146,7 @@ const SOCIAL_ROUNDS: RoundGuideItem[] = [
   {
     title: 'Versul / Titlul Fals',
     tag: '2 faze',
-    desc: 'Întâi inventezi un fals credibil, apoi votați realul. Bonus pentru fiecare rival păcălit!',
+    desc: 'Întâi inventează în 25s un vers sau titlu fals credibil, apoi încearcă să ghicești varianta reală (12–20s). Primești un bonus pentru fiecare rival păcălit!',
     Icon: VenetianMask,
     iconBg: 'bg-fuchsia-500/18 border-fuchsia-400/40',
     iconColor: 'text-fuchsia-200',
@@ -151,7 +154,7 @@ const SOCIAL_ROUNDS: RoundGuideItem[] = [
   {
     title: 'Ruleta Norocului',
     tag: 'Noroc',
-    desc: 'Roata alege un norocos (dă guri / +500 pct) și un ghinionist (bea 4 guri / −400 pct).',
+    desc: 'Roata alege un norocos care primește un bonus și un ghinionist care este penalizat. Nimic de contestat, doar noroc pur.',
     Icon: Dices,
     iconBg: 'bg-rose-500/18 border-[#F5C542]/45',
     iconColor: 'text-[#FCE38A]',
@@ -161,14 +164,14 @@ const SOCIAL_ROUNDS: RoundGuideItem[] = [
 const CLASSIC_POWERUPS: PowerUpGuideItem[] = [
   {
     name: 'Patru Ași',
-    desc: 'Îți arată 4 variante de titlu',
+    desc: 'Îți arată 4 variante de titlu.',
     Icon: ListChecks,
     cardClass: 'border-fuchsia-400/35 bg-fuchsia-950/35',
     iconColor: 'text-fuchsia-300',
   },
   {
     name: 'La Ureche',
-    desc: 'Îți șoptește litere din titlu',
+    desc: 'Îți dezvăluie câteva litere din titlu.',
     Icon: Lightbulb,
     cardClass: 'border-amber-400/35 bg-amber-950/35',
     iconColor: 'text-amber-300',
@@ -178,14 +181,14 @@ const CLASSIC_POWERUPS: PowerUpGuideItem[] = [
 const SABOTAGE_POWERUPS: PowerUpGuideItem[] = [
   {
     name: 'Sechestru',
-    desc: 'Blochează un rival 5–10s',
+    desc: 'Blochează ecranul unui rival 5–10s.',
     Icon: Lock,
     cardClass: 'border-slate-400/40 bg-slate-900/55',
     iconColor: 'text-slate-200',
   },
   {
     name: 'Mahmureală',
-    desc: 'Încețoșează ecranul 10–15s',
+    desc: 'Încețoșează ecranul și distorsionează sunetul pentru un rival 10–15s.',
     Icon: Wine,
     cardClass: 'border-purple-400/35 bg-purple-950/35',
     iconColor: 'text-purple-300',
@@ -194,8 +197,8 @@ const SABOTAGE_POWERUPS: PowerUpGuideItem[] = [
     name: 'Taxă de Rege',
     desc: (
       <>
-        <strong className="font-extrabold text-[#FBF7EE]">Nu</strong> mai răspunzi, iei rezultatul
-        rivalului (+/-)
+        <strong className="font-extrabold text-[#FBF7EE]">Nu</strong> mai răspunzi, doar preiei
+        rezultatul rivalului (+/-).
       </>
     ),
     badge: 'Secret',
@@ -205,7 +208,7 @@ const SABOTAGE_POWERUPS: PowerUpGuideItem[] = [
   },
   {
     name: 'Fără Număr!',
-    desc: 'Dedicații spam pe ecranul lui',
+    desc: 'Umple ecranul rivalului cu dedicații pe care trebuie să le închidă.',
     Icon: Megaphone,
     cardClass: 'border-rose-400/40 bg-rose-950/35',
     iconColor: 'text-rose-300',
@@ -215,7 +218,7 @@ const SABOTAGE_POWERUPS: PowerUpGuideItem[] = [
 const PARTY_POWERUPS: PowerUpGuideItem[] = [
   {
     name: 'Deochi',
-    desc: 'Întoarce gurile primite de la alții',
+    desc: 'Toate gurile primite de la alții se întorc către ei.',
     badge: 'Secret',
     Icon: Eye,
     cardClass: 'border-cyan-400/40 bg-cyan-950/35',
@@ -223,7 +226,7 @@ const PARTY_POWERUPS: PowerUpGuideItem[] = [
   },
   {
     name: 'Frăție',
-    desc: 'Când bei tu, bea și partenerul',
+    desc: 'Alege un partener. Când bei tu, bea și acesta.',
     badge: 'Secret',
     Icon: Handshake,
     cardClass: 'border-amber-400/40 bg-amber-950/35',
@@ -231,7 +234,7 @@ const PARTY_POWERUPS: PowerUpGuideItem[] = [
   },
   {
     name: 'Țintă Vie',
-    desc: 'Dublează gurile unui rival',
+    desc: 'Dublează toate gurile unui rival.',
     badge: 'Secret',
     Icon: Crosshair,
     cardClass: 'border-rose-400/40 bg-rose-950/35',
@@ -239,7 +242,7 @@ const PARTY_POWERUPS: PowerUpGuideItem[] = [
   },
   {
     name: 'Vot de Naș',
-    desc: 'Votul, nota sau păcălirile tale valorează dublu',
+    desc: 'Votul, nota sau păcălirile tale valorează dublu.',
     badge: 'Social · Secret',
     Icon: Scale,
     cardClass: 'border-[#F5C542]/45 bg-[#F5C542]/14',
@@ -351,21 +354,20 @@ export function HowToPlayModal({ open, onClose }: HowToPlayModalProps) {
             </div>
 
             {/* Scrollable Body */}
-            <div className="flex-1 space-y-6 overflow-y-auto px-4 py-4 sm:px-5">
+            <div className="flex-1 space-y-6 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5">
               {/* 0. Quick Summary */}
               <div className="rounded-2xl border border-[#F5C542]/25 bg-black/35 p-3.5">
                 <p className="text-xs sm:text-[13px] leading-relaxed text-[#E6D5A9]/90">
-                  Asculți fragmente de manele, răspunzi cât mai rapid și îți încurci rivalii cu{' '}
-                  <span className="font-bold text-[#FCE38A]">șmecherii</span> ca să urci pe locul
-                  #1. Poți juca în grup sau solo, în fiecare zi, la{' '}
-                  <span className="font-bold text-[#FCE38A]">Maneaua Zilei</span>.
+                  Ascultă manele împreună cu prietenii tăi, răspunde cât mai rapid, încurcă-ți
+                  rivalii cu <span className="font-bold text-[#FCE38A]">șmecherii</span> și urcă
+                  pe locul #1!
                 </p>
 
                 <div className="mt-3 grid grid-cols-3 gap-2">
                   {[
-                    { num: '1', label: 'Creezi camera', sub: 'Cod sau QR' },
-                    { num: '2', label: 'Alegi modul', sub: 'Și playlistul' },
-                    { num: '3', label: 'Ghicești rapid', sub: 'Iei coroana' },
+                    { num: '1', label: 'Creează camera', sub: 'Cod sau QR' },
+                    { num: '2', label: 'Alege modul de joc', sub: 'Și playlistul' },
+                    { num: '3', label: 'Ghicește rapid', sub: 'Ia coroana' },
                   ].map((step) => (
                     <div
                       key={step.num}
@@ -386,7 +388,7 @@ export function HowToPlayModal({ open, onClose }: HowToPlayModalProps) {
               {/* 1. Moduri de joc */}
               <section>
                 <SectionHeading
-                  icon={<Crown className="h-4 w-4" />}
+                  icon={<Gamepad2 className="h-4 w-4" />}
                   title="Moduri de joc"
                   subtitle="Multiplayer & Solo"
                 />
@@ -405,8 +407,8 @@ export function HowToPlayModal({ open, onClose }: HowToPlayModalProps) {
                         </span>
                       </div>
                       <p className="mt-0.5 text-xs leading-snug text-[#C8B998]">
-                        Ghicești <span className="font-semibold text-[#FCE38A]">numele piesei</span>{' '}
-                        și folosești strategic șmecherii de ajutor sau sabotaj.
+                        Ghicește <span className="font-semibold text-[#FCE38A]">numele piesei</span>{' '}
+                        și folosește strategic șmecherii de ajutor sau sabotaj.
                       </p>
                     </div>
                   </div>
@@ -456,7 +458,8 @@ export function HowToPlayModal({ open, onClose }: HowToPlayModalProps) {
                           Cu alcool
                         </div>
                         <p className="mt-0.5 text-[10.5px] leading-snug text-[#E6D5A9]/80">
-                          Fără puncte — dai guri, umpli Paharul Regelui, iar ultimul loc îl bea!
+                          Ghicește manelele și opinia grupului, dă guri de băut și umple Paharul
+                          Regelui!
                         </p>
                       </div>
                       <div className="rounded-xl border border-emerald-400/35 bg-emerald-950/35 px-2.5 py-2">
@@ -465,7 +468,7 @@ export function HowToPlayModal({ open, onClose }: HowToPlayModalProps) {
                           Fără alcool
                         </div>
                         <p className="mt-0.5 text-[10.5px] leading-snug text-[#C8B998]">
-                          Aceleași runde sociale și Ruleta Norocului, jucate pe puncte și podium.
+                          Aceleași runde de ghicit și sociale, jucate pe puncte și podium.
                         </p>
                       </div>
                     </div>
@@ -474,7 +477,7 @@ export function HowToPlayModal({ open, onClose }: HowToPlayModalProps) {
                   {/* Maneaua Zilei */}
                   <div className="flex items-start gap-3 rounded-2xl border border-amber-400/25 bg-amber-950/20 p-3">
                     <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-400/40 bg-amber-500/15 text-amber-300">
-                      <Flame className="h-4.5 w-4.5" />
+                      <Headphones className="h-4.5 w-4.5" />
                     </span>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
@@ -575,7 +578,8 @@ export function HowToPlayModal({ open, onClose }: HowToPlayModalProps) {
                   Primești <span className="font-bold text-[#FCE38A]">1–6 șmecherii</span> pe meci
                   (în funcție de runde). Sabotajele pe același rival se cumulează, iar cele marcate{' '}
                   <span className="font-bold text-[#FCE38A]">Secret</span> se dezvăluie abia la
-                  finalul rundei!
+                  finalul rundei! Șmecheriile sunt valabile doar pentru runda curentă, efectul lor
+                  dispare la următoarea rundă.
                 </p>
 
                 {/* Ajutor (Clasic) */}
@@ -600,7 +604,7 @@ export function HowToPlayModal({ open, onClose }: HowToPlayModalProps) {
 
                 {/* Party */}
                 <div className="mb-1.5 text-[10px] font-extrabold uppercase tracking-[0.16em] text-cyan-300/85">
-                  Party · Cu alcool & Social
+                  Speciale · Party
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   {PARTY_POWERUPS.map((item) => (
@@ -623,7 +627,7 @@ export function HowToPlayModal({ open, onClose }: HowToPlayModalProps) {
                     </span>
                     <p className="text-xs leading-snug text-[#E6D5A9]/85">
                       <span className="font-bold text-[#FBF7EE]">Puncte & Runda de Aur:</span>{' '}
-                      viteza, locul #1 și seriile consecutive dau bonus. Ultima rundă valorează{' '}
+                      Viteza, locul #1 și seriile consecutive dau bonus. Ultima rundă valorează{' '}
                       <span className="font-bold text-[#FCE38A]">×2 puncte</span>!
                     </p>
                   </div>
@@ -633,9 +637,10 @@ export function HowToPlayModal({ open, onClose }: HowToPlayModalProps) {
                       <Wine className="h-4 w-4" />
                     </span>
                     <p className="text-xs leading-snug text-[#E6D5A9]/85">
-                      <span className="font-bold text-[#FBF7EE]">Paharul Regelui:</span> la Party cu
-                      alcool se pune un pahar în mijloc. Câștigătorul fiecărei runde toarnă o gură
-                      în el și împarte guri rivalilor, iar la final ultimul loc îl bea pe tot!
+                      <span className="font-bold text-[#FBF7EE]">Paharul Regelui:</span> La modul{' '}
+                      <span className="font-bold text-[#FCE38A]">Party cu alcool</span> se pune un
+                      pahar în mijloc. Câștigătorul fiecărei runde toarnă o gură în el, iar la final
+                      ultimul loc îl bea pe tot!
                     </p>
                   </div>
 
@@ -643,13 +648,64 @@ export function HowToPlayModal({ open, onClose }: HowToPlayModalProps) {
                     <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#F5C542]/35 bg-[#F5C542]/12 text-[#FCE38A]">
                       <SlidersHorizontal className="h-4 w-4" />
                     </span>
-                    <p className="text-xs leading-snug text-[#E6D5A9]/85">
-                      <span className="font-bold text-[#FBF7EE]">Nivel & Playlisturi:</span> alege
-                      dificultatea (<span className="font-semibold text-[#FBF7EE]">Hituri</span>,{' '}
-                      <span className="font-semibold text-[#FBF7EE]">Mediu</span>,{' '}
-                      <span className="font-semibold text-[#FBF7EE]">Toate</span>) și combină epoci,
-                      tematice sau artiștii preferați.
-                    </p>
+                    <div className="min-w-0 flex-1 space-y-1 text-xs leading-snug text-[#E6D5A9]/85">
+                      <div className="font-bold text-[#FBF7EE]">Nivel piese:</div>
+                      <ul className="space-y-0.5 pl-0.5 text-[11.5px]">
+                        <li className="flex items-start gap-1.5">
+                          <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-[#F5C542]" />
+                          <span>
+                            <span className="font-semibold text-[#FBF7EE]">Hituri</span> — cele mai
+                            populare piese și artiști.
+                          </span>
+                        </li>
+                        <li className="flex items-start gap-1.5">
+                          <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-[#F5C542]" />
+                          <span>
+                            <span className="font-semibold text-[#FBF7EE]">Mediu</span> — echilibru
+                            între hituri și piese mai rare.
+                          </span>
+                        </li>
+                        <li className="flex items-start gap-1.5">
+                          <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-[#F5C542]" />
+                          <span>
+                            <span className="font-semibold text-[#FBF7EE]">Toate</span> — toate
+                            manelele din joc.
+                          </span>
+                        </li>
+                      </ul>
+                    </div>
+                  </div>
+
+                  <div className="flex items-start gap-3 rounded-2xl border border-[#F5C542]/22 bg-black/30 p-3">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#F5C542]/35 bg-[#F5C542]/12 text-[#FCE38A]">
+                      <ListMusic className="h-4 w-4" />
+                    </span>
+                    <div className="min-w-0 flex-1 space-y-1 text-xs leading-snug text-[#E6D5A9]/85">
+                      <div className="font-bold text-[#FBF7EE]">Playlisturi:</div>
+                      <ul className="space-y-0.5 pl-0.5 text-[11.5px]">
+                        <li className="flex items-start gap-1.5">
+                          <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-[#F5C542]" />
+                          <span>
+                            <span className="font-semibold text-[#FBF7EE]">Tematice</span> — nuntă,
+                            petrecere, dragoste, jale și altele.
+                          </span>
+                        </li>
+                        <li className="flex items-start gap-1.5">
+                          <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-[#F5C542]" />
+                          <span>
+                            <span className="font-semibold text-[#FBF7EE]">Epoci</span> — manele din
+                            ’90, 2000, 2010 sau 2020.
+                          </span>
+                        </li>
+                        <li className="flex items-start gap-1.5">
+                          <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-[#F5C542]" />
+                          <span>
+                            <span className="font-semibold text-[#FBF7EE]">Artiști</span> — unul sau
+                            mai mulți artiști preferați.
+                          </span>
+                        </li>
+                      </ul>
+                    </div>
                   </div>
 
                   <div className="flex items-start gap-3 rounded-2xl border border-[#F5C542]/22 bg-black/30 p-3">

@@ -9,11 +9,14 @@ import {
   Disc3,
   Flame,
   Headphones,
+  Hourglass,
+  Layers,
   LogOut,
   PartyPopper,
   Play,
   QrCode,
   Scale,
+  Star,
   Volume2,
   Wine,
   WineOff,
@@ -321,7 +324,7 @@ export function LobbyScreen({
               >
                 <PlayerAvatar avatar={p.avatar} size={24} />
                 <span>{p.name}</span>
-                {p.isHost && <Crown className="h-3 w-3 text-[#F5C542]" />}
+                {p.isHost && <Star className="h-3 w-3 fill-[#F5C542] text-[#F5C542]" />}
                 {isHost && !p.isHost && (
                   <button
                     type="button"
@@ -531,7 +534,7 @@ export function LobbyScreen({
               [
                 { id: 'hits', label: 'Hituri', Icon: Flame },
                 { id: 'medium', label: 'Mediu', Icon: Scale },
-                { id: 'all', label: 'Toate', Icon: Crown },
+                { id: 'all', label: 'Toate', Icon: Layers },
               ] as Array<{ id: Difficulty; label: string; Icon: typeof Flame }>
             ).map(({ id, label, Icon }) => (
               <button
@@ -730,7 +733,7 @@ export function LobbyScreen({
               }}
               className="flex w-full items-center justify-center gap-2 rounded-2xl border border-[#F5C542]/25 bg-[#150C26]/80 py-3.5 text-xs font-bold uppercase tracking-wider text-[#FCE38A]"
             >
-              <Crown className="h-4 w-4 animate-pulse text-[#F5C542]" />
+              <Hourglass className="h-4 w-4 animate-pulse text-[#F5C542]" />
               Așteptăm gazda să pornească jocul...
             </div>
           )}

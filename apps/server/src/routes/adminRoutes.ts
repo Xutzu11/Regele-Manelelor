@@ -85,10 +85,12 @@ export function registerAdminAndReportRoutes(
       }
     } else if (data.contextScreen === 'daily') {
       const info = dailyService.getTodaySongInfo();
-      if (info) {
+      if (!songTitle && info) {
         songId = info.songId;
         songTitle = info.songTitle;
         songArtist = info.songArtist;
+      } else if (info && songTitle === info.songTitle) {
+        songId = info.songId;
       }
     }
 

@@ -26,6 +26,9 @@ export interface IDailyStore {
   readonly backendLabel: string;
   init(): Promise<void>;
   findAttemptByIp(dateKey: string, ipHash: string): Promise<DailyAttemptRecord | null>;
+  listAttemptsByIp(
+    ipHash: string
+  ): Promise<Array<{ dateKey: string; guessed: boolean; timeMs: number | null }>>;
   countAttemptsByClientIp(dateKey: string, clientIpHash: string): Promise<number>;
   saveAttempt(record: Omit<DailyAttemptRecord, 'createdAt'>): Promise<DailyAttemptRecord>;
   getBoardSnapshot(dateKey: string, highlightIpHash?: string): Promise<DailyBoardSnapshot>;
@@ -74,6 +77,8 @@ class PostgresDailyStore implements IDailyStore {
         ON daily_attempts (date_key, guessed, time_ms ASC, created_at ASC);
       CREATE INDEX IF NOT EXISTS daily_attempts_client_ip_idx
         ON daily_attempts (date_key, client_ip_hash);
+      CREATE INDEX IF NOT EXISTS daily_attempts_ip_hash_idx
+        ON daily_attempts (ip_hash);
 
       CREATE TABLE IF NOT EXISTS daily_songs (
         date_key TEXT PRIMARY KEY,
@@ -132,6 +137,23 @@ class PostgresDailyStore implements IDailyStore {
       createdAt:
         row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at),
     };
+  }
+
+  async listAttemptsByIp(
+    ipHash: string
+  ): Promise<Array<{ dateKey: string; guessed: boolean; timeMs: number | null }>> {
+    const res = await this.pool.query(
+      `SELECT date_key, guessed, time_ms
+       FROM daily_attempts
+       WHERE ip_hash = $1
+       ORDER BY date_key ASC`,
+      [ipHash]
+    );
+    return res.rows.map((row) => ({
+      dateKey: String(row.date_key),
+      guessed: Boolean(row.guessed),
+      timeMs: row.time_ms === null ? null : Number(row.time_ms),
+    }));
   }
 
   async saveAttempt(record: Omit<DailyAttemptRecord, 'createdAt'>): Promise<DailyAttemptRecord> {
@@ -285,6 +307,9 @@ export class SqliteDailyStore implements IDailyStore {
     db.exec(
       'CREATE INDEX IF NOT EXISTS daily_attempts_client_ip_idx ON daily_attempts (date_key, client_ip_hash)'
     );
+    db.exec(
+      'CREATE INDEX IF NOT EXISTS daily_attempts_ip_hash_idx ON daily_attempts (ip_hash)'
+    );
   }
 
   async countAttemptsByClientIp(dateKey: string, clientIpHash: string): Promise<number> {
@@ -345,6 +370,28 @@ export class SqliteDailyStore implements IDailyStore {
       timeMs: row.time_ms === null ? null : Number(row.time_ms),
       createdAt: row.created_at,
     };
+  }
+
+  async listAttemptsByIp(
+    ipHash: string
+  ): Promise<Array<{ dateKey: string; guessed: boolean; timeMs: number | null }>> {
+    const rows = this.db()
+      .prepare(
+        `SELECT date_key, guessed, time_ms
+         FROM daily_attempts
+         WHERE ip_hash = ?
+         ORDER BY date_key ASC`
+      )
+      .all(ipHash) as Array<{
+      date_key: string;
+      guessed: number;
+      time_ms: number | null;
+    }>;
+    return rows.map((row) => ({
+      dateKey: row.date_key,
+      guessed: Boolean(row.guessed),
+      timeMs: row.time_ms === null ? null : Number(row.time_ms),
+    }));
   }
 
   async saveAttempt(record: Omit<DailyAttemptRecord, 'createdAt'>): Promise<DailyAttemptRecord> {

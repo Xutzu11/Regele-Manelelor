@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import {
   evaluateSongGuess,
+  type DailyArchiveResponse,
   type DailyGuessResponse,
   type DailyResultPayload,
   type DailySongReveal,
@@ -17,6 +18,7 @@ const DAILY_GUESS_COOLDOWN_MS = 320;
 const DAILY_MAX_GUESSES = 45;
 const MAX_DAILY_ATTEMPTS_PER_IP = 8;
 const NETWORK_GRACE_MS = 1_500;
+export const LAUNCH_DATE_KEY = '2026-12-18';
 const LAUNCH_DATE_UTC = Date.UTC(2026, 11, 18); // 2026-12-18 => Day #1
 const BUCHAREST_TZ = 'Europe/Bucharest';
 
@@ -29,6 +31,7 @@ export interface DailyServiceOptions {
 interface ActiveDailySession {
   token: string;
   dateKey: string;
+  isArchive: boolean;
   ipHash: string;
   clientIpHash: string;
   playerName: string;
@@ -142,6 +145,8 @@ export function extractClientIp(
 export class DailyChallengeService {
   // Keyed by playerKey (device cookie hash — safe across shared Wi-Fi/CG-NAT and midnight rollover!)
   private readonly activeSessions = new Map<string, ActiveDailySession>();
+  // Separate in-memory map for past-day archive replays so they NEVER interfere with today's live session or DB!
+  private readonly activeArchiveSessions = new Map<string, ActiveDailySession>();
   private readonly cachedTracks = new Map<string, ResolvedDailyTrack>();
   private readonly persistedSongIds = new Map<string, number>();
   private readonly inFlightTracks = new Map<string, Promise<ResolvedDailyTrack>>();
@@ -287,11 +292,34 @@ export class DailyChallengeService {
   }
 
   private storeCachedTrack(dateKey: string, entry: ResolvedDailyTrack) {
-    if (this.cachedTracks.size > 3) {
+    if (this.cachedTracks.size > 40) {
       const oldestKey = this.cachedTracks.keys().next().value;
       if (oldestKey) this.cachedTracks.delete(oldestKey);
     }
     this.cachedTracks.set(dateKey, entry);
+  }
+
+  private validateRequestedDateKey(rawDateKey?: string): { dateKey: string; isPast: boolean } {
+    const todayKey = getBucharestDateKey();
+    if (!rawDateKey || rawDateKey === todayKey) {
+      return { dateKey: todayKey, isPast: false };
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(rawDateKey)) {
+      throw new Error('Dată invalidă pentru arhiva Maneaua Zilei.');
+    }
+    const [y, m, d] = rawDateKey.split('-').map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d));
+    if (
+      dt.getUTCFullYear() !== y ||
+      dt.getUTCMonth() + 1 !== m ||
+      dt.getUTCDate() !== d
+    ) {
+      throw new Error('Dată invalidă pentru arhiva Maneaua Zilei.');
+    }
+    if (rawDateKey < LAUNCH_DATE_KEY || rawDateKey > todayKey) {
+      throw new Error('Această zi nu este disponibilă în arhivă.');
+    }
+    return { dateKey: rawDateKey, isPast: rawDateKey < todayKey };
   }
 
   private clearActiveSession(ipHash: string) {
@@ -302,9 +330,24 @@ export class DailyChallengeService {
     this.activeSessions.delete(ipHash);
   }
 
+  private clearArchiveSession(ipHash: string) {
+    const s = this.activeArchiveSessions.get(ipHash);
+    if (s?.expireTimer) {
+      clearTimeout(s.expireTimer);
+    }
+    this.activeArchiveSessions.delete(ipHash);
+  }
+
   private scheduleSessionAutoFinalize(session: ActiveDailySession) {
     const waitMs = Math.max(500, session.endsAt + NETWORK_GRACE_MS + 500 - Date.now());
     session.expireTimer = setTimeout(() => {
+      if (session.isArchive) {
+        const curArch = this.activeArchiveSessions.get(session.ipHash);
+        if (curArch && curArch.token === session.token) {
+          this.activeArchiveSessions.delete(session.ipHash);
+        }
+        return;
+      }
       const current = this.activeSessions.get(session.ipHash);
       if (!current || current.token !== session.token) return;
       this.activeSessions.delete(session.ipHash);
@@ -347,6 +390,7 @@ export class DailyChallengeService {
       dateKey,
       dayNumber: getDayNumber(dateKey),
       nextResetAt: getNextBucharestMidnightMs(),
+      isArchive: false,
       song: this.toSongReveal(track),
       attempt: {
         playerName: attempt.playerName,
@@ -354,6 +398,33 @@ export class DailyChallengeService {
         guessed: attempt.guessed,
         timeMs: attempt.timeMs,
         rank: board.userRank,
+      },
+      stats: board.stats,
+      top5: board.top5,
+    };
+  }
+
+  private async buildArchiveResultPayload(
+    dateKey: string,
+    attempt: { playerName: string; avatar: string; guessed: boolean; timeMs: number | null }
+  ): Promise<DailyResultPayload> {
+    const [track, board] = await Promise.all([
+      this.getResolvedDailyTrack(dateKey),
+      this.store.getBoardSnapshot(dateKey), // No highlightIpHash -> never highlights on official board!
+    ]);
+
+    return {
+      dateKey,
+      dayNumber: getDayNumber(dateKey),
+      nextResetAt: getNextBucharestMidnightMs(),
+      isArchive: true,
+      song: this.toSongReveal(track),
+      attempt: {
+        playerName: attempt.playerName,
+        avatar: attempt.avatar,
+        guessed: attempt.guessed,
+        timeMs: attempt.timeMs,
+        rank: null,
       },
       stats: board.stats,
       top5: board.top5,
@@ -368,7 +439,7 @@ export class DailyChallengeService {
     ipHash: string
   ): Promise<DailyAttemptRecord | null> {
     const active = this.activeSessions.get(ipHash);
-    if (!active || active.dateKey !== dateKey) return null;
+    if (!active || active.isArchive || active.dateKey !== dateKey) return null;
 
     if (Date.now() > active.endsAt + NETWORK_GRACE_MS) {
       this.clearActiveSession(ipHash);
@@ -385,11 +456,51 @@ export class DailyChallengeService {
     return null;
   }
 
-  async getStatus(ipHash: string): Promise<DailyStatusResponse> {
-    const dateKey = getBucharestDateKey();
+  async getArchiveSummary(ipHash: string): Promise<DailyArchiveResponse> {
+    const todayKey = getBucharestDateKey();
+    // Ensure any expired in-memory live attempt for today is flushed before listing
+    await this.finalizeIfSessionExpired(todayKey, ipHash);
+    const liveDays = await this.store.listAttemptsByIp(ipHash);
+    return {
+      launchDateKey: LAUNCH_DATE_KEY,
+      todayKey,
+      todayDayNumber: getDayNumber(todayKey),
+      liveDays: liveDays.filter((d) => d.dateKey >= LAUNCH_DATE_KEY && d.dateKey <= todayKey),
+    };
+  }
+
+  async getArchiveResult(
+    ipHash: string,
+    params: {
+      dateKey: string;
+      playerName: string;
+      avatar: string;
+      guessed: boolean;
+      timeMs: number | null;
+    }
+  ): Promise<DailyResultPayload> {
+    const { dateKey, isPast } = this.validateRequestedDateKey(params.dateKey);
+    if (!isPast) {
+      throw new Error('Rezultatul de azi este disponibil doar după joc.');
+    }
+    // If the player actually played this day LIVE, always prefer their official live record!
+    const liveAttempt = await this.store.findAttemptByIp(dateKey, ipHash);
+    if (liveAttempt) {
+      return this.buildResultPayload(dateKey, liveAttempt, ipHash);
+    }
+    return this.buildArchiveResultPayload(dateKey, {
+      playerName: params.playerName.trim().slice(0, 20) || 'Jucător',
+      avatar: params.avatar,
+      guessed: params.guessed,
+      timeMs: params.guessed ? params.timeMs : null,
+    });
+  }
+
+  async getStatus(ipHash: string, requestedDateKey?: string): Promise<DailyStatusResponse> {
+    const { dateKey, isPast } = this.validateRequestedDateKey(requestedDateKey);
 
     let existing = await this.store.findAttemptByIp(dateKey, ipHash);
-    if (!existing) {
+    if (!existing && !isPast) {
       existing = await this.finalizeIfSessionExpired(dateKey, ipHash);
     }
 
@@ -406,7 +517,9 @@ export class DailyChallengeService {
     }
 
     // Pre-warm today's Deezer preview link silently in server RAM so /api/daily/start is instant (~25ms)
-    void this.getResolvedDailyTrack(dateKey).catch(() => {});
+    if (!isPast) {
+      void this.getResolvedDailyTrack(dateKey).catch(() => {});
+    }
 
     const board = await this.store.getBoardSnapshot(dateKey);
     return {
@@ -422,17 +535,60 @@ export class DailyChallengeService {
     ipHash: string,
     playerName: string,
     avatar: string,
-    clientIpHash = ipHash
+    clientIpHash = ipHash,
+    requestedDateKey?: string
   ): Promise<DailyStartResponse> {
-    const dateKey = getBucharestDateKey();
+    const { dateKey, isPast } = this.validateRequestedDateKey(requestedDateKey);
 
     let existing = await this.store.findAttemptByIp(dateKey, ipHash);
-    if (!existing) {
+    if (!existing && !isPast) {
       existing = await this.finalizeIfSessionExpired(dateKey, ipHash);
     }
     if (existing) {
       const result = await this.buildResultPayload(dateKey, existing, ipHash);
       return { alreadyPlayed: true, result };
+    }
+
+    // Archive replay (past day NOT played live): never enters leaderboard, never consumes today's IP cap!
+    if (isPast) {
+      const track = await this.getResolvedDailyTrack(dateKey);
+      const now = Date.now();
+      this.clearArchiveSession(ipHash);
+      const countdownEndsAt = now + this.countdownMs;
+      const startedAt = countdownEndsAt;
+      const archiveSession: ActiveDailySession = {
+        token: crypto.randomBytes(16).toString('hex'),
+        dateKey,
+        isArchive: true,
+        ipHash,
+        clientIpHash,
+        playerName: playerName.trim().slice(0, 20) || 'Jucător',
+        avatar,
+        countdownEndsAt,
+        startedAt,
+        endsAt: startedAt + DAILY_DURATION_MS,
+        lastGuessAtMs: 0,
+        guessCount: 0,
+      };
+      this.activeArchiveSessions.set(ipHash, archiveSession);
+      this.scheduleSessionAutoFinalize(archiveSession);
+
+      return {
+        alreadyPlayed: false,
+        session: {
+          token: archiveSession.token,
+          dateKey,
+          dayNumber: getDayNumber(dateKey),
+          isArchive: true,
+          audioUrl: track.audioUrl,
+          audioOffsetSec: 0,
+          durationMs: DAILY_DURATION_MS,
+          countdownEndsAt: archiveSession.countdownEndsAt,
+          startedAt: archiveSession.startedAt,
+          endsAt: archiveSession.endsAt,
+          serverNow: now,
+        },
+      };
     }
 
     // Anti-abuse IP cap (allows households / CG-NAT mobile networks up to maxAttemptsPerIp devices/day)
@@ -473,6 +629,7 @@ export class DailyChallengeService {
       session = {
         token: crypto.randomBytes(16).toString('hex'),
         dateKey,
+        isArchive: false,
         ipHash,
         clientIpHash,
         playerName: playerName.trim().slice(0, 20),
@@ -495,6 +652,7 @@ export class DailyChallengeService {
         token: session.token,
         dateKey,
         dayNumber: getDayNumber(dateKey),
+        isArchive: false,
         audioUrl: track.audioUrl,
         audioOffsetSec: elapsedSec > 1 ? elapsedSec : 0,
         durationMs: DAILY_DURATION_MS,
@@ -507,30 +665,53 @@ export class DailyChallengeService {
   }
 
   async submitGuess(ipHash: string, token: string, guess: string): Promise<DailyGuessResponse> {
-    const activeSession = this.activeSessions.get(ipHash);
-    // Use active session's dateKey so midnight rollover mid-round (23:59:50 -> 00:00:05) never breaks submission!
-    const dateKey =
-      activeSession && activeSession.token === token
-        ? activeSession.dateKey
-        : getBucharestDateKey();
+    const liveSession = this.activeSessions.get(ipHash);
+    const archiveSession = this.activeArchiveSessions.get(ipHash);
+    const activeSession =
+      liveSession && liveSession.token === token
+        ? liveSession
+        : archiveSession && archiveSession.token === token
+          ? archiveSession
+          : null;
 
-    const existing = await this.store.findAttemptByIp(dateKey, ipHash);
-    if (existing) {
-      this.clearActiveSession(ipHash);
-      const result = await this.buildResultPayload(dateKey, existing, ipHash);
-      return {
-        evaluation: {
-          status: existing.guessed ? 'correct' : 'wrong',
-          score: existing.guessed ? 1 : 0,
-          message: 'Ai jucat deja azi!',
-        },
-        finished: true,
-        result,
-      };
+    if (!activeSession) {
+      // Fallback: check if live attempt for today already completed
+      const todayKey = getBucharestDateKey();
+      const existingToday = await this.store.findAttemptByIp(todayKey, ipHash);
+      if (existingToday) {
+        this.clearActiveSession(ipHash);
+        const result = await this.buildResultPayload(todayKey, existingToday, ipHash);
+        return {
+          evaluation: {
+            status: existingToday.guessed ? 'correct' : 'wrong',
+            score: existingToday.guessed ? 1 : 0,
+            message: 'Ai jucat deja azi!',
+          },
+          finished: true,
+          result,
+        };
+      }
+      throw new Error('Sesiunea zilnică nu este activă. Încearcă din nou.');
     }
 
-    if (!activeSession || activeSession.token !== token) {
-      throw new Error('Sesiunea zilnică nu este activă. Încearcă din nou.');
+    const dateKey = activeSession.dateKey;
+    const isArchive = activeSession.isArchive;
+
+    if (!isArchive) {
+      const existing = await this.store.findAttemptByIp(dateKey, ipHash);
+      if (existing) {
+        this.clearActiveSession(ipHash);
+        const result = await this.buildResultPayload(dateKey, existing, ipHash);
+        return {
+          evaluation: {
+            status: existing.guessed ? 'correct' : 'wrong',
+            score: existing.guessed ? 1 : 0,
+            message: 'Ai jucat deja azi!',
+          },
+          finished: true,
+          result,
+        };
+      }
     }
 
     const now = Date.now();
@@ -538,6 +719,20 @@ export class DailyChallengeService {
       throw new Error('Așteaptă finalul numărătorii 3-2-1!');
     }
     if (now > activeSession.endsAt + NETWORK_GRACE_MS) {
+      if (isArchive) {
+        this.clearArchiveSession(ipHash);
+        const result = await this.buildArchiveResultPayload(dateKey, {
+          playerName: activeSession.playerName,
+          avatar: activeSession.avatar,
+          guessed: false,
+          timeMs: null,
+        });
+        return {
+          evaluation: { status: 'wrong', score: 0, message: 'Timpul a expirat!' },
+          finished: true,
+          result,
+        };
+      }
       this.clearActiveSession(ipHash);
       const saved = await this.store.saveAttempt({
         dateKey,
@@ -580,6 +775,16 @@ export class DailyChallengeService {
     if (evaluation.status === 'correct') {
       const rawElapsed = now - activeSession.startedAt;
       const clampedMs = Math.max(400, Math.min(DAILY_DURATION_MS, rawElapsed));
+      if (isArchive) {
+        this.clearArchiveSession(ipHash);
+        const result = await this.buildArchiveResultPayload(dateKey, {
+          playerName: activeSession.playerName,
+          avatar: activeSession.avatar,
+          guessed: true,
+          timeMs: clampedMs,
+        });
+        return { evaluation, finished: true, result };
+      }
       this.clearActiveSession(ipHash);
 
       const saved = await this.store.saveAttempt({
@@ -599,20 +804,40 @@ export class DailyChallengeService {
   }
 
   async finishMissed(ipHash: string, token: string): Promise<DailyResultPayload> {
-    const activeSession = this.activeSessions.get(ipHash);
-    const dateKey =
-      activeSession && activeSession.token === token
-        ? activeSession.dateKey
-        : getBucharestDateKey();
+    const liveSession = this.activeSessions.get(ipHash);
+    const archiveSession = this.activeArchiveSessions.get(ipHash);
+    const activeSession =
+      liveSession && liveSession.token === token
+        ? liveSession
+        : archiveSession && archiveSession.token === token
+          ? archiveSession
+          : null;
+
+    if (!activeSession) {
+      const todayKey = getBucharestDateKey();
+      const existingToday = await this.store.findAttemptByIp(todayKey, ipHash);
+      if (existingToday) {
+        this.clearActiveSession(ipHash);
+        return this.buildResultPayload(todayKey, existingToday, ipHash);
+      }
+      throw new Error('Sesiunea zilnică nu este activă.');
+    }
+
+    const dateKey = activeSession.dateKey;
+    if (activeSession.isArchive) {
+      this.clearArchiveSession(ipHash);
+      return this.buildArchiveResultPayload(dateKey, {
+        playerName: activeSession.playerName,
+        avatar: activeSession.avatar,
+        guessed: false,
+        timeMs: null,
+      });
+    }
 
     const existing = await this.store.findAttemptByIp(dateKey, ipHash);
     if (existing) {
       this.clearActiveSession(ipHash);
       return this.buildResultPayload(dateKey, existing, ipHash);
-    }
-
-    if (!activeSession || activeSession.token !== token) {
-      throw new Error('Sesiunea zilnică nu este activă.');
     }
 
     this.clearActiveSession(ipHash);

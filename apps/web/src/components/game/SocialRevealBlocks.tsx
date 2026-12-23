@@ -1,4 +1,4 @@
-import { CheckCircle2, Coins, Crown, Dices, Disc3, Flame, Music, Star, Swords, User, Wine } from 'lucide-react';
+import { CheckCircle2, Coins, Dices, Disc3, Flame, Music, Star, Swords, Trophy, User, Wine } from 'lucide-react';
 import { SONG_RATING_MAX, SONG_RATING_MIN, type RoundRevealState } from '@regele/shared';
 import { PlayerAvatar } from '../PlayerAvatar.js';
 
@@ -311,7 +311,7 @@ export function SocialRevealBlocks({ reveal, isPartyDrink = false }: SocialRevea
                       isWin ? 'text-[#FCE38A]' : 'text-[#C8B998]/75'
                     }`}
                   >
-                    {isWin && <Crown className="h-3.5 w-3.5 text-[#F5C542]" />}
+                    {isWin && <Trophy className="h-3.5 w-3.5 text-[#F5C542]" />}
                     {key} · {pct}%
                   </span>
                   <span className="text-[11px] font-bold text-[#C8B998]/75 tabular-nums">

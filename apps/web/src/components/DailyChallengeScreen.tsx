@@ -3,7 +3,8 @@ import { motion, AnimatePresence } from 'framer-motion';
 import confetti from 'canvas-confetti';
 import {
   ArrowLeft,
-  Crown,
+  Headphones,
+  History,
   RotateCcw,
   Send,
 } from 'lucide-react';
@@ -16,7 +17,12 @@ import type {
   GuessEvaluation,
 } from '@regele/shared';
 import { DailyResultView } from './DailyResultView.js';
+import type { DailyCalendarSelection } from './daily/DailyCalendarModal.js';
 import { MuteToggleButton } from './MuteToggleButton.js';
+import {
+  getLocalArchiveEntry,
+  saveLocalArchiveOutcome,
+} from '../lib/dailyArchive.js';
 import {
   getSharedAudio,
   isAppMuted,
@@ -33,21 +39,25 @@ import { useLockVisualViewport } from '../hooks/useVisualViewport.js';
 interface DailyChallengeScreenProps {
   playerName: string;
   avatar: string;
+  initialSelection?: DailyCalendarSelection | null;
   onBack: () => void;
   onHideReportChange?: (hide: boolean) => void;
+  onActiveSongChange?: (song: { title: string; artist: string } | null) => void;
 }
 
 /**
  * Instant-start Maneaua Zilei screen:
  * - Preloads today's 30s audio preview during a snappy 3-2-1 countdown so mobile 4G never loses seconds
  * - Resumes Web Audio context cleanly so prior Haotic Mahmureală never leaves Daily muted
- * - If this device already played today, opens DailyResultView directly (with looping 30s audio)
+ * - Supports Archive Calendar browsing & past-day replays (which never enter official leaderboards or streak)
  */
 export function DailyChallengeScreen({
   playerName,
   avatar,
+  initialSelection = null,
   onBack,
   onHideReportChange,
+  onActiveSongChange,
 }: DailyChallengeScreenProps) {
   const [loading, setLoading] = useState(true);
   const [result, setResult] = useState<DailyResultPayload | null>(null);
@@ -69,6 +79,8 @@ export function DailyChallengeScreen({
   onBackRef.current = onBack;
   const onHideReportChangeRef = useRef(onHideReportChange);
   onHideReportChangeRef.current = onHideReportChange;
+  const onActiveSongChangeRef = useRef(onActiveSongChange);
+  onActiveSongChangeRef.current = onActiveSongChange;
   const finishingRef = useRef(false);
   const submittingRef = useRef(false);
   const finishRetryCountRef = useRef(0);
@@ -94,59 +106,120 @@ export function DailyChallengeScreen({
     };
   }, []);
 
-  const bootDaily = useCallback(async () => {
-    const attemptId = ++bootAttemptRef.current;
-    setLoading(true);
-    setError(null);
-    setAudioLoadError(false);
+  const bootDaily = useCallback(
+    async (selection?: DailyCalendarSelection | null) => {
+      const attemptId = ++bootAttemptRef.current;
+      hangoverAudio.stopSmoothFadeOut();
+      const audio = getSharedAudio();
+      audio.pause();
+      safeSetVolume(audio, 1);
 
-    try {
-      const trimmed = playerName.trim();
-      if (!trimmed) {
-        const resp = await fetch('/api/daily/status');
-        const data = (await resp.json()) as DailyStatusResponse & { error?: string };
+      setLoading(true);
+      setMuted(isAppMuted());
+      setResult(null);
+      setSession(null);
+      setFeedback(null);
+      setGuessText('');
+      setError(null);
+      setAudioLoadError(false);
+
+      try {
+        const trimmed = playerName.trim();
+
+        // 1. Opening a day already played LIVE -> fetch real live result directly (no name needed!)
+        if (selection && (selection.kind === 'live_win' || selection.kind === 'live_loss')) {
+          const resp = await fetch(
+            `/api/daily/status?date=${encodeURIComponent(selection.dateKey)}`
+          );
+          const data = (await resp.json()) as DailyStatusResponse & { error?: string };
+          if (attemptId !== bootAttemptRef.current) return;
+          if (!resp.ok) throw new Error(data.error || 'Nu s-a putut încărca ziua selectată.');
+          if (data.alreadyPlayed && data.result) {
+            setResult(data.result);
+            return;
+          }
+        }
+
+        // 2. Opening a past day already REPLAYED locally -> fetch song + official leaderboard + virtual rank!
+        if (selection && (selection.kind === 'archive_win' || selection.kind === 'archive_loss')) {
+          const local = getLocalArchiveEntry(selection.dateKey);
+          if (local) {
+            const resp = await fetch('/api/daily/archive-result', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                dateKey: selection.dateKey,
+                playerName: local.playerName || trimmed || 'Jucător',
+                avatar: local.avatar || avatar,
+                guessed: local.guessed,
+                timeMs: local.timeMs,
+              }),
+            });
+            const data = (await resp.json()) as { result?: DailyResultPayload; error?: string };
+            if (attemptId !== bootAttemptRef.current) return;
+            if (!resp.ok || !data.result) {
+              throw new Error(data.error || 'Nu s-a putut încărca rezultatul din arhivă.');
+            }
+            setResult(data.result);
+            return;
+          }
+        }
+
+        const isPastReplay = Boolean(selection && !selection.isToday);
+
+        // 3. Today without player name -> check status (show result if played today, else bounce back to enter name)
+        if (!isPastReplay && !trimmed) {
+          const resp = await fetch('/api/daily/status');
+          const data = (await resp.json()) as DailyStatusResponse & { error?: string };
+          if (attemptId !== bootAttemptRef.current) return;
+          if (!resp.ok) throw new Error(data.error || 'Nu s-a putut încărca Maneaua Zilei.');
+          if (data.alreadyPlayed && data.result) {
+            setResult(data.result);
+          } else {
+            onBackRef.current();
+          }
+          return;
+        }
+
+        // 4. Start live (today) or archive replay (past unplayed day)
+        const resp = await fetch('/api/daily/start', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            playerName: trimmed || 'Jucător',
+            avatar,
+            dateKey: isPastReplay ? selection?.dateKey : undefined,
+          }),
+        });
+        const data = (await resp.json()) as DailyStartResponse & { error?: string };
         if (attemptId !== bootAttemptRef.current) return;
-        if (!resp.ok) throw new Error(data.error || 'Nu s-a putut încărca Maneaua Zilei.');
+        if (!resp.ok) throw new Error(data.error || 'Nu s-a putut porni Maneaua Zilei.');
+
         if (data.alreadyPlayed && data.result) {
           setResult(data.result);
-        } else {
-          onBackRef.current();
+        } else if (data.session) {
+          const offset = data.session.serverNow - Date.now();
+          setClockOffsetMs(offset);
+          setNowMs(Date.now() + offset);
+          startedPlaybackTokenRef.current = null;
+          audioRetryCountRef.current = 0;
+          finishRetryCountRef.current = 0;
+          nextFinishRetryAtRef.current = 0;
+          setSession(data.session);
         }
-        return;
+      } catch (err) {
+        if (attemptId !== bootAttemptRef.current) return;
+        setError(err instanceof Error ? err.message : 'Eroare de conexiune.');
+      } finally {
+        if (attemptId === bootAttemptRef.current) setLoading(false);
       }
-
-      const resp = await fetch('/api/daily/start', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ playerName: trimmed, avatar }),
-      });
-      const data = (await resp.json()) as DailyStartResponse & { error?: string };
-      if (attemptId !== bootAttemptRef.current) return;
-      if (!resp.ok) throw new Error(data.error || 'Nu s-a putut porni Maneaua Zilei.');
-
-      if (data.alreadyPlayed && data.result) {
-        setResult(data.result);
-      } else if (data.session) {
-        const offset = data.session.serverNow - Date.now();
-        setClockOffsetMs(offset);
-        setNowMs(Date.now() + offset);
-        startedPlaybackTokenRef.current = null;
-        audioRetryCountRef.current = 0;
-        finishRetryCountRef.current = 0;
-        nextFinishRetryAtRef.current = 0;
-        setSession(data.session);
-      }
-    } catch (err) {
-      if (attemptId !== bootAttemptRef.current) return;
-      setError(err instanceof Error ? err.message : 'Eroare de conexiune.');
-    } finally {
-      if (attemptId === bootAttemptRef.current) setLoading(false);
-    }
-  }, [playerName, avatar]);
+    },
+    [playerName, avatar]
+  );
 
   useEffect(() => {
-    void bootDaily();
-  }, [bootDaily]);
+    void bootDaily(initialSelection);
+  }, [bootDaily, initialSelection]);
 
   // Mute sync
   useEffect(() => {
@@ -169,8 +242,15 @@ export function DailyChallengeScreen({
   }, [loading, inCountdown]);
 
   useEffect(() => {
+    onActiveSongChangeRef.current?.(
+      result ? { title: result.song.title, artist: result.song.artistDisplay } : null
+    );
+  }, [result]);
+
+  useEffect(() => {
     return () => {
       onHideReportChangeRef.current?.(false);
+      onActiveSongChangeRef.current?.(null);
     };
   }, []);
 
@@ -335,6 +415,14 @@ export function DailyChallengeScreen({
       const data = (await resp.json()) as { result?: DailyResultPayload; error?: string };
       if (!mountedRef.current) return;
       if (data.result) {
+        if (data.result.isArchive) {
+          saveLocalArchiveOutcome(data.result.dateKey, {
+            guessed: data.result.attempt.guessed,
+            timeMs: data.result.attempt.timeMs,
+            playerName: data.result.attempt.playerName,
+            avatar: data.result.attempt.avatar,
+          });
+        }
         hangoverAudio.stopSmoothFadeOut();
         setSession(null);
         setResult(data.result);
@@ -422,6 +510,14 @@ export function DailyChallengeScreen({
       setFeedback(data.evaluation);
 
       if (data.finished && data.result) {
+        if (data.result.isArchive) {
+          saveLocalArchiveOutcome(data.result.dateKey, {
+            guessed: data.result.attempt.guessed,
+            timeMs: data.result.attempt.timeMs,
+            playerName: data.result.attempt.playerName,
+            avatar: data.result.attempt.avatar,
+          });
+        }
         hangoverAudio.stopSmoothFadeOut();
         if (data.evaluation.status === 'correct') {
           sfx.playCorrect();
@@ -467,20 +563,23 @@ export function DailyChallengeScreen({
     );
   }
 
-      // 2. Results + Stats + Top 5 View (takes over audio cleanly with smooth looping 30s playback)
+  // 2. Results + Stats + Top 5 View (takes over audio cleanly with smooth looping 30s playback)
   if (result) {
     return (
       <DailyResultView
         result={result}
         initialMuted={muted}
+        onMutedChange={setMuted}
         onBack={onBack}
         onPlayToday={() => {
-          setResult(null);
-          setSession(null);
-          setFeedback(null);
-          setGuessText('');
-          setError(null);
-          void bootDaily();
+          unlockMobileAudio();
+          sfx.unlock();
+          void bootDaily(null);
+        }}
+        onSelectArchiveDay={(sel) => {
+          unlockMobileAudio();
+          sfx.unlock();
+          void bootDaily(sel);
         }}
       />
     );
@@ -491,9 +590,15 @@ export function DailyChallengeScreen({
     return (
       <div className="mx-auto flex min-h-vvh max-w-xl flex-col items-center justify-center px-4 text-center">
         <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-[#F5C542]/40 bg-[#F5C542]/12 px-4 py-1.5">
-          <Crown className="h-3.5 w-3.5 text-[#F5C542]" />
+          {session.isArchive ? (
+            <History className="h-3.5 w-3.5 text-slate-300" />
+          ) : (
+            <Headphones className="h-3.5 w-3.5 text-[#F5C542]" />
+          )}
           <span className="font-royal text-xs font-extrabold tracking-[0.14em] text-[#FCE38A]">
-            MANEAUA ZILEI #{session.dayNumber}
+            {session.isArchive
+              ? `ARHIVĂ · #${session.dayNumber}`
+              : `MANEAUA ZILEI #${session.dayNumber}`}
           </span>
         </div>
 
@@ -529,9 +634,15 @@ export function DailyChallengeScreen({
         {/* Top Bar (Mute + Report sit absolute top-right) */}
         <div className="flex shrink-0 items-center justify-between gap-2 pr-24">
           <div className="flex items-center gap-2 rounded-xl border border-[#F5C542]/40 bg-[#1B1030]/90 px-3 py-2">
-            <Crown className="h-3.5 w-3.5 text-[#F5C542]" />
+            {session.isArchive ? (
+              <History className="h-3.5 w-3.5 text-slate-300" />
+            ) : (
+              <Headphones className="h-3.5 w-3.5 text-[#F5C542]" />
+            )}
             <span className="font-royal text-xs font-extrabold tracking-wider text-[#FCE38A]">
-              MANEAUA ZILEI #{session.dayNumber}
+              {session.isArchive
+                ? `ARHIVĂ · #${session.dayNumber}`
+                : `MANEAUA ZILEI #${session.dayNumber}`}
             </span>
           </div>
         </div>

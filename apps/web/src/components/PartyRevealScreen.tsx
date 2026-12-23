@@ -4,7 +4,6 @@ import {
   ArrowRight,
   Check,
   CheckCircle2,
-  Crown,
   Disc3,
   Minus,
   Plus,
@@ -526,6 +525,7 @@ export function PartyRevealScreen({
               onPointerLeave={cancelHold}
               onPointerCancel={cancelHold}
               onContextMenu={(e) => e.preventDefault()}
+              style={{ WebkitTouchCallout: 'none', WebkitUserSelect: 'none' }}
               className="relative flex w-full select-none touch-none items-center justify-center overflow-hidden rounded-2xl border border-[#F5C542]/45 bg-black/50 py-3.5 text-xs sm:text-sm font-extrabold uppercase tracking-wider text-[#FCE38A]"
             >
               <span
@@ -550,7 +550,7 @@ export function PartyRevealScreen({
             >
               {reveal.isFinalRound ? (
                 <>
-                  <Crown className="h-4.5 w-4.5" />
+                  <Wine className="h-4.5 w-4.5" />
                   Final
                 </>
               ) : (

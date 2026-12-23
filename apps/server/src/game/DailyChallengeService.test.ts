@@ -266,4 +266,98 @@ describe('DailyChallengeService (Maneaua Zilei)', () => {
     await store.close();
     appDb.sqlite.close();
   });
+
+  it('supports Archive Calendar & past-day replays without mutating official leaderboards or live sessions', async () => {
+    const { appDb, store, service } = createFixture();
+    await store.init();
+
+    const pastDate = '2026-12-19';
+    const livePlayedPastDate = '2026-12-18';
+    const me = hashClientIp('dev:archive-user');
+    const rivalFast = hashClientIp('dev:rival-fast');
+    const rivalSlow = hashClientIp('dev:rival-slow');
+
+    // Seed real official leaderboard on 2026-12-19 (2 players: 300ms and 15000ms)
+    await store.saveAttempt({
+      dateKey: pastDate,
+      ipHash: rivalFast,
+      playerName: 'Rapid',
+      avatar: 'av1:m:1:0:1:0',
+      guessed: true,
+      timeMs: 300,
+    });
+    await store.saveAttempt({
+      dateKey: pastDate,
+      ipHash: rivalSlow,
+      playerName: 'Lent',
+      avatar: 'av1:m:2:0:1:0',
+      guessed: true,
+      timeMs: 15_000,
+    });
+    // Seed a past day that THIS player actually played live on 2026-12-18
+    await store.saveAttempt({
+      dateKey: livePlayedPastDate,
+      ipHash: me,
+      playerName: 'Alex',
+      avatar: 'av1:m:1:0:1:0',
+      guessed: true,
+      timeMs: 5_200,
+    });
+
+    // 1. Archive summary returns launchDateKey + liveDays for this user
+    const summary = await service.getArchiveSummary(me);
+    assert.equal(summary.launchDateKey, '2026-12-18');
+    assert.equal(summary.liveDays.length, 1);
+    assert.equal(summary.liveDays[0].dateKey, livePlayedPastDate);
+    assert.equal(summary.liveDays[0].guessed, true);
+
+    // 2. Rejects out-of-range dates (pre-launch or future)
+    await assert.rejects(() => service.start(me, 'Alex', 'av1:m:1:0:1:0', me, '2026-12-17'));
+    await assert.rejects(() => service.start(me, 'Alex', 'av1:m:1:0:1:0', me, '2099-01-01'));
+
+    // 3. Opening a past day already played LIVE returns real live result (isArchive: false)
+    const livePast = await service.start(me, 'Alex', 'av1:m:1:0:1:0', me, livePlayedPastDate);
+    assert.equal(livePast.alreadyPlayed, true);
+    assert.equal(livePast.result?.isArchive, false);
+    assert.equal(livePast.result?.attempt.rank, 1);
+
+    // 4. Playing an unplayed past day runs as an Archive replay (isArchive: true),
+    //    NEVER writes to daily_attempts, and computes virtual rank against official Top 5!
+    const started = await service.start(me, 'Alex', 'av1:m:1:0:1:0', me, pastDate);
+    assert.equal(started.alreadyPlayed, false);
+    assert.equal(started.session?.isArchive, true);
+    assert.equal(started.session?.dateKey, pastDate);
+
+    const won = await service.submitGuess(me, started.session!.token, 'saint tropez');
+    assert.equal(won.finished, true);
+    assert.equal(won.result?.isArchive, true);
+    assert.equal(won.result?.attempt.guessed, true);
+    assert.equal(won.result?.attempt.rank, null);
+    // Official board stays strictly 2 players and does NOT mark archive player as isCurrentUser
+    assert.equal(won.result?.stats.totalPlayers, 2);
+    assert.equal(won.result?.top5.length, 2);
+    assert.equal(won.result?.top5.some((e) => e.isCurrentUser), false);
+
+    // Confirm DB still has zero attempt for `me` on pastDate
+    assert.equal(await store.findAttemptByIp(pastDate, me), null);
+
+    // 5. getArchiveResult serves saved local replay cleanly without mutating DB
+    const replayedView = await service.getArchiveResult(me, {
+      dateKey: pastDate,
+      playerName: 'Alex',
+      avatar: 'av1:m:1:0:1:0',
+      guessed: true,
+      timeMs: 4_500,
+    });
+    assert.equal(replayedView.isArchive, true);
+    assert.equal(replayedView.attempt.rank, null);
+    assert.equal(replayedView.stats.totalPlayers, 2);
+
+    // 6. Archive replay never interfered with today's live availability!
+    const todayStatus = await service.getStatus(me);
+    assert.equal(todayStatus.alreadyPlayed, false);
+
+    await store.close();
+    appDb.sqlite.close();
+  });
 });

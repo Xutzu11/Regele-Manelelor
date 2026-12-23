@@ -704,10 +704,24 @@ export interface DailyResultPayload {
   dateKey: string;
   dayNumber: number;
   nextResetAt: number;
+  isArchive?: boolean;
   song: DailySongReveal;
   attempt: DailyPlayerAttempt;
   stats: DailyStats;
   top5: DailyLeaderboardEntry[];
+}
+
+export interface DailyArchiveLiveDay {
+  dateKey: string;
+  guessed: boolean;
+  timeMs: number | null;
+}
+
+export interface DailyArchiveResponse {
+  launchDateKey: string;
+  todayKey: string;
+  todayDayNumber: number;
+  liveDays: DailyArchiveLiveDay[];
 }
 
 export interface DailyStatusResponse {
@@ -723,6 +737,7 @@ export interface DailyStartSession {
   token: string;
   dateKey: string;
   dayNumber: number;
+  isArchive?: boolean;
   audioUrl: string;
   audioOffsetSec: number;
   durationMs: number;
@@ -747,6 +762,15 @@ export interface DailyGuessResponse {
 export const DailyStartPayloadSchema = z.object({
   playerName: z.string().trim().min(1).max(20),
   avatar: z.string().min(1).max(32).default('av1:m:1:0:1:0'),
+  dateKey: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+});
+
+export const DailyArchiveResultPayloadSchema = z.object({
+  dateKey: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  playerName: z.string().trim().min(1).max(20).default('Jucător'),
+  avatar: z.string().min(1).max(32).default('av1:m:1:0:1:0'),
+  guessed: z.boolean(),
+  timeMs: z.number().int().min(0).max(35_000).nullable(),
 });
 
 export const DailyGuessPayloadSchema = z.object({

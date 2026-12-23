@@ -2,12 +2,12 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
   ArrowLeft,
-  Crown,
   Disc3,
   Flag,
   LayoutDashboard,
   LogOut,
   RefreshCw,
+  Shield,
 } from 'lucide-react';
 import type {
   AdminCatalogResponse,
@@ -230,7 +230,7 @@ export function AdminPanel() {
         <header className="card-royal-glow flex flex-wrap items-center justify-between gap-3 rounded-3xl px-4 py-3.5">
           <div className="flex items-center gap-2.5">
             <span className="flex h-10 w-10 items-center justify-center rounded-2xl border border-[#F5C542]/45 bg-[#F5C542]/15 text-[#FCE38A]">
-              <Crown className="h-5 w-5" />
+              <Shield className="h-5 w-5" />
             </span>
             <div>
               <h1 className="font-royal text-sm sm:text-base font-black tracking-[0.16em] text-gold-24k">

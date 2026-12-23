@@ -4,7 +4,6 @@ import {
   Calendar,
   CheckCircle2,
   Coins,
-  Crown,
   Disc3,
   Flag,
   Headphones,
@@ -1027,7 +1026,7 @@ export function GameScreen({
           {round.isGoldenRound ? (
             <div className="mb-4 flex flex-col items-center">
               <div className="inline-flex items-center gap-2 rounded-full border border-[#FCE38A]/75 bg-gradient-to-r from-[#F5C542]/28 via-[#FCE38A]/22 to-[#F5C542]/28 px-5 py-1.5 shadow-[0_0_28px_rgba(245,197,66,0.35)]">
-                <Crown className="h-4 w-4 text-[#FCE38A]" />
+                <Star className="h-4 w-4 fill-[#FCE38A] text-[#FCE38A]" />
                 <span className="font-royal text-sm font-black uppercase tracking-[0.2em] text-[#FFF4C2]">
                   Runda de Aur · ×2
                 </span>
@@ -1125,7 +1124,7 @@ export function GameScreen({
           >
             {round.isGoldenRound && (
               <span className="inline-flex items-center gap-1.5 rounded-full border border-[#FCE38A]/65 bg-[#F5C542]/16 px-3 py-1 shadow-[0_0_22px_rgba(245,197,66,0.28)]">
-                <Crown className="h-3.5 w-3.5 text-[#FCE38A]" />
+                <Star className="h-3.5 w-3.5 fill-[#FCE38A] text-[#FCE38A]" />
                 <span className="font-royal text-[11px] font-black uppercase tracking-[0.16em] text-[#FFF4C2]">
                   Runda de Aur · ×2
                 </span>
@@ -1164,7 +1163,11 @@ export function GameScreen({
         )}
 
         {isPartyRoulette && round.roulette ? (
-          <RouletteWheelStage roulette={round.roulette} syncedNowMs={effectiveNow} />
+          <RouletteWheelStage
+            roulette={round.roulette}
+            syncedNowMs={effectiveNow}
+            playAudio={room.settings.audioMode === 'remote' || isHost}
+          />
         ) : isBluffPreparing ? (
           <BluffShufflingStage />
         ) : (
@@ -1384,7 +1387,7 @@ export function GameScreen({
             >
               {round.uniqueArtistName}
             </div>
-            <p className="mt-1 text-[11px] font-semibold text-[#D8C9A4]/80">
+            <p className="kb-hide mt-1 text-[11px] font-semibold text-[#D8C9A4]/80">
               Încearcă să alegi o manea diferită de ceilalți jucători!
             </p>
           </motion.div>
@@ -1395,7 +1398,7 @@ export function GameScreen({
           <motion.div
             initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
-            className="mt-2 rounded-full border border-[#F5C542]/35 bg-black/45 px-3.5 py-1 text-center text-[11px] font-bold text-[#FCE38A]"
+            className="kb-hide mt-2 rounded-full border border-[#F5C542]/35 bg-black/45 px-3.5 py-1 text-center text-[11px] font-bold text-[#FCE38A]"
           >
             {round.bluff?.kind === 'lyric'
               ? 'Inventează o continuare falsă care să-i păcălească pe ceilalți!'

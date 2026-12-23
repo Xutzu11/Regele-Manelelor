@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
-import { Coins, Crown, Disc3, Minus, Plus, Shuffle, Volume2, Wine, Zap } from 'lucide-react';
+import { Coins, Disc3, Gift, Minus, Plus, Shuffle, Volume2, Wine, Zap } from 'lucide-react';
 import {
   SONG_RATING_MAX,
   SONG_RATING_MIN,
@@ -303,9 +303,14 @@ function buildSlicePath(cx: number, cy: number, r: number, startDeg: number, end
 interface RouletteWheelStageProps {
   roulette: RouletteRoundPayload;
   syncedNowMs: number;
+  playAudio?: boolean;
 }
 
-export function RouletteWheelStage({ roulette, syncedNowMs }: RouletteWheelStageProps) {
+export function RouletteWheelStage({
+  roulette,
+  syncedNowMs,
+  playAudio = true,
+}: RouletteWheelStageProps) {
   const {
     mode,
     participants,
@@ -351,9 +356,10 @@ export function RouletteWheelStage({ roulette, syncedNowMs }: RouletteWheelStage
   const currentRotation = spin2Active ? rot2 : rot1;
   const spinDurationSec = 5.4;
 
-  // Schedule decelerating roulette peg SFX + stop chimes cleanly once per round
+  // Schedule decelerating roulette peg SFX + stop chimes cleanly once per round (respects Boxă vs. Online!)
   const playedRoundRef = useRef<number>(0);
   useEffect(() => {
+    if (!playAudio) return;
     if (playedRoundRef.current === spin1EndsAt) return;
     playedRoundRef.current = spin1EndsAt;
 
@@ -394,7 +400,7 @@ export function RouletteWheelStage({ roulette, syncedNowMs }: RouletteWheelStage
     return () => {
       for (const t of timers) clearTimeout(t);
     };
-  }, [spin1EndsAt, spin2StartsAt, spin2EndsAt]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [playAudio, spin1EndsAt, spin2StartsAt, spin2EndsAt]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const accentCrimson = spin2Active;
   const centerWinner = spin2Done ? drinker : spin1Done && !spin2Active ? giver : null;
@@ -547,7 +553,11 @@ export function RouletteWheelStage({ roulette, syncedNowMs }: RouletteWheelStage
           )}
           <div className="min-w-0 text-center">
             <div className="flex items-center justify-center gap-1 text-[10px] font-extrabold uppercase tracking-wider text-[#FCE38A]/80">
-              <Crown className="h-3 w-3 text-[#F5C542]" />
+              {isPoints ? (
+                <Coins className="h-3 w-3 text-[#F5C542]" />
+              ) : (
+                <Gift className="h-3 w-3 text-[#F5C542]" />
+              )}
               {isPoints
                 ? `+${winPoints} pct`
                 : `Dă ${giveSips} ${giveSips === 1 ? 'gură' : 'guri'}`}

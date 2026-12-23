@@ -2,12 +2,15 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   ArrowLeft,
+  Calendar,
   Check,
   Clock,
-  Crown,
   Disc3,
   Flame,
+  Headphones,
+  History,
   Loader2,
+  Play,
   Share2,
   Trophy,
   Users,
@@ -17,6 +20,10 @@ import type { DailyResultPayload } from '@regele/shared';
 import { PlayerAvatar } from './PlayerAvatar.js';
 import { MuteToggleButton } from './MuteToggleButton.js';
 import { DailyShareModal } from './daily/DailyShareModal.js';
+import {
+  DailyCalendarModal,
+  type DailyCalendarSelection,
+} from './daily/DailyCalendarModal.js';
 import { isIOSDevice, setAppMuted } from '../lib/audioUnlock.js';
 import {
   copyTextToClipboard,
@@ -24,13 +31,17 @@ import {
   formatCountdown,
   formatRoDate,
   formatSeconds,
+  formatShortRoDate,
 } from '../lib/formatters.js';
 import { useDailyLoopAudio } from '../hooks/useDailyLoopAudio.js';
 import {
   formatStreakDays,
+  getActiveDailyStreak,
+  getRomaniaTodayKey,
   recordDailyOutcome,
   type DailyStreakState,
 } from '../lib/dailyStreak.js';
+import { saveLocalArchiveOutcome } from '../lib/dailyArchive.js';
 import {
   buildDailyShareText,
   generateDailyShareCard,
@@ -40,8 +51,10 @@ import {
 interface DailyResultViewProps {
   result: DailyResultPayload;
   initialMuted?: boolean;
+  onMutedChange?: (muted: boolean) => void;
   onBack: () => void;
   onPlayToday?: () => void;
+  onSelectArchiveDay?: (selection: DailyCalendarSelection) => void;
 }
 
 /**
@@ -118,14 +131,22 @@ function FallenRoyalCrown() {
 export function DailyResultView({
   result,
   initialMuted = false,
+  onMutedChange,
   onBack,
   onPlayToday,
+  onSelectArchiveDay,
 }: DailyResultViewProps) {
+  const isArchive = Boolean(result.isArchive);
+  const isToday = result.dateKey === getRomaniaTodayKey();
+
   const [streak, setStreak] = useState<DailyStreakState>(() =>
-    recordDailyOutcome(result.dateKey, result.attempt.guessed)
+    !isArchive && isToday
+      ? recordDailyOutcome(result.dateKey, result.attempt.guessed)
+      : getActiveDailyStreak()
   );
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [muted, setMuted] = useState(initialMuted);
+  const [calendarOpen, setCalendarOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [showSongOnCard, setShowSongOnCard] = useState(false);
   const [generatingCard, setGeneratingCard] = useState(false);
@@ -140,8 +161,40 @@ export function DailyResultView({
   shareCardsRef.current = shareCards;
 
   useEffect(() => {
-    setStreak(recordDailyOutcome(result.dateKey, result.attempt.guessed));
-  }, [result.dateKey, result.attempt.guessed]);
+    if (!isArchive && isToday) {
+      setStreak(recordDailyOutcome(result.dateKey, result.attempt.guessed));
+    } else {
+      setStreak(getActiveDailyStreak());
+      if (isArchive) {
+        saveLocalArchiveOutcome(result.dateKey, {
+          guessed: result.attempt.guessed,
+          timeMs: result.attempt.timeMs,
+          playerName: result.attempt.playerName,
+          avatar: result.attempt.avatar,
+        });
+      }
+    }
+  }, [
+    isArchive,
+    isToday,
+    result.dateKey,
+    result.attempt.guessed,
+    result.attempt.timeMs,
+    result.attempt.playerName,
+    result.attempt.avatar,
+  ]);
+
+  // Clear cached share cards whenever switching to a different day
+  useEffect(() => {
+    if (shareCardsRef.current.hidden?.objectUrl) {
+      URL.revokeObjectURL(shareCardsRef.current.hidden.objectUrl);
+    }
+    if (shareCardsRef.current.revealed?.objectUrl) {
+      URL.revokeObjectURL(shareCardsRef.current.revealed.objectUrl);
+    }
+    setShareCards({ hidden: null, revealed: null });
+    setShareOpen(false);
+  }, [result.dateKey]);
 
   useEffect(() => {
     const id = setInterval(() => setNowMs(Date.now()), 1000);
@@ -161,15 +214,16 @@ export function DailyResultView({
 
   useEffect(() => {
     setAppMuted(muted);
-  }, [muted]);
+    onMutedChange?.(muted);
+  }, [muted, onMutedChange]);
 
   useDailyLoopAudio(result.song.audioUrl, muted);
 
   const { attempt, song, stats, top5, dayNumber, dateKey, nextResetAt } = result;
   const remainingUntilNext = Math.max(0, nextResetAt - nowMs);
-  const isNewDayAvailable = remainingUntilNext === 0;
+  const isNewDayAvailable = isToday && remainingUntilNext === 0;
   const isIos = isIOSDevice();
-  const isOutsideTop5 = Boolean(attempt.guessed && attempt.rank && attempt.rank > 5);
+  const isOutsideTop5 = Boolean(!isArchive && attempt.guessed && attempt.rank && attempt.rank > 5);
   const activeShareCard = showSongOnCard ? shareCards.revealed : shareCards.hidden;
 
   const canNativeShareFile = (() => {
@@ -285,17 +339,35 @@ export function DailyResultView({
       <div className="mx-auto flex min-h-[100dvh] max-w-xl flex-col px-4 pb-safe-6 pt-safe-3">
       {/* Top Bar (Mute + Report sit absolute top-right) */}
       <div className={`mb-4 flex items-center justify-between gap-2 ${song.audioUrl ? 'pr-[84px]' : 'pr-12'}`}>
-        <button
-          type="button"
-          onClick={onBack}
-          className="flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-white/12 bg-black/35 px-3 text-xs font-bold text-[#E6D5A9] transition-colors hover:border-[#F5C542]/45 hover:text-[#FCE38A] active:scale-95"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          Înapoi
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={onBack}
+            title="Înapoi"
+            aria-label="Înapoi"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/12 bg-black/35 text-[#E6D5A9] transition-colors hover:border-[#F5C542]/45 hover:text-[#FCE38A] active:scale-95"
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </button>
+          {onSelectArchiveDay && (
+            <button
+              type="button"
+              onClick={() => setCalendarOpen(true)}
+              title="Arhivă zile anterioare"
+              aria-label="Arhivă zile anterioare"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#F5C542]/38 bg-[#F5C542]/12 text-[#FCE38A] transition-colors hover:border-[#F5C542] hover:bg-[#F5C542]/22 active:scale-95"
+            >
+              <Calendar className="h-4 w-4" />
+            </button>
+          )}
+        </div>
 
         <div className="flex items-center gap-1.5 rounded-full border border-[#F5C542]/40 bg-[#F5C542]/12 px-2.5 sm:px-3 py-1.5 whitespace-nowrap">
-          <Crown className="h-3.5 w-3.5 shrink-0 text-[#F5C542]" />
+          {isArchive ? (
+            <History className="h-3.5 w-3.5 shrink-0 text-slate-300" />
+          ) : (
+            <Headphones className="h-3.5 w-3.5 shrink-0 text-[#F5C542]" />
+          )}
           <span className="font-royal text-[10px] sm:text-[11px] font-extrabold tracking-[0.1em] sm:tracking-[0.12em] text-[#FCE38A]">
             MANEAUA ZILEI #{dayNumber}
           </span>
@@ -316,9 +388,17 @@ export function DailyResultView({
         />
 
         <div className="relative px-5 pb-5 pt-5 text-center">
-          <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-[#E6D5A9]/60">
-            {formatRoDate(dateKey)}
-          </p>
+          <div className="flex items-center justify-center gap-2">
+            <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-[#E6D5A9]/60">
+              {formatRoDate(dateKey)}
+            </p>
+            {isArchive && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-slate-400/40 bg-slate-400/15 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-slate-200">
+                <History className="h-2.5 w-2.5" />
+                Reluare
+              </span>
+            )}
+          </div>
 
           {attempt.guessed && attempt.timeMs !== null ? (
             <>
@@ -331,13 +411,13 @@ export function DailyResultView({
                   <PlayerAvatar
                     avatar={attempt.avatar}
                     size={24}
-                    crown={attempt.rank === 1}
+                    crown={!isArchive && attempt.rank === 1}
                     ringClassName="border border-[#F5C542]/60"
                   />
                   <span className="text-xs font-bold text-[#FBF7EE]">{attempt.playerName}</span>
                 </div>
 
-                {streak.currentStreak >= 1 && (
+                {!isArchive && isToday && streak.currentStreak >= 1 && (
                   <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/45 bg-amber-500/14 px-3 py-1.5 text-xs font-extrabold text-[#FCE38A]">
                     <Flame className="h-3.5 w-3.5 fill-amber-400 text-amber-300" />
                     <span>{formatStreakDays(streak.currentStreak)} la rând</span>
@@ -349,7 +429,7 @@ export function DailyResultView({
             <div className="pt-3 pb-1">
               <FallenRoyalCrown />
               <h2 className="font-royal text-xl sm:text-2xl font-black tracking-[0.1em] text-[#E6D5A9]">
-                NU AI GHICIT-O AZI
+                {isToday ? 'NU AI GHICIT-O AZI' : 'NU AI GHICIT-O'}
               </h2>
               <div className="mx-auto my-2 flex items-center justify-center gap-2">
                 <span className="h-px w-8 bg-gradient-to-r from-transparent to-[#F5C542]/45" />
@@ -357,7 +437,7 @@ export function DailyResultView({
                 <span className="h-px w-8 bg-gradient-to-l from-transparent to-[#F5C542]/45" />
               </div>
               <p className="text-xs font-medium text-[#C8B998]/80">
-                Revino mâine pentru o nouă piesă
+                {isToday ? 'Revino mâine pentru o nouă piesă' : 'Încearcă o altă zi din arhivă'}
               </p>
             </div>
           )}
@@ -380,7 +460,7 @@ export function DailyResultView({
 
           <div className="min-w-0 flex-1">
             <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#E6D5A9]/55">
-              Piesa de azi
+              {isToday ? 'Piesa de azi' : `Piesa zilei #${dayNumber}`}
             </div>
             <h3 className="truncate text-base sm:text-lg font-extrabold leading-snug text-[#FBF7EE]">
               {song.title}
@@ -427,25 +507,41 @@ export function DailyResultView({
           </div>
         </div>
 
-        <div className="card-royal flex flex-col items-center justify-center rounded-2xl px-2 py-3 text-center">
-          <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[#E6D5A9]/65">
-            <Clock className="h-3 w-3 text-[#F5C542]" />
-            Următoarea
-          </div>
-          {isNewDayAvailable ? (
-            <button
-              type="button"
-              onClick={() => (onPlayToday ? onPlayToday() : onBack())}
-              className="mt-1 rounded-lg bg-[#F5C542]/22 px-2.5 py-0.5 text-xs font-extrabold text-[#FCE38A] transition-colors hover:bg-[#F5C542]/35 active:scale-95"
-            >
-              Joacă azi!
-            </button>
-          ) : (
-            <div className="mt-1 text-sm sm:text-base font-black text-[#FBF7EE] tabular-nums">
-              {formatCountdown(remainingUntilNext)}
+        {isToday ? (
+          <div className="card-royal flex flex-col items-center justify-center rounded-2xl px-2 py-3 text-center">
+            <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[#E6D5A9]/65">
+              <Clock className="h-3 w-3 text-[#F5C542]" />
+              Următoarea
             </div>
-          )}
-        </div>
+            {isNewDayAvailable ? (
+              <button
+                type="button"
+                onClick={() => (onPlayToday ? onPlayToday() : onBack())}
+                className="mt-1 rounded-lg bg-[#F5C542]/22 px-2.5 py-0.5 text-xs font-extrabold text-[#FCE38A] transition-colors hover:bg-[#F5C542]/35 active:scale-95"
+              >
+                Joacă azi!
+              </button>
+            ) : (
+              <div className="mt-1 text-sm sm:text-base font-black text-[#FBF7EE] tabular-nums">
+                {formatCountdown(remainingUntilNext)}
+              </div>
+            )}
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setCalendarOpen(true)}
+            className="card-royal flex flex-col items-center justify-center rounded-2xl px-2 py-3 text-center transition-colors hover:border-[#F5C542]/50 active:scale-95"
+          >
+            <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[#E6D5A9]/65">
+              <Calendar className="h-3 w-3 text-[#F5C542]" />
+              Data
+            </div>
+            <div className="mt-1 text-sm sm:text-base font-black text-[#FBF7EE] tabular-nums">
+              {formatShortRoDate(dateKey)}
+            </div>
+          </button>
+        )}
       </motion.div>
 
       {/* Midnight rollover banner when a fresh Maneaua Zilei is ready */}
@@ -455,7 +551,7 @@ export function DailyResultView({
           onClick={() => (onPlayToday ? onPlayToday() : onBack())}
           className="btn-gold-24k mb-4 flex w-full items-center justify-center gap-2 rounded-2xl py-3.5 text-xs sm:text-sm font-extrabold uppercase tracking-wider"
         >
-          <Crown className="h-4 w-4" />
+          <Play className="h-4 w-4 fill-current" />
           A apărut Maneaua Zilei de azi! Joacă acum
         </button>
       )}
@@ -472,13 +568,13 @@ export function DailyResultView({
             <Trophy className="h-3.5 w-3.5" />
           </span>
           <h3 className="font-royal text-sm font-black tracking-[0.12em] text-[#FCE38A]">
-            TOP 5 ASTĂZI
+            {isToday ? 'TOP 5 ASTĂZI' : `TOP 5 · ZIUA #${dayNumber}`}
           </h3>
         </div>
 
         {top5.length === 0 ? (
           <div className="rounded-2xl border border-white/8 bg-black/30 px-4 py-6 text-center text-xs font-semibold text-[#C8B998]/75">
-            Nimeni nu a ghicit încă piesa de azi.
+            {isToday ? 'Nimeni nu a ghicit încă piesa de azi.' : 'Nimeni nu a ghicit piesa în acea zi.'}
           </div>
         ) : (
           <div className="space-y-1.5">
@@ -601,24 +697,56 @@ export function DailyResultView({
         )}
       </motion.div>
 
-      {/* Bottom Primary Share CTA */}
+      {/* Bottom Primary CTA */}
       <div className="mt-auto">
-        <button
-          type="button"
-          disabled={generatingCard}
-          onClick={() => void handleOpenShare()}
-          className="btn-gold-24k flex w-full items-center justify-center gap-2 rounded-2xl py-3.5 text-xs sm:text-sm font-extrabold uppercase tracking-widest"
-        >
-          {generatingCard ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : copiedText && !shareOpen ? (
-            <Check className="h-4 w-4" />
-          ) : (
-            <Share2 className="h-4 w-4" />
-          )}
-          {generatingCard ? 'Se creează...' : copiedText && !shareOpen ? 'Copiat!' : 'Distribuie'}
-        </button>
+        {isToday ? (
+          <button
+            type="button"
+            disabled={generatingCard}
+            onClick={() => void handleOpenShare()}
+            className="btn-gold-24k flex w-full items-center justify-center gap-2 rounded-2xl py-3.5 text-xs sm:text-sm font-extrabold uppercase tracking-widest"
+          >
+            {generatingCard ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : copiedText && !shareOpen ? (
+              <Check className="h-4 w-4" />
+            ) : (
+              <Share2 className="h-4 w-4" />
+            )}
+            {generatingCard ? 'Se creează...' : copiedText && !shareOpen ? 'Copiat!' : 'Distribuie'}
+          </button>
+        ) : (
+          <div className="grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onClick={() => setCalendarOpen(true)}
+              className="flex items-center justify-center gap-2 rounded-2xl border border-[#F5C542]/40 bg-black/40 py-3.5 text-xs sm:text-sm font-extrabold uppercase tracking-wider text-[#FCE38A] transition-colors hover:border-[#F5C542] hover:bg-[#F5C542]/12 active:scale-95"
+            >
+              <Calendar className="h-4 w-4" />
+              Calendar
+            </button>
+            <button
+              type="button"
+              onClick={() => (onPlayToday ? onPlayToday() : onBack())}
+              className="btn-gold-24k flex items-center justify-center gap-2 rounded-2xl py-3.5 text-xs sm:text-sm font-extrabold uppercase tracking-wider"
+            >
+              <Play className="h-4 w-4 fill-current" />
+              Ziua de azi
+            </button>
+          </div>
+        )}
       </div>
+
+      <DailyCalendarModal
+        open={calendarOpen}
+        activeDateKey={dateKey}
+        onClose={() => setCalendarOpen(false)}
+        onSelectDay={(selection) => {
+          setCalendarOpen(false);
+          if (selection.dateKey === dateKey) return;
+          onSelectArchiveDay?.(selection);
+        }}
+      />
 
       <DailyShareModal
         open={shareOpen}

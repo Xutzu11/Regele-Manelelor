@@ -27,8 +27,8 @@ class HangoverAudioController {
   private bufferActive = false;
   private bufferPositionSec = 0;
   private lastTickMs = 0;
-  private decodedCache: { url: string; buffer: AudioBuffer } | null = null;
-  private pendingDecode: { url: string; promise: Promise<AudioBuffer | null> } | null = null;
+  private decodedCache = new Map<string, AudioBuffer>();
+  private pendingDecodes = new Map<string, Promise<AudioBuffer | null>>();
   private activationGen = 0;
 
   // Dedicated smooth fade-out node for iOS (where HTMLAudioElement.volume is read-only)
@@ -173,17 +173,15 @@ class HangoverAudioController {
    */
   public preloadBufferForUrl(url: string | null | undefined) {
     if (!url || !isAppleWebKit()) return;
-    if (this.decodedCache?.url === url || this.pendingDecode?.url === url) return;
+    if (this.decodedCache.has(url) || this.pendingDecodes.has(url)) return;
     void this.decodeUrl(url);
   }
 
   private decodeUrl(url: string): Promise<AudioBuffer | null> {
-    if (this.decodedCache?.url === url) {
-      return Promise.resolve(this.decodedCache.buffer);
-    }
-    if (this.pendingDecode?.url === url) {
-      return this.pendingDecode.promise;
-    }
+    const cached = this.decodedCache.get(url);
+    if (cached) return Promise.resolve(cached);
+    const pending = this.pendingDecodes.get(url);
+    if (pending) return pending;
 
     const ctx = this.getOrCreateContext();
     if (!ctx) return Promise.resolve(null);
@@ -194,18 +192,20 @@ class HangoverAudioController {
         if (!resp.ok) return null;
         const arr = await resp.arrayBuffer();
         const decoded = await ctx.decodeAudioData(arr.slice(0));
-        this.decodedCache = { url, buffer: decoded };
+        if (this.decodedCache.size >= 2) {
+          const oldest = this.decodedCache.keys().next().value;
+          if (oldest) this.decodedCache.delete(oldest);
+        }
+        this.decodedCache.set(url, decoded);
         return decoded;
       } catch {
         return null;
       } finally {
-        if (this.pendingDecode?.url === url) {
-          this.pendingDecode = null;
-        }
+        this.pendingDecodes.delete(url);
       }
     })();
 
-    this.pendingDecode = { url, promise };
+    this.pendingDecodes.set(url, promise);
     return promise;
   }
 
@@ -401,7 +401,8 @@ class HangoverAudioController {
    * on iOS Safari / PWA (where HTMLAudioElement.volume is read-only).
    */
   public startSmoothFadeOut(audioUrl: string, startOffsetSec: number, fadeDurationMs = 4500): boolean {
-    if (!audioUrl || this.decodedCache?.url !== audioUrl) return false;
+    const buffer = audioUrl ? this.decodedCache.get(audioUrl) : undefined;
+    if (!buffer) return false;
     if (isIOSDevice() && (typeof navigator === 'undefined' || !('audioSession' in navigator))) {
       return false;
     }
@@ -410,7 +411,6 @@ class HangoverAudioController {
     const ctx = this.getOrCreateContext();
     if (!ctx || ctx.state !== 'running') return false;
 
-    const buffer = this.decodedCache.buffer;
     const offset = Math.max(0, startOffsetSec);
     const remainingSec = buffer.duration - offset;
     if (remainingSec < 0.25) return false;

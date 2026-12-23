@@ -11,6 +11,7 @@ import {
   Flag,
   Flame,
   Square,
+  Trophy,
   XCircle,
   Zap,
 } from 'lucide-react';
@@ -632,7 +633,7 @@ export function RevealScreen({
         >
           {reveal.isFinalRound ? (
             <>
-              <Crown className="h-4.5 w-4.5" />
+              <Trophy className="h-4.5 w-4.5" />
               Vezi Podiumul
             </>
           ) : (
