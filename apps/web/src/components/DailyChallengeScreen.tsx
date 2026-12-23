@@ -627,7 +627,7 @@ export function DailyChallengeScreen({
     const dashOffset = ringCircumference * (1 - progressRatio);
 
     return (
-      <div className="relative h-full w-full overflow-y-auto overflow-x-hidden">
+      <div className="kb-lock-scroll relative h-full w-full overflow-y-auto overflow-x-hidden">
         <MuteToggleButton muted={muted} onToggle={() => setMuted((m) => !m)} />
 
         <div className="mx-auto flex min-h-full max-w-xl flex-col justify-between px-3.5 pb-safe-4 pt-safe-3">

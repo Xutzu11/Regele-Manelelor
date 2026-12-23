@@ -41,6 +41,10 @@ export function RevealScreen({
   );
 
   useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [reveal?.roundNumber]);
+
+  useEffect(() => {
     if (!confirmEnd) return;
     const t = setTimeout(() => setConfirmEnd(false), 3000);
     return () => clearTimeout(t);

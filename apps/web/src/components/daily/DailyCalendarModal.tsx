@@ -265,7 +265,7 @@ export function DailyCalendarModal({
             </div>
 
             {/* Body */}
-            <div className="overflow-y-auto overscroll-contain p-4">
+            <div data-allow-scroll="true" className="overflow-y-auto overscroll-contain p-4">
               {loading && !archive ? (
                 <div className="flex flex-col items-center justify-center py-12">
                   <Loader2 className="h-7 w-7 animate-spin text-[#F5C542]" />

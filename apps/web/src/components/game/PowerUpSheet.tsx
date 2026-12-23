@@ -111,7 +111,10 @@ export function PowerUpSheet({
             </div>
 
             {targetPickerType ? (
-              <div className="space-y-2">
+              <div
+                data-allow-scroll="true"
+                className="max-h-[62dvh] space-y-2 overflow-y-auto overscroll-contain pr-0.5"
+              >
                 {pickerRivals.length === 0 ? (
                   <p className="py-4 text-center text-xs text-[#C8B998]">
                     Nu există adversari eligibili în acest moment.

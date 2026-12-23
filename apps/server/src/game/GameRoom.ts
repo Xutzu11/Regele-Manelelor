@@ -140,6 +140,7 @@ export class GameRoom {
   private flashListening = false;
   private flashAudioStopAt = 0;
   private lyricListening = false;
+  private lyricGrading = false;
   private lyricCutAtMs = 0;
   private lyricAnswerStartedAt = 0;
   private chaoticTypeBag: RoundType[] = [];
@@ -1663,6 +1664,12 @@ export class GameRoom {
           this.phase === 'playing'
             ? this.lyricListening
             : undefined,
+        lyricGrading:
+          this.currentRoundType === 'lyric_complete' &&
+          this.phase === 'playing' &&
+          this.lyricGrading
+            ? true
+            : undefined,
         yearRange:
           this.currentRoundType === 'year_slider'
             ? { min: YEAR_SLIDER_MIN, max: YEAR_SLIDER_MAX }
@@ -2251,6 +2258,8 @@ export class GameRoom {
       let lyricAiById: Map<string, { aiScore: number; feedback: string }> | null = null;
       let anyoneLyricCorrect = false;
       if (this.currentRoundType === 'lyric_complete' && lyricCut) {
+        this.lyricGrading = true;
+        this.callbacks.onBroadcastState(this);
         const playersArr = Array.from(this.players.values());
         const aiResults = await scoreLyricGuessesBatch({
           songTitle: song.title,
@@ -2263,6 +2272,7 @@ export class GameRoom {
             guessText: p.submittedLyric ?? '',
           })),
         });
+        this.lyricGrading = false;
         // Guard against returnToLobby / destroy while awaiting batched AI evaluation
         if (gen !== this.gameGeneration || this.phase !== 'playing') return;
 
@@ -2878,6 +2888,7 @@ export class GameRoom {
         }, revealDurationMs);
       }
     } finally {
+      this.lyricGrading = false;
       this.isEnteringReveal = false;
     }
   }

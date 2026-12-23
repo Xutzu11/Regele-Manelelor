@@ -58,6 +58,15 @@ export function useVisualViewport() {
       burstTimers = [80, 220, 420].map((delay) => setTimeout(syncNow, delay));
     };
 
+    const onTouchMove = (e: TouchEvent) => {
+      if (!root.classList.contains(VVH_LOCK_CLASS) || !root.classList.contains('kb-open')) {
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('[data-allow-scroll="true"]')) return;
+      e.preventDefault();
+    };
+
     syncNow();
     vv?.addEventListener('resize', syncNow);
     vv?.addEventListener('scroll', syncNow);
@@ -66,6 +75,7 @@ export function useVisualViewport() {
     window.addEventListener('focusin', scheduleSyncBurst);
     window.addEventListener('focusout', scheduleSyncBurst);
     window.addEventListener('vvh:sync', syncNow);
+    document.addEventListener('touchmove', onTouchMove, { passive: false });
 
     return () => {
       clearBurst();
@@ -76,6 +86,7 @@ export function useVisualViewport() {
       window.removeEventListener('focusin', scheduleSyncBurst);
       window.removeEventListener('focusout', scheduleSyncBurst);
       window.removeEventListener('vvh:sync', syncNow);
+      document.removeEventListener('touchmove', onTouchMove);
       root.classList.remove('kb-open');
       root.style.setProperty('--vv-top', '0px');
     };

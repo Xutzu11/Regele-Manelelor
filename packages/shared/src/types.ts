@@ -363,6 +363,7 @@ export interface PublicRoundState {
   lyricRevealEndSec?: number;
   lyricCutAtMs?: number;
   lyricListening?: boolean;
+  lyricGrading?: boolean;
   yearRange?: { min: number; max: number };
   displaySong?: { title: string; artistDisplay: string; coverUrl: string | null };
   duel?: DuelRoundPayload;
@@ -462,6 +463,14 @@ export interface PartySipTransferNote {
   viaTarget?: boolean;
 }
 
+export type PartyOutcomeKind =
+  | 'fastest'
+  | 'correct'
+  | 'wrong'
+  | 'timeout'
+  | 'pass'
+  | 'neutral';
+
 export interface PartyRoundPlayerSips {
   playerId: string;
   playerName: string;
@@ -472,6 +481,7 @@ export interface PartyRoundPlayerSips {
   sipsToGiveTotal: number;
   sipsRemainingToGive: number;
   pouredCup: boolean;
+  outcome?: PartyOutcomeKind;
   reason: string;
   receivedFrom: PartySipTransferNote[];
   totalSipsTaken: number;

@@ -2011,4 +2011,87 @@ describe('GameRoom Engine', () => {
     assert.equal(targetNotes[0].sips, 3);
     assert.equal(targetNotes[1].sips, 3);
   });
+
+  it('Party year_slider exposes exact guessed year + outcome icons, and lyric_complete broadcasts lyricGrading during AI scoring', async () => {
+    const { appDb, dbPath } = createTempDbWithSongs();
+    const catalog = new CatalogRepository(appDb);
+    let sawGradingBroadcast = false;
+    const room = new GameRoom('GRAD', catalog, mockResolver, {
+      onBroadcastState: (r) => {
+        const snap = r.getSnapshotForPlayer(r.getPlayers()[0]?.id ?? '');
+        if (snap.phase === 'playing' && snap.round?.lyricGrading) {
+          sawGradingBroadcast = true;
+        }
+      },
+      onToast: () => {},
+      onPlayerFeedback: () => {},
+    });
+    cleanups.push(() => {
+      room.destroy();
+      appDb.sqlite.close();
+      try { fs.unlinkSync(dbPath); } catch {}
+    });
+
+    const p1 = room.addPlayer('s1', 'Alex', 'av1', true);
+    const p2 = room.addPlayer('s2', 'Maria', 'av2', false);
+    assert.ok('player' in p1 && 'player' in p2);
+    room.updateSettings('s1', { gameMode: 'party', partyDrinking: true, roundsCount: 5 });
+    await room.startGame('s1');
+
+    const priv = room as unknown as {
+      currentRoundType: string;
+      currentPrepared: { song: { id: number; releaseYear: number | null }; audioOffsetSec: number; lyricCut?: unknown };
+      enterPlayingPhase: () => void;
+      enterRevealPhase: () => Promise<void>;
+    };
+
+    // 1. year_slider: actual year = 2012 -> Alex guesses 2011 (fastest), Maria guesses 2019 (wrong)
+    priv.currentPrepared.song.releaseYear = 2012;
+    priv.currentRoundType = 'year_slider';
+    priv.enterPlayingPhase();
+    assert.equal(room.submitYear('s1', 2011).ok, true);
+    assert.equal(room.submitYear('s2', 2019).ok, true);
+    await priv.enterRevealPhase();
+
+    const yearRev = room.getSnapshotForPlayer(p1.player.id).reveal?.partyReveal;
+    const yAlex = yearRev?.players.find((x) => x.playerId === p1.player.id)!;
+    const yMaria = yearRev?.players.find((x) => x.playerId === p2.player.id)!;
+    assert.equal(yAlex.outcome, 'fastest');
+    assert.equal(yAlex.reason, '2011', 'Winner shows actual guessed year, not "Cel mai aproape"');
+    assert.equal(yMaria.outcome, 'wrong');
+    assert.equal(yMaria.reason, '2019', 'Loser shows actual guessed year, not "Cel mai departe"');
+
+    // 2. lyric_complete broadcasts lyricGrading = true before awaiting AI scoring
+    (priv as unknown as { phase: string }).phase = 'countdown';
+    for (const p of room.getPlayers()) {
+      p.hasGuessedCurrent = false;
+      p.lockedOutCurrent = false;
+      p.gaveUpCurrent = false;
+      p.submittedLyric = null;
+      p.privateState = { usedPowerUpThisRound: false };
+    }
+    priv.currentRoundType = 'lyric_complete';
+    priv.currentPrepared.lyricCut = {
+      id: 1,
+      songId: priv.currentPrepared.song.id,
+      audioProvider: 'deezer',
+      playFromSec: 0,
+      cutAtSec: 6,
+      lineEndSec: 10,
+      promptLine: 'Am avut multe femei',
+      missingLine: 'Dar ca tine nu mai găsesc',
+      nextLine: null,
+    };
+    priv.enterPlayingPhase();
+    (room as unknown as { lyricListening: boolean }).lyricListening = false;
+    assert.equal(room.submitGuess('s1', 'dar ca tine nu mai gasesc').ok, true);
+    await priv.enterRevealPhase();
+
+    assert.equal(sawGradingBroadcast, true, 'Must broadcast lyricGrading=true while AI scores');
+    assert.equal(
+      room.getSnapshotForPlayer(p1.player.id).round?.lyricGrading,
+      undefined,
+      'lyricGrading must clear once Reveal phase begins'
+    );
+  });
 });

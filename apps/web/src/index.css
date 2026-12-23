@@ -273,17 +273,28 @@ html.vvh-locked .app-viewport-shell {
 
 /* Compact vinyl proportionally when iOS/Android virtual keyboard opens (.kb-open via visualViewport) */
 html.kb-open .vinyl-stage {
-  width: clamp(6rem, calc(var(--vvh, 420px) - 205px), 9.25rem);
-  height: clamp(6rem, calc(var(--vvh, 420px) - 205px), 9.25rem);
+  width: clamp(4.75rem, calc(var(--vvh, 420px) - 235px), 8.25rem);
+  height: clamp(4.75rem, calc(var(--vvh, 420px) - 235px), 8.25rem);
 }
 
 html.kb-open .vinyl-stage-options {
-  width: clamp(5.25rem, calc(var(--vvh, 420px) - 235px), 7.75rem);
-  height: clamp(5.25rem, calc(var(--vvh, 420px) - 235px), 7.75rem);
+  width: clamp(4.5rem, calc(var(--vvh, 420px) - 245px), 7.25rem);
+  height: clamp(4.5rem, calc(var(--vvh, 420px) - 245px), 7.25rem);
 }
 
 html.kb-open .kb-hide {
   display: none;
+}
+
+/* Lock active typing shell strictly to --vvh with zero rubber-band scroll when keyboard is open on iOS */
+html.kb-open .kb-lock-scroll {
+  overflow: hidden !important;
+  overscroll-behavior: none;
+}
+
+html.kb-open .kb-lock-scroll > div {
+  height: 100%;
+  min-height: 0;
 }
 
 /* When keyboard is open, it already covers the iOS Home Indicator, so drop extra --sab gap */

@@ -45,6 +45,7 @@ import { PowerUpSheet } from './game/PowerUpSheet.js';
 import {
   BluffShufflingStage,
   BluffVoteCard,
+  LyricGradingStage,
   RouletteWheelStage,
   SongDuelCard,
   SongRatingCard,
@@ -277,6 +278,7 @@ export function GameScreen({
       !isHungover &&
       !isRoundFinishedForSelf &&
       round?.roundType !== 'party_roulette' &&
+      !round?.lyricGrading &&
       round?.bluff?.subPhase !== 'preparing' &&
       !(round?.roundType === 'song_duel' && round.duel && effectiveNow < round.duel.voteUnlockAtMs) &&
       remainingPlayingSec <= 5 &&
@@ -294,6 +296,7 @@ export function GameScreen({
     isHungover,
     isRoundFinishedForSelf,
     round?.roundType,
+    round?.lyricGrading,
     round?.bluff?.subPhase,
     round?.duel,
     effectiveNow,
@@ -360,6 +363,7 @@ export function GameScreen({
     modeHasPowerUps &&
     !isFlashListeningEarly &&
     !isLyricListening &&
+    !round?.lyricGrading &&
     round?.roundType !== 'party_roulette' &&
     bluffSubPhase !== 'preparing' &&
     Boolean(self && self.tokensLeft > 0) &&
@@ -386,6 +390,15 @@ export function GameScreen({
       prevLyricListeningRef.current = false;
     }
   }, [isLyricRound, room.phase, isLyricListening]);
+
+  // Drop mobile keyboard cleanly as soon as an automated AI grading / shuffling stage starts
+  useEffect(() => {
+    if (round?.lyricGrading || round?.bluff?.subPhase === 'preparing') {
+      inputRef.current?.blur();
+      setPowerUpOpen(false);
+      setTargetPickerType(null);
+    }
+  }, [round?.lyricGrading, round?.bluff?.subPhase]);
 
   // Auto-submit whatever the player has typed right as the lyric / bluff writing timer expires
   useEffect(() => {
@@ -445,11 +458,13 @@ export function GameScreen({
   const isChaoticMode = room.settings.gameMode === 'chaotic' || room.settings.gameMode === 'party';
 
   const isBluffPreparing = Boolean(isBluffRound && bluffSubPhase === 'preparing');
+  const isLyricGrading = Boolean(round.lyricGrading);
 
   const urgent =
     room.phase === 'playing' &&
     !isHungover &&
     !isLyricListening &&
+    !isLyricGrading &&
     !isBluffPreparing &&
     remainingPlayingSec <= 5;
   const ringRadius = 56;
@@ -1079,7 +1094,7 @@ export function GameScreen({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.16, ease: 'easeOut' }}
-          className={`relative h-full w-full overflow-y-auto overflow-x-hidden ${
+          className={`kb-lock-scroll relative h-full w-full overflow-y-auto overflow-x-hidden ${
             isHungover
               ? 'shadow-[inset_0_0_80px_rgba(168,85,247,0.36),inset_0_0_36px_rgba(245,197,66,0.22)]'
               : ''
@@ -1182,6 +1197,8 @@ export function GameScreen({
           />
         ) : isBluffPreparing ? (
           <BluffShufflingStage />
+        ) : isLyricGrading ? (
+          <LyricGradingStage />
         ) : (
         <>
         <div
@@ -1423,6 +1440,7 @@ export function GameScreen({
           !isPartyRoulette &&
           !isFlashListening &&
           !isLyricListening &&
+          !isLyricGrading &&
           !(isBluffRound && (bluffSubPhase === 'listening' || bluffSubPhase === 'preparing')) &&
           !(isSongDuel && round.duel && effectiveNow < round.duel.voteUnlockAtMs) && (
             <div
@@ -1495,8 +1513,8 @@ export function GameScreen({
         )}
       </div>
 
-      {/* Bottom Interactive Area (Keyboard-Safe — hidden during automated Roulette spin & Bluff shuffle) */}
-      {!isPartyRoulette && !isBluffPreparing && (
+      {/* Bottom Interactive Area (Keyboard-Safe — hidden during automated Roulette spin, Bluff shuffle & AI lyric grading) */}
+      {!isPartyRoulette && !isBluffPreparing && !isLyricGrading && (
       <div className="relative shrink-0">
         {/* Already Guessed Right State */}
         {self.hasGuessedCurrent ? (

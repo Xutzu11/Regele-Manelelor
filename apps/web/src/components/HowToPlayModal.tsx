@@ -354,7 +354,10 @@ export function HowToPlayModal({ open, onClose }: HowToPlayModalProps) {
             </div>
 
             {/* Scrollable Body */}
-            <div className="flex-1 space-y-6 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5">
+            <div
+              data-allow-scroll="true"
+              className="flex-1 space-y-6 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5"
+            >
               {/* 0. Quick Summary */}
               <div className="rounded-2xl border border-[#F5C542]/25 bg-black/35 p-3.5">
                 <p className="text-xs sm:text-[13px] leading-relaxed text-[#E6D5A9]/90">

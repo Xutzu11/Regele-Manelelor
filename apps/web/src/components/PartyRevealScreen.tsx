@@ -4,14 +4,19 @@ import {
   ArrowRight,
   Check,
   CheckCircle2,
+  Clock,
   Disc3,
+  Flag,
   Minus,
   Plus,
   Send,
   Square,
+  TimerOff,
   Wine,
+  X,
+  Zap,
 } from 'lucide-react';
-import type { PublicRoomSnapshot } from '@regele/shared';
+import type { PartyOutcomeKind, PublicRoomSnapshot } from '@regele/shared';
 import { PlayerAvatar } from './PlayerAvatar.js';
 import { KingCupGraphic } from './KingCupGraphic.js';
 import { SocialRevealBlocks } from './game/SocialRevealBlocks.js';
@@ -26,6 +31,46 @@ interface PartyRevealScreenProps {
 }
 
 const HOLD_SKIP_MS = 1000;
+
+function OutcomeBadge({ outcome }: { outcome?: PartyOutcomeKind }) {
+  if (!outcome || outcome === 'neutral') return null;
+  if (outcome === 'fastest') {
+    return (
+      <span title="Cel mai rapid / #1" className="inline-flex shrink-0 items-center">
+        <Zap className="h-3.5 w-3.5 fill-[#F5C542] text-[#F5C542]" />
+      </span>
+    );
+  }
+  if (outcome === 'correct') {
+    return (
+      <span title="Corect" className="inline-flex shrink-0 items-center">
+        <Check className="h-3.5 w-3.5 text-emerald-400" strokeWidth={3} />
+      </span>
+    );
+  }
+  if (outcome === 'wrong') {
+    return (
+      <span title="Greșit" className="inline-flex shrink-0 items-center">
+        <X className="h-3.5 w-3.5 text-rose-400" strokeWidth={3} />
+      </span>
+    );
+  }
+  if (outcome === 'timeout') {
+    return (
+      <span title="Timp expirat" className="inline-flex shrink-0 items-center">
+        <TimerOff className="h-3.5 w-3.5 text-rose-400/80" />
+      </span>
+    );
+  }
+  if (outcome === 'pass') {
+    return (
+      <span title="Nu știu" className="inline-flex shrink-0 items-center">
+        <Flag className="h-3 w-3 text-[#C8B998]/70" />
+      </span>
+    );
+  }
+  return null;
+}
 
 export function PartyRevealScreen({
   room,
@@ -60,6 +105,10 @@ export function PartyRevealScreen({
     setDraft({});
     cancelHold();
   }, [reveal?.roundNumber, party?.phase, cancelHold]);
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [reveal?.roundNumber]);
 
   useEffect(() => cancelHold, [cancelHold]);
 
@@ -203,9 +252,21 @@ export function PartyRevealScreen({
               </h2>
               <p className="truncate text-xs sm:text-sm font-semibold text-[#FCE38A]/90">
                 {reveal.artistDisplay}
-                {reveal.releaseYear ? ` · ${reveal.releaseYear}` : ''}
+                {reveal.releaseYear && reveal.roundType !== 'year_slider'
+                  ? ` · ${reveal.releaseYear}`
+                  : ''}
               </p>
             </div>
+            {reveal.roundType === 'year_slider' && reveal.releaseYear && (
+              <div className="shrink-0 rounded-2xl border border-[#F5C542]/55 bg-[#F5C542]/18 px-3 py-1.5 text-center shadow-[0_0_16px_rgba(245,197,66,0.18)]">
+                <div className="text-[9px] font-extrabold uppercase tracking-wider text-[#E6D5A9]/75">
+                  Anul
+                </div>
+                <div className="font-royal text-lg font-black leading-none text-gold-24k tabular-nums">
+                  {reveal.releaseYear}
+                </div>
+              </div>
+            )}
           </div>
         </motion.div>
         )}
@@ -227,9 +288,14 @@ export function PartyRevealScreen({
                 PAHARUL REGELUI
               </div>
               {party.pouredByName ? (
-                <span className="inline-block rounded-lg border border-[#F5C542]/45 bg-[#F5C542]/18 px-2.5 py-0.5 text-xs sm:text-sm font-extrabold text-[#FFF4C2]">
-                  +1 {party.pouredByName}
-                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] sm:text-xs font-extrabold uppercase tracking-wider text-[#E6D5A9]/95">
+                    Toarnă o gură:
+                  </span>
+                  <span className="inline-block rounded-lg border border-[#F5C542]/55 bg-[#F5C542]/20 px-2.5 py-0.5 text-xs sm:text-sm font-extrabold text-[#FFF4C2] shadow-[0_0_12px_rgba(245,197,66,0.16)]">
+                    {party.pouredByName}
+                  </span>
+                </div>
               ) : (
                 <p className="text-xs font-semibold text-[#C8B998]/60">
                   Nimeni nu toarnă runda asta!
@@ -372,9 +438,10 @@ export function PartyRevealScreen({
                                 ×2
                               </span>
                             )}
+                            <OutcomeBadge outcome={p.outcome} />
                             {p.reason && (
-                              <span className="truncate text-[10.5px] font-semibold leading-tight text-[#C8B998]/70">
-                                · {p.reason}
+                              <span className="shrink-0 rounded-md border border-white/10 bg-white/[0.06] px-1.5 py-0 text-[10.5px] font-extrabold leading-4 text-[#E6D5A9] tabular-nums">
+                                {p.reason}
                               </span>
                             )}
                           </div>
@@ -383,38 +450,41 @@ export function PartyRevealScreen({
                               „{lyricG.guessText}”
                             </p>
                           )}
-                          {/* Base +X mistake chip (visible immediately!) + Simultaneous Step B gift/ability chips */}
-                          {(p.selfSips > 0 || (!isDistributing && p.receivedFrom.length > 0)) && (
+                          {/* Reveal ALL drink chips (+self mistake + gifts + Deochi/Țintă/Frăție) simultaneously in Step B */}
+                          {!isDistributing && (p.selfSips > 0 || p.receivedFrom.length > 0) && (
                             <div className="mt-0.5 flex flex-wrap gap-1">
                               {p.selfSips > 0 && (
-                                <span className="rounded-full border border-rose-400/35 bg-rose-950/50 px-1.5 py-0 text-[10px] font-extrabold leading-4 text-rose-200 tabular-nums">
+                                <motion.span
+                                  initial={{ scale: 0.75, opacity: 0 }}
+                                  animate={{ scale: 1, opacity: 1 }}
+                                  className="rounded-full border border-rose-400/35 bg-rose-950/50 px-1.5 py-0 text-[10px] font-extrabold leading-4 text-rose-200 tabular-nums"
+                                >
                                   +{p.selfSips}
-                                </span>
+                                </motion.span>
                               )}
-                              {!isDistributing &&
-                                p.receivedFrom.map((note, ni) => (
-                                  <motion.span
-                                    key={ni}
-                                    initial={{ scale: 0.75, opacity: 0 }}
-                                    animate={{ scale: 1, opacity: 1 }}
-                                    className={`rounded-full border px-1.5 py-0 text-[10px] font-bold leading-4 ${
-                                      note.mirrored
-                                        ? 'border-cyan-400/40 bg-cyan-950/55 text-cyan-200'
-                                        : note.viaTarget
-                                          ? 'border-rose-400/45 bg-rose-950/60 text-rose-200'
-                                          : 'border-amber-400/30 bg-amber-950/50 text-amber-200'
-                                    }`}
-                                  >
-                                    +{note.sips}{' '}
-                                    {note.mirrored
-                                      ? `Deochi · ${note.fromName}`
+                              {p.receivedFrom.map((note, ni) => (
+                                <motion.span
+                                  key={ni}
+                                  initial={{ scale: 0.75, opacity: 0 }}
+                                  animate={{ scale: 1, opacity: 1 }}
+                                  className={`rounded-full border px-1.5 py-0 text-[10px] font-bold leading-4 ${
+                                    note.mirrored
+                                      ? 'border-cyan-400/40 bg-cyan-950/55 text-cyan-200'
                                       : note.viaTarget
-                                        ? `Țintă · ${note.fromName}`
-                                        : note.viaBuddy
-                                          ? `Frăție · ${note.fromName}`
-                                          : note.fromName}
-                                  </motion.span>
-                                ))}
+                                        ? 'border-rose-400/45 bg-rose-950/60 text-rose-200'
+                                        : 'border-amber-400/30 bg-amber-950/50 text-amber-200'
+                                  }`}
+                                >
+                                  +{note.sips}{' '}
+                                  {note.mirrored
+                                    ? `Deochi · ${note.fromName}`
+                                    : note.viaTarget
+                                      ? `Țintă · ${note.fromName}`
+                                      : note.viaBuddy
+                                        ? `Frăție · ${note.fromName}`
+                                        : note.fromName}
+                                </motion.span>
+                              ))}
                             </div>
                           )}
                         </div>
@@ -455,21 +525,22 @@ export function PartyRevealScreen({
                     </div>
                   </motion.div>
 
-                  {/* Animated Side Box: Gold ("X guri") -> smooth fade to Green Check -> collapses smoothly into full row! */}
+                  {/* Animated Side Box: Gold Clock (deciding) -> smooth fade to Green Check -> collapses smoothly into full row! */}
                   <AnimatePresence initial={false}>
                     {showGiverBox && (
                       <motion.div
                         key={`giver-${p.playerId}`}
                         initial={{ width: 0, marginLeft: 0, opacity: 0 }}
-                        animate={{ width: 58, marginLeft: 6, opacity: 1 }}
+                        animate={{ width: 40, marginLeft: 6, opacity: 1 }}
                         exit={{ width: 0, marginLeft: 0, opacity: 0 }}
                         transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
                         className="shrink-0 overflow-hidden"
                       >
                         <div
-                          className={`flex h-full w-[58px] items-center justify-center rounded-xl border px-1 text-center transition-colors duration-500 ${
+                          title={giverDone ? 'A trimis gurile' : 'Împarte gurile...'}
+                          className={`flex h-full w-[40px] items-center justify-center rounded-xl border transition-colors duration-500 ${
                             giverDone
-                              ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
+                              ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-300'
                               : 'border-[#F5C542]/60 bg-[#F5C542]/18 text-[#FCE38A]'
                           }`}
                         >
@@ -483,23 +554,18 @@ export function PartyRevealScreen({
                                 transition={{ duration: 0.22 }}
                                 className="flex items-center justify-center"
                               >
-                                <Check className="h-4 w-4 text-emerald-300" />
+                                <Check className="h-4 w-4" strokeWidth={2.75} />
                               </motion.div>
                             ) : (
                               <motion.div
-                                key={`rem-${p.sipsRemainingToGive}`}
+                                key="waiting"
                                 initial={{ scale: 0.85, opacity: 0 }}
                                 animate={{ scale: 1, opacity: 1 }}
                                 exit={{ scale: 0.85, opacity: 0 }}
                                 transition={{ duration: 0.16 }}
-                                className="flex items-baseline gap-0.5 leading-none"
+                                className="flex items-center justify-center"
                               >
-                                <span className="text-xs font-black tabular-nums">
-                                  {p.sipsRemainingToGive}
-                                </span>
-                                <span className="text-[9px] font-extrabold opacity-85">
-                                  {p.sipsRemainingToGive === 1 ? 'gură' : 'guri'}
-                                </span>
+                                <Clock className="h-4 w-4 animate-pulse" />
                               </motion.div>
                             )}
                           </AnimatePresence>

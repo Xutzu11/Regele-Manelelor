@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
-import { Coins, Disc3, Gift, Minus, Plus, Shuffle, Volume2, Wine, Zap } from 'lucide-react';
+import { Coins, Disc3, Gift, Minus, Plus, Quote, Shuffle, Volume2, Wine, Zap } from 'lucide-react';
 import {
   SONG_RATING_MAX,
   SONG_RATING_MIN,
@@ -628,6 +628,60 @@ export function BluffShufflingStage() {
       </div>
       <div className="font-royal text-base sm:text-lg font-black tracking-wider text-gold-24k">
         SE AMESTECĂ VARIANTELE...
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Animated royal lyric-sheet scanner shown on Continuă Versul while Gemini AI scores every verse
+ * (eliminates sitting awkwardly on a frozen 0s vinyl disc).
+ */
+export function LyricGradingStage() {
+  return (
+    <div className="flex flex-col items-center justify-center py-6">
+      <div className="relative mb-5 flex h-24 w-48 flex-col justify-center gap-2.5 overflow-hidden rounded-2xl border border-[#F5C542]/55 bg-gradient-to-br from-[#271546] via-[#1B0E33] to-[#120822] px-5 shadow-[0_8px_28px_rgba(0,0,0,0.6)]">
+        {/* Three stylized verse lines pulsing as the AI scanner sweeps over them */}
+        {[
+          { w: 'w-28', delay: 0 },
+          { w: 'w-36', delay: 0.22 },
+          { w: 'w-24', delay: 0.44 },
+        ].map((line, i) => (
+          <motion.div
+            key={i}
+            animate={{ opacity: [0.3, 0.95, 0.3], scaleX: [0.96, 1, 0.96] }}
+            transition={{
+              duration: 1.35,
+              repeat: Infinity,
+              ease: 'easeInOut',
+              delay: line.delay,
+            }}
+            className={`h-2 ${line.w} origin-left rounded-full bg-gradient-to-r from-[#F5C542]/75 via-[#FCE38A] to-[#F5C542]/25`}
+          />
+        ))}
+
+        {/* Floating Quote emblem */}
+        <motion.div
+          animate={{ scale: [1, 1.12, 1], opacity: [0.75, 1, 0.75] }}
+          transition={{ duration: 1.4, repeat: Infinity, ease: 'easeInOut' }}
+          className="absolute right-3 top-2.5 flex h-7 w-7 items-center justify-center rounded-xl border border-[#F5C542]/45 bg-[#F5C542]/18 text-[#FCE38A]"
+        >
+          <Quote className="h-3.5 w-3.5" />
+        </motion.div>
+
+        {/* Smooth 24K golden scanner beam sweeping top -> bottom */}
+        <motion.div
+          aria-hidden="true"
+          animate={{ y: [-24, 96, -24] }}
+          transition={{ duration: 1.8, repeat: Infinity, ease: 'easeInOut' }}
+          className="pointer-events-none absolute inset-x-0 top-0 h-8 bg-gradient-to-b from-transparent via-[#F5C542]/35 to-transparent"
+        >
+          <div className="mt-4 h-[2px] w-full bg-gradient-to-r from-transparent via-[#FFF4C2] to-transparent shadow-[0_0_10px_#F5C542]" />
+        </motion.div>
+      </div>
+
+      <div className="font-royal pl-[0.06em] text-base sm:text-lg font-black tracking-wider text-gold-24k">
+        SE VERIFICĂ VERSURILE...
       </div>
     </div>
   );

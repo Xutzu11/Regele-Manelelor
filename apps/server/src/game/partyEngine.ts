@@ -1,5 +1,6 @@
 import type {
   PartyCupState,
+  PartyOutcomeKind,
   PartyPodiumPlayer,
   PartyPodiumSummary,
   PartyRevealPhase,
@@ -334,19 +335,26 @@ export function resolvePartyRound(
     round.pouredByName = winner.name;
   };
 
-  const awardSipsToGive = (player: InternalPlayer, sips: number, reason: string) => {
+  const awardSipsToGive = (
+    player: InternalPlayer,
+    sips: number,
+    outcome: PartyOutcomeKind,
+    reason = ''
+  ) => {
     const entry = round.entries.get(player.id);
     if (!entry) return;
     const total = canDistributeToOthers ? sips : 0;
     entry.sipsToGiveTotal = total;
     entry.sipsRemainingToGive = total;
+    entry.outcome = outcome;
     entry.reason = reason;
   };
 
   const applySelfSips = (
     player: InternalPlayer,
     sips: number,
-    reason: string,
+    outcome: PartyOutcomeKind,
+    reason = '',
     opts?: { isRoulette?: boolean }
   ) => {
     const entry = round.entries.get(player.id);
@@ -358,6 +366,18 @@ export function resolvePartyRound(
     } else if (sips > 0) {
       st.mistakeRounds += 1;
     }
+    entry.outcome = outcome;
+    entry.reason = reason;
+  };
+
+  const setNeutralOutcome = (
+    player: InternalPlayer,
+    outcome: PartyOutcomeKind,
+    reason = ''
+  ) => {
+    const entry = round.entries.get(player.id);
+    if (!entry) return;
+    entry.outcome = outcome;
     entry.reason = reason;
   };
 
@@ -365,7 +385,7 @@ export function resolvePartyRound(
     if (!bluffOutcome) {
       // 0 players wrote a bluff before timer expired -> everyone drinks 1 sip cleanly
       for (const p of players) {
-        applySelfSips(p, 1, 'Timp expirat');
+        applySelfSips(p, 1, 'timeout');
       }
     } else {
       const correctVoters = players
@@ -378,19 +398,19 @@ export function resolvePartyRound(
         const fooled = bluffOutcome.fooledByAuthor.get(p.id) ?? 0;
 
         let sipsToGive = 0;
-        const reasonParts: string[] = [];
+        let voteOutcome: PartyOutcomeKind = p.chosenOption ? 'wrong' : 'timeout';
 
         if (isCorrect) {
           if (p.id === fastestCorrectId) {
             recordCupPour(p);
             sipsToGive += 2;
-            reasonParts.push('Cel mai rapid');
+            voteOutcome = 'fastest';
           } else {
             sipsToGive += 1;
-            reasonParts.push('Corect');
+            voteOutcome = 'correct';
           }
         } else {
-          applySelfSips(p, 1, p.chosenOption ? 'Păcălit' : 'Timp expirat');
+          applySelfSips(p, 1, voteOutcome);
         }
 
         if (fooled > 0) {
@@ -403,20 +423,21 @@ export function resolvePartyRound(
         }
 
         if (sipsToGive > 0) {
-          const entry = round.entries.get(p.id)!;
-          const combinedReason = reasonParts[0] ?? entry.reason;
-          awardSipsToGive(p, sipsToGive, combinedReason);
+          awardSipsToGive(p, sipsToGive, voteOutcome);
         }
       }
     }
   } else if (roundType === 'party_roulette' && rouletteOutcome) {
     const giver = players.find((p) => p.id === rouletteOutcome.giverId);
     const drinker = players.find((p) => p.id === rouletteOutcome.drinkerId);
+    const samePerson = Boolean(giver && drinker && giver.id === drinker.id);
     if (giver && rouletteOutcome.giveSips > 0) {
-      awardSipsToGive(giver, rouletteOutcome.giveSips, 'Ruletă');
+      awardSipsToGive(giver, rouletteOutcome.giveSips, samePerson ? 'neutral' : 'fastest');
     }
     if (drinker && rouletteOutcome.drinkSips > 0) {
-      applySelfSips(drinker, rouletteOutcome.drinkSips, 'Ruletă', { isRoulette: true });
+      applySelfSips(drinker, rouletteOutcome.drinkSips, samePerson ? 'neutral' : 'wrong', '', {
+        isRoulette: true,
+      });
     }
   } else if (roundType === 'artist_unique_song') {
     const groups = new Map<string, InternalPlayer[]>();
@@ -436,7 +457,7 @@ export function resolvePartyRound(
         // Duplicate collision: every player who picked the same song drinks K sips (K = group size)!
         const k = group.length;
         for (const p of group) {
-          applySelfSips(p, k, 'Duplicat');
+          applySelfSips(p, k, 'wrong');
         }
       }
     }
@@ -448,9 +469,9 @@ export function resolvePartyRound(
       const mult = p.godfatherVoteActive ? 2 : 1;
       if (idx === 0) {
         recordCupPour(p);
-        awardSipsToGive(p, 2 * mult, 'Cel mai rapid');
+        awardSipsToGive(p, 2 * mult, 'fastest');
       } else {
-        awardSipsToGive(p, 1 * mult, 'Unic');
+        awardSipsToGive(p, 1 * mult, 'correct');
       }
     });
 
@@ -459,7 +480,7 @@ export function resolvePartyRound(
         if (p.gaveUpCurrent) {
           ensurePartyPlayerStats(session, p.id).passCount += 1;
         }
-        applySelfSips(p, 3, p.gaveUpCurrent ? 'Nu știu' : 'Timp expirat');
+        applySelfSips(p, 3, p.gaveUpCurrent ? 'pass' : 'timeout');
       }
     }
   } else if (roundType === 'song_duel') {
@@ -475,7 +496,8 @@ export function resolvePartyRound(
     if (weightA === weightB) {
       // Exact tie -> whole table drinks 1 sip, nobody pours
       for (const p of players) {
-        applySelfSips(p, 1, 'Egalitate');
+        const picked = p.chosenOption === 'A' || p.chosenOption === 'B' ? p.chosenOption : '';
+        applySelfSips(p, 1, picked ? 'wrong' : 'timeout', picked);
       }
     } else {
       const winnerSide = weightA > weightB ? 'A' : 'B';
@@ -485,20 +507,20 @@ export function resolvePartyRound(
       majority.forEach((p, idx) => {
         if (idx === 0) {
           recordCupPour(p);
-          awardSipsToGive(p, 2, `Varianta ${winnerSide}`);
+          awardSipsToGive(p, 2, 'fastest', winnerSide);
         } else {
-          awardSipsToGive(p, 1, `Varianta ${winnerSide}`);
+          awardSipsToGive(p, 1, 'correct', winnerSide);
         }
       });
 
       const minoritySide = winnerSide === 'A' ? 'B' : 'A';
       for (const p of minority) {
-        applySelfSips(p, 1, `Varianta ${minoritySide}`);
+        applySelfSips(p, 1, 'wrong', minoritySide);
       }
 
       for (const p of players) {
         if (p.chosenOption !== 'A' && p.chosenOption !== 'B') {
-          applySelfSips(p, 2, 'Timp expirat');
+          applySelfSips(p, 2, 'timeout');
         }
       }
     }
@@ -526,23 +548,24 @@ export function resolvePartyRound(
 
       // Closest to table average pours into King's Cup & gives 2 sips
       recordCupPour(ranked[0].player);
-      awardSipsToGive(ranked[0].player, 2, `Nota ${ranked[0].rating}`);
+      awardSipsToGive(ranked[0].player, 2, 'fastest', `${ranked[0].rating}/10`);
 
       for (let i = 1; i < ranked.length; i++) {
         const item = ranked[i];
+        const label = `${item.rating}/10`;
         if (item.diff <= minDiff + 0.001) {
-          awardSipsToGive(item.player, 1, `Nota ${item.rating}`);
+          awardSipsToGive(item.player, 1, 'correct', label);
         } else if (maxDiff - minDiff > 0.5 && Math.abs(item.diff - maxDiff) <= 0.001) {
-          applySelfSips(item.player, 2, `Nota ${item.rating}`);
+          applySelfSips(item.player, 2, 'wrong', label);
         } else {
-          round.entries.get(item.player.id)!.reason = `Nota ${item.rating}`;
+          setNeutralOutcome(item.player, 'neutral', label);
         }
       }
     }
 
     for (const p of players) {
       if (p.submittedRating === null) {
-        applySelfSips(p, 2, 'Timp expirat');
+        applySelfSips(p, 2, 'timeout');
       }
     }
   } else if (roundType === 'year_slider' && actualYear !== null) {
@@ -563,30 +586,32 @@ export function resolvePartyRound(
       awardSipsToGive(
         winner.player,
         minDiff === 0 ? 3 : 2,
-        minDiff === 0 ? 'An exact' : 'Cel mai aproape'
+        'fastest',
+        String(winner.player.submittedYear)
       );
 
       for (let i = 1; i < submitted.length; i++) {
         const item = submitted[i];
+        const yearStr = String(item.player.submittedYear);
         if (item.diff === minDiff) {
-          awardSipsToGive(item.player, 2, minDiff === 0 ? 'An exact' : 'Cel mai aproape');
+          awardSipsToGive(item.player, 2, 'correct', yearStr);
         } else if (item.diff <= 1) {
-          awardSipsToGive(item.player, 1, String(item.player.submittedYear));
+          awardSipsToGive(item.player, 1, 'correct', yearStr);
         } else if (item.diff === maxDiff && maxDiff > minDiff) {
-          applySelfSips(item.player, maxDiff >= 6 ? 3 : 2, 'Cel mai departe');
+          applySelfSips(item.player, maxDiff >= 6 ? 3 : 2, 'wrong', yearStr);
         } else if (item.diff <= 3) {
-          round.entries.get(item.player.id)!.reason = String(item.player.submittedYear);
+          setNeutralOutcome(item.player, 'neutral', yearStr);
         } else if (item.diff <= 5) {
-          applySelfSips(item.player, 1, String(item.player.submittedYear));
+          applySelfSips(item.player, 1, 'wrong', yearStr);
         } else {
-          applySelfSips(item.player, 2, String(item.player.submittedYear));
+          applySelfSips(item.player, 2, 'wrong', yearStr);
         }
       }
     }
 
     for (const p of players) {
       if (p.submittedYear === null) {
-        applySelfSips(p, 2, 'Timp expirat');
+        applySelfSips(p, 2, 'timeout');
       }
     }
   } else if (roundType === 'lyric_complete') {
@@ -598,19 +623,24 @@ export function resolvePartyRound(
     const bestScore = scored.reduce((m, x) => Math.max(m, x.aiScore), 0);
 
     if (bestScore < 30) {
-      for (const { player } of scored) {
-        applySelfSips(player, 1, 'Toată masa');
+      for (const { player, aiScore } of scored) {
+        applySelfSips(
+          player,
+          1,
+          player.gaveUpCurrent ? 'pass' : 'wrong',
+          player.gaveUpCurrent ? '' : `${aiScore}%`
+        );
       }
     } else {
       const ranked = [...scored].sort((a, b) => b.aiScore - a.aiScore || a.timeMs - b.timeMs);
       const top = ranked[0];
       if (top.aiScore >= 40) {
         recordCupPour(top.player);
-        awardSipsToGive(top.player, 3, `${top.aiScore}%`);
+        awardSipsToGive(top.player, 3, 'fastest', `${top.aiScore}%`);
       }
 
       if (ranked.length >= 4 && ranked[1].aiScore >= 50) {
-        awardSipsToGive(ranked[1].player, 1, `${ranked[1].aiScore}%`);
+        awardSipsToGive(ranked[1].player, 1, 'correct', `${ranked[1].aiScore}%`);
       }
 
       const activeNonPass = ranked.filter((r) => !r.player.gaveUpCurrent);
@@ -622,16 +652,16 @@ export function resolvePartyRound(
         if (entry.sipsToGiveTotal > 0 || entry.pouredCup) continue;
         if (r.player.gaveUpCurrent) {
           ensurePartyPlayerStats(session, r.player.id).passCount += 1;
-          applySelfSips(r.player, 1, 'Nu știu');
+          applySelfSips(r.player, 1, 'pass');
         } else if (r.aiScore === 0) {
-          applySelfSips(r.player, 2, '0%');
+          applySelfSips(r.player, 2, 'wrong', '0%');
         } else if (
           r.aiScore < 25 ||
           (worstScore >= 0 && r.aiScore === worstScore && r.aiScore < 65)
         ) {
-          applySelfSips(r.player, 1, `${r.aiScore}%`);
+          applySelfSips(r.player, 1, 'wrong', `${r.aiScore}%`);
         } else {
-          entry.reason = `${r.aiScore}%`;
+          setNeutralOutcome(r.player, 'neutral', `${r.aiScore}%`);
         }
       }
     }
@@ -649,9 +679,9 @@ export function resolvePartyRound(
     winners.forEach((w, idx) => {
       if (idx === 0) {
         recordCupPour(w);
-        awardSipsToGive(w, 2, 'Cel mai rapid');
+        awardSipsToGive(w, 2, 'fastest');
       } else {
-        awardSipsToGive(w, 1, 'Corect');
+        awardSipsToGive(w, 1, 'correct');
       }
     });
 
@@ -660,12 +690,12 @@ export function resolvePartyRound(
       if (p.gaveUpCurrent) {
         ensurePartyPlayerStats(session, p.id).passCount += 1;
         if (passSips > 0) {
-          applySelfSips(p, passSips, 'Nu știu');
+          applySelfSips(p, passSips, 'pass');
         } else {
-          round.entries.get(p.id)!.reason = 'Nu știu';
+          setNeutralOutcome(p, 'pass');
         }
       } else {
-        applySelfSips(p, wrongSips, p.chosenOption ? 'Greșit' : 'Timp expirat');
+        applySelfSips(p, wrongSips, p.chosenOption ? 'wrong' : 'timeout');
       }
     }
   }
