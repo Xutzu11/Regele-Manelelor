@@ -724,7 +724,7 @@ export function HowToPlayModal({ open, onClose }: HowToPlayModalProps) {
             </div>
 
             {/* Compact Footer */}
-            <div className="shrink-0 border-t border-[#F5C542]/15 bg-[#140A24]/90 px-4 pt-3 pb-safe-4 sm:px-5 sm:pb-4">
+            <div className="shrink-0 border-t border-[#F5C542]/15 bg-[#140A24]/90 px-4 pt-3 pb-safe-3 sm:px-5 sm:pb-4">
               <button
                 type="button"
                 onClick={onClose}

@@ -275,8 +275,10 @@ export function GameScreen({
     } else if (
       room.phase === 'playing' &&
       !isHungover &&
+      !isRoundFinishedForSelf &&
       round?.roundType !== 'party_roulette' &&
       round?.bluff?.subPhase !== 'preparing' &&
+      !(round?.roundType === 'song_duel' && round.duel && effectiveNow < round.duel.voteUnlockAtMs) &&
       remainingPlayingSec <= 5 &&
       remainingPlayingSec >= 1
     ) {
@@ -285,7 +287,17 @@ export function GameScreen({
         sfx.playTick(true);
       }
     }
-  }, [room.phase, countdownSec, remainingPlayingSec, isHungover, round?.roundType, round?.bluff?.subPhase]);
+  }, [
+    room.phase,
+    countdownSec,
+    remainingPlayingSec,
+    isHungover,
+    isRoundFinishedForSelf,
+    round?.roundType,
+    round?.bluff?.subPhase,
+    round?.duel,
+    effectiveNow,
+  ]);
 
   const progressRatio = useMemo(() => {
     if (!round?.durationMs) return 1;
@@ -503,16 +515,16 @@ export function GameScreen({
       </div>
 
       {/* Stationary Center 24K Gold Timer Label (hidden in fog during Mahmureală!) */}
-      <div className="pointer-events-none absolute flex h-[36%] w-[36%] flex-col items-center justify-center rounded-full border border-[#FFF4C2]/65 bg-gradient-to-br from-[#FCE38A] via-[#F5C542] to-[#B47812] text-[#140B02] shadow-[0_0_24px_rgba(245,197,66,0.45),inset_0_1px_2px_rgba(255,255,255,0.65)]">
+      <div className="vinyl-hub pointer-events-none absolute flex flex-col items-center justify-center rounded-full border border-[#FFF4C2]/65 bg-gradient-to-br from-[#FCE38A] via-[#F5C542] to-[#B47812] text-[#140B02] shadow-[0_0_24px_rgba(245,197,66,0.45),inset_0_1px_2px_rgba(255,255,255,0.65)]">
         <span
-          className={`kb-timer-num text-3xl sm:text-4xl font-black leading-none tabular-nums transition-all ${
+          className={`kb-timer-num font-black leading-none tabular-nums transition-all ${
             isHungover || isGhost ? 'blur-md opacity-35 select-none' : ''
           }`}
         >
           {isLyricListening ? lyricCutRemainingSec : remainingPlayingSec}
         </span>
         <span
-          className={`kb-timer-unit mt-0.5 text-[9px] sm:text-[10px] font-extrabold uppercase tracking-widest opacity-80 ${
+          className={`kb-timer-unit mt-0.5 font-extrabold uppercase leading-none tracking-widest opacity-80 ${
             isHungover || isGhost ? 'blur-sm opacity-30 select-none' : ''
           }`}
         >
@@ -1033,7 +1045,7 @@ export function GameScreen({
               </div>
             </div>
           ) : (
-            <div className="mb-4 rounded-full border border-[#F5C542]/40 bg-[#F5C542]/12 px-5 py-1.5 text-sm font-extrabold uppercase tracking-[0.2em] text-[#FCE38A]">
+            <div className="mb-4 rounded-full border border-[#F5C542]/40 bg-[#F5C542]/12 py-1.5 pl-[calc(1.25rem+0.2em)] pr-5 text-sm font-extrabold uppercase tracking-[0.2em] text-[#FCE38A]">
               Runda {round.roundNumber} / {round.totalRounds}
             </div>
           )}

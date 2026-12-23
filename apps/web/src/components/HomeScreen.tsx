@@ -227,7 +227,11 @@ export function HomeScreen({
                   placeholder="COD CAMERĂ"
                   autoComplete="off"
                   autoCapitalize="characters"
-                  className="font-royal w-full rounded-2xl border border-[#F5C542]/35 bg-black/50 px-4 py-3 text-center text-2xl font-bold tracking-[0.3em] text-[#FCE38A] placeholder:text-[#A99B7D]/35 focus:border-[#F5C542] focus:outline-none focus:ring-2 focus:ring-[#F5C542]/20"
+                  className={`font-royal w-full rounded-2xl border border-[#F5C542]/35 bg-black/50 px-4 py-3 text-center font-bold text-[#FCE38A] placeholder:text-[#A99B7D]/35 focus:border-[#F5C542] focus:outline-none focus:ring-2 focus:ring-[#F5C542]/20 ${
+                    roomCode
+                      ? 'indent-[0.28em] text-2xl tracking-[0.28em]'
+                      : 'indent-[0.18em] text-xl tracking-[0.18em]'
+                  }`}
                 />
               </motion.div>
             )}

@@ -665,7 +665,7 @@ export function DailyResultView({
             {/* Dedicated highlighted row if current user guessed outside Top 5 */}
             {isOutsideTop5 && attempt.timeMs !== null && attempt.rank && (
               <>
-                <div className="flex justify-center py-0.5 text-[10px] tracking-[0.4em] text-[#C8B998]/40">
+                <div className="flex justify-center py-0.5 pl-[0.4em] text-[10px] tracking-[0.4em] text-[#C8B998]/40">
                   •••
                 </div>
                 <div className="flex items-center justify-between gap-2.5 rounded-2xl border border-[#F5C542]/60 bg-[#F5C542]/14 px-3 py-2 ring-1 ring-[#FCE38A]/50">

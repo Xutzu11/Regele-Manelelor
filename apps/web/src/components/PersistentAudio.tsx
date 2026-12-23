@@ -43,6 +43,7 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
   const lyricRafRef = useRef<number | null>(null);
   const phaseRef = useRef<string>('lobby');
   const isLyricRoundRef = useRef<boolean>(false);
+  const isDuelRoundRef = useRef<boolean>(false);
   const clockOffsetRef = useRef<number>(0);
   const needsGestureResumeRef = useRef<boolean>(false);
   const wakeLockRef = useRef<WakeLockSentinel | null>(null);
@@ -88,6 +89,7 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
 
   phaseRef.current = phase;
   isLyricRoundRef.current = isLyricRound;
+  isDuelRoundRef.current = Boolean(duelAudioBUrl);
   if (room?.serverNow) {
     clockOffsetRef.current = room.serverNow - Date.now();
   }
@@ -134,7 +136,7 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
     };
   }, [keepAwake]);
 
-  const stopFade = () => {
+  const clearTimers = () => {
     if (fadeTimerRef.current) {
       clearInterval(fadeTimerRef.current);
       fadeTimerRef.current = null;
@@ -159,7 +161,12 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
       cancelAnimationFrame(lyricRafRef.current);
       lyricRafRef.current = null;
     }
+  };
+
+  const stopFade = () => {
+    clearTimers();
     hangoverAudio.stopSmoothFadeOut();
+    hangoverAudio.stopSmoothBufferTrack();
   };
 
   useEffect(() => {
@@ -170,7 +177,11 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
       needsGestureResumeRef.current = false;
     };
     const onPause = () => {
-      if (!hangoverAudio.isBufferPlaying() && !hangoverAudio.isFadeOutPlaying()) {
+      if (
+        !hangoverAudio.isBufferPlaying() &&
+        !hangoverAudio.isFadeOutPlaying() &&
+        !hangoverAudio.isBufferTrackPlaying()
+      ) {
         setIsPlaying(false);
       }
     };
@@ -203,8 +214,8 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
     };
     const onTimeUpdate = () => {
       // Smoothly fade out during the final tail of the clip (5s on full 30s clips, capped at 20% on shorter clips)
-      // Skip for Continuă Versul — it performs its own surgical cut & reveal continuation fade-out!
-      if (phaseRef.current !== 'playing' || isLyricRoundRef.current) return;
+      // Skip for Continuă Versul & Duelul Manelelor — both manage their own surgical cuts/crossfades!
+      if (phaseRef.current !== 'playing' || isLyricRoundRef.current || isDuelRoundRef.current) return;
       if (Number.isFinite(audio.duration) && audio.duration > 4) {
         const fadeTail = Math.min(5, audio.duration * 0.2);
         const remainingSec = audio.duration - audio.currentTime;
@@ -388,17 +399,21 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
         }, msLeft);
       }
 
-      // Duelul Manelelor: Track A (0-10s with 1s tail fade-out at 9-10s) -> Track B (10-25s with 1s head fade-in at 10-11s)
+      // Duelul Manelelor: Track A (0-10s smooth cosine fade-out) -> Track B (10-25s smooth cosine fade-in)
       if (duelAudioBUrl && duelSwitchAtMs && duelStopAtMs) {
         const syncedNow = Date.now() + clockOffsetRef.current;
         const msUntilStop = duelStopAtMs - syncedNow;
         if (msUntilStop <= 0) {
           if (!audio.paused) audio.pause();
+          hangoverAudio.stopSmoothBufferTrack();
           return;
         }
         flashStopTimerRef.current = setTimeout(() => {
           flashStopTimerRef.current = null;
           if (!audio.paused) audio.pause();
+          if (hangoverAudio.isBufferTrackPlaying()) {
+            hangoverAudio.fadeOutActiveBufferTrack(1200);
+          }
         }, msUntilStop);
 
         const playTrackB = (extraElapsedSec = 0, withFadeIn = true) => {
@@ -407,9 +422,26 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
             clearInterval(duelRampTimerRef.current);
             duelRampTimerRef.current = null;
           }
-          hangoverAudio.stopSmoothFadeOut();
           loadedUrlRef.current = duelAudioBUrl;
           retryCountRef.current = 0;
+
+          // On iOS 17+ Safari, launch Track B directly from its pre-decoded Web Audio buffer
+          // with a true 1.2s cosine fade-in overlapping Track A's tail fade-out (zero gap, zero pop!)
+          if (isIOSDevice()) {
+            hangoverAudio.resumeIfNeeded();
+            const startedWebAudioB = hangoverAudio.startSmoothBufferTrack(
+              duelAudioBUrl,
+              duelAudioBOffset + extraElapsedSec,
+              withFadeIn ? 1200 : 80
+            );
+            if (startedWebAudioB) {
+              setIsPlaying(true);
+              needsGestureResumeRef.current = false;
+              return;
+            }
+          }
+
+          hangoverAudio.stopSmoothFadeOut();
           audio.crossOrigin = 'anonymous';
           audio.pause();
           audio.src = duelAudioBUrl;
@@ -438,7 +470,7 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
                       return;
                     }
                     const p = Math.min(1, (Date.now() - rampStart) / 1000);
-                    safeSetVolume(audio, Math.max(0.02, Math.pow(p, 1.2)));
+                    safeSetVolume(audio, Math.max(0.02, Math.sin(p * Math.PI * 0.5)));
                     if (p >= 1 && duelRampTimerRef.current) {
                       clearInterval(duelRampTimerRef.current);
                       duelRampTimerRef.current = null;
@@ -472,13 +504,15 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
           return;
         }
 
-        // Schedule 1-second smooth fade-out on the tail of Track A (9s -> 10s)
-        const fadeOutDelay = Math.max(0, msUntilSwitch - 1000);
+        // Schedule smooth cosine fade-out on the tail of Track A (1.2s on iOS for lush overlap, 1.0s on desktop/Android)
+        const fadeOutLeadMs = isIOSDevice() ? 1200 : 1000;
+        const fadeOutDelay = Math.max(0, msUntilSwitch - fadeOutLeadMs);
         duelFadeOutTimerRef.current = setTimeout(() => {
           duelFadeOutTimerRef.current = null;
           if (phaseRef.current !== 'playing') return;
           if (isIOSDevice()) {
-            hangoverAudio.startSmoothFadeOut(audioUrl, audio.currentTime || 0, 1000);
+            hangoverAudio.resumeIfNeeded();
+            hangoverAudio.startSmoothFadeOut(audioUrl, audio.currentTime || 0, 1400);
           } else if (!audio.paused) {
             const fadeStart = Date.now();
             const startVol = audio.volume > 0 ? audio.volume : 1;
@@ -491,7 +525,7 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
                 return;
               }
               const p = Math.min(1, (Date.now() - fadeStart) / 1000);
-              safeSetVolume(audio, startVol * Math.pow(Math.max(0, 1 - p), 1.4));
+              safeSetVolume(audio, startVol * Math.cos(p * Math.PI * 0.5));
               if (p >= 1 && duelRampTimerRef.current) {
                 clearInterval(duelRampTimerRef.current);
                 duelRampTimerRef.current = null;
@@ -500,10 +534,12 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
           }
         }, fadeOutDelay);
 
+        // Start Track B slightly earlier on iOS (250ms soft overlap) when Web Audio crossfade is active
+        const switchDelay = Math.max(0, isIOSDevice() ? msUntilSwitch - 250 : msUntilSwitch);
         duelSwitchTimerRef.current = setTimeout(() => {
           duelSwitchTimerRef.current = null;
           playTrackB(0, true);
-        }, msUntilSwitch);
+        }, switchDelay);
       }
 
       safeSetVolume(audio, 1);
@@ -643,8 +679,15 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
         return;
       }
 
+      // If iOS already has a Web Audio Duel Track B playing, fade it out seamlessly from its live GainNode!
+      if (hangoverAudio.isBufferTrackPlaying()) {
+        clearTimers();
+        hangoverAudio.fadeOutActiveBufferTrack(4500);
+        return;
+      }
       // If iOS already handed off into the clip-tail Web Audio fade-out, let it finish naturally!
       if (hangoverAudio.isFadeOutPlaying()) {
+        clearTimers();
         return;
       }
       // Trigger smooth 5-second fade-out once round finishes (timer up or everyone guessed)
@@ -707,7 +750,13 @@ export function PersistentAudio({ room }: PersistentAudioProps) {
 
   const resumeSyncedPlayback = useCallback(() => {
     if (!shouldPlay || phase !== 'playing' || !audioUrl || muted || flashSilent) return;
-    if (hangoverAudio.isBufferPlaying() || hangoverAudio.isFadeOutPlaying()) return;
+    if (
+      hangoverAudio.isBufferPlaying() ||
+      hangoverAudio.isFadeOutPlaying() ||
+      hangoverAudio.isBufferTrackPlaying()
+    ) {
+      return;
+    }
     const audio = getSharedAudio();
     if (!audio.paused || audio.ended) {
       needsGestureResumeRef.current = false;

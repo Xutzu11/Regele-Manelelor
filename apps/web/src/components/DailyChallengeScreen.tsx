@@ -612,7 +612,7 @@ export function DailyChallengeScreen({
           {countdownSec}
         </motion.div>
 
-        <p className="mt-5 text-xs font-bold uppercase tracking-[0.22em] text-[#E6D5A9]/70">
+        <p className="mt-5 pl-[0.22em] text-xs font-bold uppercase tracking-[0.22em] text-[#E6D5A9]/70">
           Ghicește piesa
         </p>
       </div>
@@ -693,11 +693,11 @@ export function DailyChallengeScreen({
               <span className="absolute bottom-[11%] left-1/2 h-1.5 w-1.5 -translate-x-1/2 rounded-full bg-[#F5C542]/65" />
             </div>
 
-            <div className="pointer-events-none absolute flex h-[36%] w-[36%] flex-col items-center justify-center rounded-full border border-[#FFF4C2]/65 bg-gradient-to-br from-[#FCE38A] via-[#F5C542] to-[#B47812] text-[#140B02] shadow-[0_0_24px_rgba(245,197,66,0.45),inset_0_1px_2px_rgba(255,255,255,0.65)]">
-              <span className="kb-timer-num text-3xl sm:text-4xl font-black leading-none tabular-nums">
+            <div className="vinyl-hub pointer-events-none absolute flex flex-col items-center justify-center rounded-full border border-[#FFF4C2]/65 bg-gradient-to-br from-[#FCE38A] via-[#F5C542] to-[#B47812] text-[#140B02] shadow-[0_0_24px_rgba(245,197,66,0.45),inset_0_1px_2px_rgba(255,255,255,0.65)]">
+              <span className="kb-timer-num font-black leading-none tabular-nums">
                 {remainingSec}
               </span>
-              <span className="kb-timer-unit mt-0.5 text-[9px] sm:text-[10px] font-extrabold uppercase tracking-widest opacity-80">
+              <span className="kb-timer-unit mt-0.5 font-extrabold uppercase leading-none tracking-widest opacity-80">
                 sec
               </span>
             </div>

@@ -366,7 +366,7 @@ export function DailyCalendarModal({
                                 : ''
                           }`}
                         >
-                          <span>{cell.day}</span>
+                          <span className="leading-none">{cell.day}</span>
                           {cell.isToday && (
                             <span className="mt-0.5 text-[7.5px] font-black uppercase leading-none tracking-wider text-[#FFF4C2]">
                               AZI

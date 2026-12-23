@@ -68,7 +68,7 @@ export function AvatarEditorModal({
               >
                 <Dices className="h-4.5 w-4.5" />
               </button>
-              <span className="font-royal text-sm font-extrabold tracking-widest text-gold-24k">
+              <span className="font-royal pl-[0.1em] text-sm font-extrabold tracking-widest text-gold-24k">
                 AVATAR
               </span>
               <button
@@ -159,31 +159,57 @@ export function AvatarEditorModal({
               </div>
             </div>
 
-            {/* Gender Symbols (Blue ♂ / Pink ♀) */}
+            {/* Gender Symbols (Mathematically centered SVG Mars / Venus — avoids iOS Unicode baseline shift) */}
             <div className="mt-5 flex items-center justify-center gap-3">
               <button
                 type="button"
                 onClick={() => setGender('m')}
                 aria-label="Masculin"
-                className={`flex h-11 w-14 items-center justify-center rounded-2xl border-2 text-xl font-black transition-all active:scale-90 ${
+                className={`flex h-11 w-14 items-center justify-center rounded-2xl border-2 transition-all active:scale-90 ${
                   config.gender === 'm'
                     ? 'border-sky-400 bg-sky-500/25 text-sky-300 shadow-[0_0_18px_rgba(56,189,248,0.35)]'
                     : 'border-white/12 bg-black/35 text-sky-300/45 hover:text-sky-300/80'
                 }`}
               >
-                ♂
+                <svg
+                  viewBox="0 0 24 24"
+                  className="h-5 w-5"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="10" cy="14" r="5.5" />
+                  <path d="M14 10 L19.5 4.5" />
+                  <path d="M15 4.5 H19.5 V9" />
+                </svg>
               </button>
               <button
                 type="button"
                 onClick={() => setGender('f')}
                 aria-label="Feminin"
-                className={`flex h-11 w-14 items-center justify-center rounded-2xl border-2 text-xl font-black transition-all active:scale-90 ${
+                className={`flex h-11 w-14 items-center justify-center rounded-2xl border-2 transition-all active:scale-90 ${
                   config.gender === 'f'
                     ? 'border-pink-400 bg-pink-500/25 text-pink-300 shadow-[0_0_18px_rgba(244,114,182,0.35)]'
                     : 'border-white/12 bg-black/35 text-pink-300/45 hover:text-pink-300/80'
                 }`}
               >
-                ♀
+                <svg
+                  viewBox="0 0 24 24"
+                  className="h-5 w-5"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="12" cy="9" r="5.5" />
+                  <path d="M12 14.5 V21" />
+                  <path d="M9 18 H15" />
+                </svg>
               </button>
             </div>
 

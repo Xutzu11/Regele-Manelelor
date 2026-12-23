@@ -11,6 +11,30 @@ interface AudioPitchElement extends HTMLAudioElement {
   webkitPreservesPitch?: boolean;
 }
 
+function buildCosineFadeOut(startGain = 1, steps = 64): Float32Array {
+  const curve = new Float32Array(steps);
+  for (let i = 0; i < steps; i++) {
+    const t = i / (steps - 1);
+    curve[i] = startGain * Math.cos(t * Math.PI * 0.5);
+  }
+  curve[steps - 1] = 0;
+  return curve;
+}
+
+function buildCosineFadeIn(steps = 64): Float32Array {
+  const curve = new Float32Array(steps);
+  for (let i = 0; i < steps; i++) {
+    const t = i / (steps - 1);
+    curve[i] = Math.sin(t * Math.PI * 0.5);
+  }
+  curve[0] = 0;
+  curve[steps - 1] = 1;
+  return curve;
+}
+
+const FADE_OUT_CURVE = buildCosineFadeOut(1);
+const FADE_IN_CURVE = buildCosineFadeIn();
+
 class HangoverAudioController {
   private ctx: AudioContext | null = null;
   private source: MediaElementAudioSourceNode | null = null;
@@ -31,8 +55,14 @@ class HangoverAudioController {
   private pendingDecodes = new Map<string, Promise<AudioBuffer | null>>();
   private activationGen = 0;
 
-  // Dedicated smooth fade-out node for iOS (where HTMLAudioElement.volume is read-only)
+  // Dedicated smooth fade-out & buffer track nodes for iOS (where HTMLAudioElement.volume is read-only)
   private activeFade: { src: AudioBufferSourceNode; env: GainNode; mute: GainNode } | null = null;
+  private activeTrack: {
+    src: AudioBufferSourceNode;
+    env: GainNode;
+    mute: GainNode;
+    fadingOut: boolean;
+  } | null = null;
   private lastBufferStopPosSec = 0;
   private lastBufferStopAtMs = 0;
 
@@ -366,6 +396,7 @@ class HangoverAudioController {
     const now = this.ctx.currentTime;
     if (this.muteGain) this.muteGain.gain.setTargetAtTime(muted ? 0 : 1, now, 0.02);
     if (this.activeFade) this.activeFade.mute.gain.setTargetAtTime(muted ? 0 : 1, now, 0.02);
+    if (this.activeTrack) this.activeTrack.mute.gain.setTargetAtTime(muted ? 0 : 1, now, 0.02);
   }
 
   private disconnectFade(fade: { src: AudioBufferSourceNode; env: GainNode; mute: GainNode }) {
@@ -396,16 +427,35 @@ class HangoverAudioController {
     this.disconnectFade(fade);
   }
 
+  /** Stops any active Web Audio fade-in buffer track (e.g. Duel Track B on iOS) cleanly. */
+  public stopSmoothBufferTrack() {
+    const track = this.activeTrack;
+    this.activeTrack = null;
+    if (!track) return;
+    track.src.onended = null;
+
+    if (this.ctx && this.ctx.state === 'running') {
+      try {
+        const now = this.ctx.currentTime;
+        track.env.gain.cancelScheduledValues(now);
+        track.env.gain.setTargetAtTime(0.0001, now, 0.015);
+        track.src.stop(now + 0.06);
+        setTimeout(() => this.disconnectFade(track), 90);
+        return;
+      } catch {}
+    }
+
+    try { track.src.stop(); } catch {}
+    this.disconnectFade(track);
+  }
+
   /**
-   * Seamless 0ms handoff from native <audio> to an AudioBufferSourceNode + GainNode fade-out
-   * on iOS Safari / PWA (where HTMLAudioElement.volume is read-only).
+   * Seamless 0ms handoff from native <audio> to an AudioBufferSourceNode + GainNode cosine fade-out
+   * on iOS Safari / Chrome (where HTMLAudioElement.volume is read-only).
    */
   public startSmoothFadeOut(audioUrl: string, startOffsetSec: number, fadeDurationMs = 4500): boolean {
     const buffer = audioUrl ? this.decodedCache.get(audioUrl) : undefined;
     if (!buffer) return false;
-    if (isIOSDevice() && (typeof navigator === 'undefined' || !('audioSession' in navigator))) {
-      return false;
-    }
 
     ensurePlaybackAudioSession();
     const ctx = this.getOrCreateContext();
@@ -426,8 +476,15 @@ class HangoverAudioController {
       mute.gain.value = this.muted ? 0 : 1;
 
       const now = ctx.currentTime;
-      env.gain.setValueAtTime(1.0, now);
-      env.gain.exponentialRampToValueAtTime(0.0008, now + fadeSec);
+      // 14ms anti-click lead-in eliminates splice pop when pausing native <audio>, followed by musical cosine curve
+      const attackSec = Math.min(0.014, fadeSec * 0.1);
+      env.gain.setValueAtTime(0.001, now);
+      env.gain.linearRampToValueAtTime(1.0, now + attackSec);
+      env.gain.setValueCurveAtTime(
+        FADE_OUT_CURVE,
+        now + attackSec,
+        Math.max(0.08, fadeSec - attackSec)
+      );
 
       src.connect(env);
       env.connect(mute);
@@ -451,8 +508,94 @@ class HangoverAudioController {
     }
   }
 
+  /**
+   * Starts a pre-decoded buffer track on iOS 17+ Safari with a genuine musical cosine fade-in
+   * (used for Duelul Manelelor Track B so Track A & Track B perform a lush zero-gap DJ crossfade).
+   */
+  public startSmoothBufferTrack(
+    audioUrl: string,
+    startOffsetSec: number,
+    fadeInMs = 1200
+  ): boolean {
+    const buffer = audioUrl ? this.decodedCache.get(audioUrl) : undefined;
+    if (!buffer) return false;
+    // Require AudioSession API on iOS for full-length tracks so hardware silent switch never mutes Track B
+    if (isIOSDevice() && (typeof navigator === 'undefined' || !('audioSession' in navigator))) {
+      return false;
+    }
+
+    ensurePlaybackAudioSession();
+    const ctx = this.getOrCreateContext();
+    if (!ctx || ctx.state !== 'running') return false;
+
+    const offset = Math.max(0, Math.min(startOffsetSec, Math.max(0, buffer.duration - 1)));
+    const remainingSec = buffer.duration - offset;
+    if (remainingSec < 0.5) return false;
+
+    this.stopSmoothBufferTrack();
+
+    try {
+      const src = ctx.createBufferSource();
+      const env = ctx.createGain();
+      const mute = ctx.createGain();
+      src.buffer = buffer;
+      mute.gain.value = this.muted ? 0 : 1;
+
+      const now = ctx.currentTime;
+      const fadeInSec = Math.min(Math.max(0.04, fadeInMs / 1000), remainingSec * 0.5);
+      env.gain.setValueAtTime(0, now);
+      env.gain.setValueCurveAtTime(FADE_IN_CURVE, now, fadeInSec);
+
+      src.connect(env);
+      env.connect(mute);
+      mute.connect(ctx.destination);
+
+      const audio = getSharedAudio();
+      if (!audio.paused) audio.pause();
+
+      const track = { src, env, mute, fadingOut: false };
+      this.activeTrack = track;
+      src.onended = () => {
+        if (this.activeTrack === track) this.activeTrack = null;
+        this.disconnectFade(track);
+      };
+
+      src.start(now, offset);
+      return true;
+    } catch {
+      this.stopSmoothBufferTrack();
+      return false;
+    }
+  }
+
+  /** Smoothly fades out an active Web Audio buffer track (e.g. Duel Track B entering Reveal). */
+  public fadeOutActiveBufferTrack(fadeDurationMs = 4500): boolean {
+    const track = this.activeTrack;
+    if (!track || !this.ctx || this.ctx.state !== 'running') return false;
+    if (track.fadingOut) return true;
+    track.fadingOut = true;
+
+    try {
+      const now = this.ctx.currentTime;
+      const fadeSec = Math.max(0.15, fadeDurationMs / 1000);
+      const currentGain = Math.max(0.02, Math.min(1, track.env.gain.value || 1));
+      track.env.gain.cancelScheduledValues(now);
+      track.env.gain.setValueAtTime(currentGain, now);
+      track.env.gain.setValueCurveAtTime(buildCosineFadeOut(currentGain), now, fadeSec);
+      track.src.stop(now + fadeSec + 0.04);
+      return true;
+    } catch {
+      this.stopSmoothBufferTrack();
+      return false;
+    }
+  }
+
   public isFadeOutPlaying(): boolean {
     return this.activeFade !== null;
+  }
+
+  public isBufferTrackPlaying(): boolean {
+    return this.activeTrack !== null;
   }
 
   /** Returns the recent Web Audio buffer position if Mahmureală just stopped (<400ms ago). */

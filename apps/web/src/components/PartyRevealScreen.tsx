@@ -131,7 +131,7 @@ export function PartyRevealScreen({
   );
 
   return (
-    <div className="mx-auto flex min-h-[100dvh] max-w-xl flex-col justify-between px-4 pb-safe-5 pt-safe-3">
+    <div className="mx-auto flex min-h-[100dvh] max-w-xl flex-col justify-between px-4 pb-safe-4 pt-safe-3">
       <div>
         {/* Top Bar */}
         <div

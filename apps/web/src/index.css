@@ -32,10 +32,10 @@
 .pt-safe-5 { padding-top: calc(var(--sat) + 1.25rem); }
 .pt-safe-6 { padding-top: calc(var(--sat) + 1.5rem); }
 .pt-safe-14 { padding-top: calc(var(--sat) + 3.5rem); }
-.pb-safe-3 { padding-bottom: calc(var(--sab) + 0.75rem); }
-.pb-safe-4 { padding-bottom: calc(var(--sab) + 1rem); }
-.pb-safe-5 { padding-bottom: calc(var(--sab) + 1.25rem); }
-.pb-safe-6 { padding-bottom: calc(var(--sab) + 1.5rem); }
+.pb-safe-3 { padding-bottom: max(0.75rem, calc(var(--sab) * 0.65)); }
+.pb-safe-4 { padding-bottom: max(1rem, calc(var(--sab) * 0.68)); }
+.pb-safe-5 { padding-bottom: max(1.25rem, calc(var(--sab) * 0.72)); }
+.pb-safe-6 { padding-bottom: max(1.5rem, calc(var(--sab) * 0.76)); }
 .top-safe-3 { top: calc(var(--sat) + 0.75rem); }
 .top-safe-14 { top: calc(var(--sat) + 3.5rem); }
 .top-safe-24 { top: calc(var(--sat) + 5.75rem); }
@@ -184,13 +184,55 @@ html.vvh-locked .app-viewport-shell {
 .vinyl-stage {
   width: min(64vw, 16rem);
   height: min(64vw, 16rem);
+  container-type: size;
   transition: width 180ms ease, height 180ms ease;
 }
 
 .vinyl-stage-options {
   width: min(50vw, 13rem);
   height: min(50vw, 13rem);
+  container-type: size;
   transition: width 180ms ease, height 180ms ease;
+}
+
+.vinyl-hub {
+  width: 36%;
+  height: 36%;
+}
+
+.kb-timer-num {
+  font-size: 2rem;
+}
+
+.kb-timer-unit {
+  font-size: 0.625rem;
+}
+
+@supports (font-size: 1cqi) {
+  .vinyl-stage .kb-timer-num,
+  .vinyl-stage-options .kb-timer-num {
+    font-size: clamp(1.05rem, 15.5cqi, 2.25rem);
+  }
+
+  .vinyl-stage .kb-timer-unit,
+  .vinyl-stage-options .kb-timer-unit {
+    font-size: clamp(0.5rem, 3.8cqi, 0.625rem);
+  }
+
+  @container (max-width: 152px) {
+    .vinyl-hub {
+      width: 42%;
+      height: 42%;
+    }
+
+    .kb-timer-num {
+      font-size: clamp(1rem, 18.5cqi, 1.55rem);
+    }
+
+    .kb-timer-unit {
+      display: none;
+    }
+  }
 }
 
 @media (min-width: 640px) {
@@ -219,25 +261,25 @@ html.vvh-locked .app-viewport-shell {
 
 @media (max-height: 440px) {
   .vinyl-stage {
-    width: 7rem;
-    height: 7rem;
+    width: 7.25rem;
+    height: 7.25rem;
   }
 
   .vinyl-stage-options {
-    width: 6.25rem;
-    height: 6.25rem;
+    width: 6.5rem;
+    height: 6.5rem;
   }
 }
 
-/* Compact vinyl immediately when iOS/Android virtual keyboard opens (.kb-open via visualViewport) */
+/* Compact vinyl proportionally when iOS/Android virtual keyboard opens (.kb-open via visualViewport) */
 html.kb-open .vinyl-stage {
-  width: clamp(4.75rem, calc(var(--vvh, 420px) - 245px), 7.25rem);
-  height: clamp(4.75rem, calc(var(--vvh, 420px) - 245px), 7.25rem);
+  width: clamp(6rem, calc(var(--vvh, 420px) - 205px), 9.25rem);
+  height: clamp(6rem, calc(var(--vvh, 420px) - 205px), 9.25rem);
 }
 
 html.kb-open .vinyl-stage-options {
-  width: clamp(4.5rem, calc(var(--vvh, 420px) - 265px), 6.25rem);
-  height: clamp(4.5rem, calc(var(--vvh, 420px) - 265px), 6.25rem);
+  width: clamp(5.25rem, calc(var(--vvh, 420px) - 235px), 7.75rem);
+  height: clamp(5.25rem, calc(var(--vvh, 420px) - 235px), 7.75rem);
 }
 
 html.kb-open .kb-hide {
@@ -250,12 +292,19 @@ html.kb-open .pb-safe-4 {
   padding-bottom: 0.5rem;
 }
 
-html.kb-open .kb-timer-num {
-  font-size: 1.5rem;
-}
+@supports not (font-size: 1cqi) {
+  html.kb-open .vinyl-hub {
+    width: 42%;
+    height: 42%;
+  }
 
-html.kb-open .kb-timer-unit {
-  font-size: 0.5rem;
+  html.kb-open .kb-timer-num {
+    font-size: 1.25rem;
+  }
+
+  html.kb-open .kb-timer-unit {
+    display: none;
+  }
 }
 
 /* Hide scrollbars cleanly on horizontal mobile strips */
