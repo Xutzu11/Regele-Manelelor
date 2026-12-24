@@ -53,6 +53,7 @@ const TIER_3 = new Set([
   'asu',
   'costi',
   'costi ionita',
+  'bodo',
 ]);
 
 const TIER_4 = new Set([
@@ -78,6 +79,14 @@ const TIER_4 = new Set([
   'claudia',
   'babi minune',
   'lele',
+  'nek',
+  'alex botea',
+  'theo rose',
+  'alex velea',
+  'don genove',
+  'desanto',
+  'de santo',
+  'dani printul banatului',
 ]);
 
 const TIER_5 = new Set([
@@ -94,6 +103,23 @@ const TIER_5 = new Set([
   'edy talent',
   'nikolas',
   'mihaita piticu',
+  'romeo fantastik',
+  'miraj tzunami',
+  'miraj tsunami',
+  'gheboasa',
+  'denis nuca',
+  'rares',
+  'dan ciotoi',
+  'generic',
+  'formatia generic',
+  'nicoleta guta',
+  'sorina',
+  'vladuta lupau',
+  'johny romano',
+  'andrei banuta',
+  'connect r',
+  'connectr',
+  'gya',
 ]);
 
 const TIER_6 = new Set([
@@ -104,6 +130,15 @@ const TIER_6 = new Set([
   'puiu codreanu',
   'armin nicoara',
   'denis ramniceanu',
+  'marius olandezu',
+  'marius de la focsani',
+  'narcisa',
+  'letty',
+  'betty salam',
+  'lino golden',
+  'azur',
+  'demarco',
+  'de marco',
 ]);
 
 const TIER_7 = new Set([

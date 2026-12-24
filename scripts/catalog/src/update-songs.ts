@@ -115,6 +115,16 @@ export const VERIFIED_ARTISTS: VerifiedArtist[] = [
     itunesQueries: ['Asu manele'],
     matchTokens: ['asu'],
   },
+  {
+    key: 'costi-ionita',
+    deezerId: 112913,
+    name: 'Costi Ioniță',
+    defaultEra: '2000s',
+    maxAlbums: 120,
+    searchQueries: ['Costi Ionita', 'Costi Ionata', 'Costi manele'],
+    itunesQueries: ['Costi Ionita'],
+    matchTokens: ['costi'],
+  },
 ];
 
 const PUBLIC_PLAYLIST_QUERIES = [

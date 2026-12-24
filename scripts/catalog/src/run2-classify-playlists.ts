@@ -96,6 +96,15 @@ const ARTIST_MATCHERS: Array<{ slug: string; patterns: string[] }> = [
   { slug: 'artist-mr-juve', patterns: ['mr juve', 'mrjuve', 'juvel', 'play aj', 'play a j'] },
   { slug: 'artist-susanu', patterns: ['susanu', 'play aj', 'play a j'] },
   { slug: 'artist-asu', patterns: ['asu'] },
+  { slug: 'artist-costi-ionita', patterns: ['costi ionita', 'costi'] },
+  { slug: 'artist-florin-peste', patterns: ['florin peste'] },
+  { slug: 'artist-lele', patterns: ['lele'] },
+  { slug: 'artist-cocos-de-la-calarasi', patterns: ['cocos de la calarasi'] },
+  { slug: 'artist-babi-minune', patterns: ['babi minune'] },
+  { slug: 'artist-florin-cercel', patterns: ['florin cercel'] },
+  { slug: 'artist-laura-vass', patterns: ['laura vass'] },
+  { slug: 'artist-nek', patterns: ['nek'] },
+  { slug: 'artist-blondu-de-la-timisoara', patterns: ['blondu de la timisoara'] },
 ];
 
 function matchesArtistPattern(normCombined: string, normArtists: string[], pat: string): boolean {
