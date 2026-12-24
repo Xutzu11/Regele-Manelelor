@@ -155,7 +155,7 @@ export type RoomPhase = z.infer<typeof RoomPhaseSchema>;
 
 export const RoomSettingsSchema = z.object({
   gameMode: GameModeSchema,
-  partyDrinking: z.boolean().default(true),
+  partyDrinking: z.boolean(),
   playlistSlugs: z.array(z.string().regex(/^[a-z0-9-]+$/).min(1).max(64)).max(40),
   roundsCount: RoundsCountSchema,
   roundDurationSec: RoundDurationSchema,

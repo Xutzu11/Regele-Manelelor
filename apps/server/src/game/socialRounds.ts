@@ -41,7 +41,7 @@ export const TOP_TIER_ARTISTS: readonly CuratedArtistSpec[] = [
   { name: 'Susanu', aliases: ['susanu'] },
   { name: 'Play AJ', aliases: ['play aj', 'play a j'] },
   { name: 'Asu', aliases: ['asu'] },
-  { name: 'Costi Ioniță', aliases: ['costi ionita'] },
+  { name: 'Costi Ioniță', aliases: ['costi ionita', 'costi'] },
 ];
 
 export function pickUniqueArtistChallenge(
