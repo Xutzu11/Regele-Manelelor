@@ -39,6 +39,7 @@ export interface PendingSipGift {
 
 export interface PartyRoundTracker {
   phase: PartyRevealPhase;
+  isGoldenRound: boolean;
   mirrorActive: Set<string>;
   buddyLinks: Map<string, string>; // casterId -> buddyId
   targetMarks: Map<string, string[]>; // targetId -> casterNames (N casters -> total x(N+1) sips!)
@@ -130,6 +131,7 @@ export function getPartyPlayerTotals(
 export function startPartyRoundTracker(session: PartySessionState): PartyRoundTracker {
   const tracker: PartyRoundTracker = {
     phase: 'distributing',
+    isGoldenRound: false,
     mirrorActive: new Set(),
     buddyLinks: new Map(),
     targetMarks: new Map(),
@@ -158,6 +160,7 @@ function buildRevealSnapshot(session: PartySessionState): PartyRevealState {
     pouredByName: round.pouredByName,
     players,
     allDistributed: round.phase === 'revealed',
+    isGoldenRound: round.isGoldenRound || undefined,
   };
 }
 
@@ -290,18 +293,29 @@ export function resolvePartyRound(
     roundType: RoundType;
     players: InternalPlayer[];
     actualYear: number | null;
+    isGoldenRound?: boolean;
     lyricAiScores?: Map<string, number>;
     rouletteOutcome?: { giverId: string; drinkerId: string; giveSips: number; drinkSips: number };
     bluffOutcome?: { realOptionId: string; fooledByAuthor: Map<string, number> };
   }
 ): PartyRevealState {
-  const { roundType, players, actualYear, lyricAiScores, rouletteOutcome, bluffOutcome } = params;
+  const {
+    roundType,
+    players,
+    actualYear,
+    isGoldenRound = false,
+    lyricAiScores,
+    rouletteOutcome,
+    bluffOutcome,
+  } = params;
   const round = session.round ?? startPartyRoundTracker(session);
   round.phase = 'distributing';
+  round.isGoldenRound = isGoldenRound;
   round.pendingGifts = [];
   round.entries.clear();
   round.pouredByName = null;
 
+  const sipMult = isGoldenRound ? 2 : 1;
   const canDistributeToOthers = players.filter((p) => p.isConnected).length >= 2;
 
   for (const p of players) {
@@ -343,7 +357,7 @@ export function resolvePartyRound(
   ) => {
     const entry = round.entries.get(player.id);
     if (!entry) return;
-    const total = canDistributeToOthers ? sips : 0;
+    const total = canDistributeToOthers ? sips * sipMult : 0;
     entry.sipsToGiveTotal = total;
     entry.sipsRemainingToGive = total;
     entry.outcome = outcome;
@@ -359,11 +373,12 @@ export function resolvePartyRound(
   ) => {
     const entry = round.entries.get(player.id);
     if (!entry) return;
-    addEntrySelfSips(session, entry, sips);
+    const finalSips = sips * sipMult;
+    addEntrySelfSips(session, entry, finalSips);
     const st = ensurePartyPlayerStats(session, player.id);
     if (opts?.isRoulette) {
-      st.rouletteSips += sips;
-    } else if (sips > 0) {
+      st.rouletteSips += finalSips;
+    } else if (finalSips > 0) {
       st.mistakeRounds += 1;
     }
     entry.outcome = outcome;

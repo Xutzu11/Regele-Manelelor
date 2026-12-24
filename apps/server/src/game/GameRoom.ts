@@ -172,6 +172,7 @@ export class GameRoom {
   private roundStartedAt = 0;
   private roundEndsAt = 0;
   private countdownEndsAt = 0;
+  private partyIntroStartedAt = 0;
   private revealEndsAt = 0;
   private recentGuessers: RecentGuesser[] = [];
   private currentReveal: RoundRevealState | null = null;
@@ -303,7 +304,7 @@ export class GameRoom {
     const id = crypto.randomUUID();
     const sessionToken = crypto.randomBytes(16).toString('hex');
     const tokensLeft =
-      this.phase === 'lobby'
+      this.phase === 'lobby' || this.phase === 'party_intro'
         ? this.computeEffectiveTokens()
         : Math.max(0, Math.floor(this.computeEffectiveTokens() / 2));
 
@@ -616,7 +617,13 @@ export class GameRoom {
       }
 
       this.currentPrepared = firstPrepared;
-      this.startCountdownForCurrent();
+      if (this.isPartyDrinking()) {
+        this.phase = 'party_intro';
+        this.partyIntroStartedAt = Date.now();
+        this.callbacks.onBroadcastState(this);
+      } else {
+        this.startCountdownForCurrent();
+      }
       return { ok: true };
     } catch (err) {
       console.error(`[GameRoom ${this.code}] startGame error:`, err);
@@ -624,6 +631,19 @@ export class GameRoom {
     } finally {
       this.isStarting = false;
     }
+  }
+
+  public startAfterPartyIntro(socketId: string): { ok: boolean; error?: string } {
+    this.touch();
+    const player = this.getPlayerBySocket(socketId);
+    if (!player?.isHost) return { ok: false, error: 'Doar gazda poate porni jocul.' };
+    if (this.phase !== 'party_intro') return { ok: true };
+    if (!this.currentPrepared) {
+      return { ok: false, error: 'Nu s-a pregătit prima rundă. Revino în lobby.' };
+    }
+    this.partyIntroStartedAt = 0;
+    this.startCountdownForCurrent();
+    return { ok: true };
   }
 
   public returnToLobby(socketId: string): { ok: boolean; error?: string } {
@@ -642,6 +662,7 @@ export class GameRoom {
     this.clearPhaseTimer();
     this.clearAllEffectTimers();
     this.phase = 'lobby';
+    this.partyIntroStartedAt = 0;
     this.currentRoundNumber = 0;
     this.currentPrepared = null;
     this.currentRoundType = 'song_classic';
@@ -1752,6 +1773,8 @@ export class GameRoom {
       reveal: this.phase === 'reveal' ? this.currentReveal : null,
       podium: this.phase === 'podium' ? this.currentPodium : null,
       partyCup: this.partySession ? getPartyCupState(this.partySession) : undefined,
+      partyIntroStartedAt:
+        this.phase === 'party_intro' ? this.partyIntroStartedAt : undefined,
       privateState: self?.privateState ?? { usedPowerUpThisRound: false },
       serverNow: Date.now(),
     };
@@ -1770,7 +1793,6 @@ export class GameRoom {
   }
 
   private computeIsGoldenNow(): boolean {
-    if (this.isPartyDrinking()) return false;
     const totalRounds = Math.min(this.settings.roundsCount, this.songPool.length);
     if (totalRounds < 2) return false;
     return this.currentRoundNumber >= totalRounds || !this.hasMorePlayableSongs();
@@ -2823,6 +2845,7 @@ export class GameRoom {
           roundType: this.currentRoundType,
           players: Array.from(this.players.values()),
           actualYear: song.releaseYear,
+          isGoldenRound: this.isCurrentRoundGolden(),
           lyricAiScores: lyricScores,
           rouletteOutcome: this.rouletteState
             ? {
@@ -3344,7 +3367,7 @@ export class GameRoom {
   private scheduleHostFailover(disconnectedHostId: string) {
     this.clearHostTransferTimer();
     const graceMs =
-      this.phase === 'lobby' || this.phase === 'podium'
+      this.phase === 'lobby' || this.phase === 'podium' || this.phase === 'party_intro'
         ? HOST_TRANSFER_LOBBY_GRACE_MS
         : HOST_TRANSFER_GAME_GRACE_MS;
 

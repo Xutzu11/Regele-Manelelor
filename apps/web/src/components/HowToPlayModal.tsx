@@ -71,7 +71,7 @@ const MUSICAL_ROUNDS: RoundGuideItem[] = [
   {
     title: 'Ghicește Artistul',
     tag: 'Tastatură',
-    desc: 'Scrie numele artistului în 25s (oricare artist dintr-o colaborare este acceptat).',
+    desc: 'Scrie numele artistului în 25s (încercări multiple, oricare artist dintr-o colaborare este acceptat).',
     Icon: Mic,
     iconBg: 'bg-purple-500/18 border-purple-400/40',
     iconColor: 'text-purple-200',
@@ -111,7 +111,7 @@ const MUSICAL_ROUNDS: RoundGuideItem[] = [
   {
     title: 'Continuă Versul',
     tag: 'AI',
-    desc: 'Piesa se oprește brusc, ai 15s să scrii următorul vers și AI-ul îți dă scor 0–100%.',
+    desc: 'Piesa se oprește brusc, ai 15s și o singură încercare să scrii următorul vers, iar AI-ul îți dă scor 0–100%.',
     Icon: Quote,
     iconBg: 'bg-emerald-500/18 border-emerald-400/40',
     iconColor: 'text-emerald-200',
@@ -490,8 +490,8 @@ export function HowToPlayModal({ open, onClose }: HowToPlayModalProps) {
                         </span>
                       </div>
                       <p className="mt-0.5 text-xs leading-snug text-[#C8B998]">
-                        30 de secunde să ghicești aceeași piesă zilnică pentru toți. Păstrează seria
-                        și intră în Top!
+                        30 de secunde și încercări multiple să ghicești aceeași piesă zilnică pentru
+                        toți. Păstrează seria și intră în Top!
                       </p>
                     </div>
                   </div>
@@ -631,7 +631,8 @@ export function HowToPlayModal({ open, onClose }: HowToPlayModalProps) {
                     <p className="text-xs leading-snug text-[#E6D5A9]/85">
                       <span className="font-bold text-[#FBF7EE]">Puncte & Runda de Aur:</span>{' '}
                       Viteza, locul #1 și seriile consecutive dau bonus. Ultima rundă valorează{' '}
-                      <span className="font-bold text-[#FCE38A]">×2 puncte</span>!
+                      <span className="font-bold text-[#FCE38A]">×2 puncte</span> (sau{' '}
+                      <span className="font-bold text-[#FCE38A]">×2 guri</span> la Party cu alcool)!
                     </p>
                   </div>
 

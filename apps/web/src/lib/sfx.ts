@@ -155,6 +155,21 @@ class SoundEffects {
     osc.stop(now + 0.25);
   }
 
+  public playGlassClink() {
+    // Crisp high-harmonic crystal glass clink for bottles arriving on the table
+    this.playTone(2349.32, 0.14, 'sine', 0.11, 0);
+    this.playTone(3520.0, 0.18, 'sine', 0.08, 0.015);
+    this.playTone(2793.83, 0.16, 'sine', 0.09, 0.09);
+  }
+
+  public playCupPlace() {
+    // Soft resonant thud + shimmering golden chalice chime for Paharul Regelui
+    this.playTone(196.0, 0.14, 'triangle', 0.15, 0);
+    this.playTone(587.33, 0.24, 'triangle', 0.13, 0.03);
+    this.playTone(1174.66, 0.34, 'sine', 0.12, 0.06);
+    this.playTone(1760.0, 0.42, 'sine', 0.09, 0.1);
+  }
+
   public playFanfare() {
     // Royal crown victory fanfare!
     this.playTone(523.25, 0.18, 'triangle', 0.18, 0);

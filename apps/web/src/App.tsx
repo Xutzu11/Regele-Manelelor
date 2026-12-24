@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { PersistentAudio } from './components/PersistentAudio.js';
 import { HomeScreen } from './components/HomeScreen.js';
 import { LobbyScreen } from './components/LobbyScreen.js';
+import { PartyIntroScreen } from './components/PartyIntroScreen.js';
 import { GameScreen } from './components/GameScreen.js';
 import { RevealScreen } from './components/RevealScreen.js';
 import { PartyRevealScreen } from './components/PartyRevealScreen.js';
@@ -97,7 +98,7 @@ function GameApp() {
       }
     : {
         contextScreen:
-          room.phase === 'lobby'
+          room.phase === 'lobby' || room.phase === 'party_intro'
             ? 'lobby'
             : room.phase === 'podium'
               ? 'podium'
@@ -214,6 +215,13 @@ function GameApp() {
           onLeaveRoom={game.handleLeaveRoom}
           onKickPlayer={game.handleKickPlayer}
         />
+      ) : room.phase === 'party_intro' ? (
+        <PartyIntroScreen
+          room={room}
+          clockOffsetMs={game.clockOffsetMs}
+          onStartRounds={game.handleStartPartyIntro}
+          onEndGame={game.handleReturnLobby}
+        />
       ) : room.phase === 'countdown' || room.phase === 'playing' ? (
         <GameScreen
           room={room}
@@ -265,7 +273,11 @@ function GameApp() {
 
       <ReportProblemButton
         context={reportContext}
-        hideTrigger={room?.phase === 'countdown' || (!room && homeView === 'daily' && dailyHideReport)}
+        hideTrigger={
+          room?.phase === 'countdown' ||
+          room?.phase === 'party_intro' ||
+          (!room && homeView === 'daily' && dailyHideReport)
+        }
       />
     </div>
   );

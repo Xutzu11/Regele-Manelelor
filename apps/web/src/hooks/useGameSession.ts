@@ -601,6 +601,7 @@ export function useGameSession() {
     handleDistributeSips: (allocations: Array<{ targetPlayerId: string; sips: number }>) =>
       emitRoomAction('party:distribute-sips', { allocations }),
     handleSkipPartySips: () => emitRoomAction('party:skip-sips'),
+    handleStartPartyIntro: () => emitRoomAction('party:intro-start'),
     handleAdvancePartyFinale: () => emitRoomAction('party:finale-next'),
     handleNextRound: () => emitRoomAction('room:next-round'),
     handleReturnLobby: () => emitRoomAction('room:return-lobby'),

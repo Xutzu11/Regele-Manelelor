@@ -317,6 +317,13 @@ export function registerRoomSocket(
       ack?.(res);
     });
 
+    socket.on('party:intro-start', (ack?: (res: RoomActionAck) => void) => {
+      const room = roomManager.getRoomForSocket(socket.id);
+      if (!room) return ack?.({ ok: false, error: 'Nu ești într-o cameră.' });
+      const res = room.startAfterPartyIntro(socket.id);
+      ack?.(res);
+    });
+
     socket.on('party:finale-next', (ack?: (res: RoomActionAck) => void) => {
       const room = roomManager.getRoomForSocket(socket.id);
       if (!room) return ack?.({ ok: false, error: 'Nu ești într-o cameră.' });

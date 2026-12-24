@@ -1048,14 +1048,22 @@ export function GameScreen({
           )}
 
           {round.isGoldenRound ? (
-            <div className="mb-4 flex flex-col items-center">
-              <div className="inline-flex items-center gap-2 rounded-full border border-[#FCE38A]/75 bg-gradient-to-r from-[#F5C542]/28 via-[#FCE38A]/22 to-[#F5C542]/28 px-5 py-1.5 shadow-[0_0_28px_rgba(245,197,66,0.35)]">
-                <Star className="h-4 w-4 fill-[#FCE38A] text-[#FCE38A]" />
-                <span className="font-royal text-sm font-black uppercase tracking-[0.2em] text-[#FFF4C2]">
-                  Runda de Aur · ×2
-                </span>
+            <>
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden"
+              >
+                <div className="golden-countdown-aura h-80 w-80 rounded-full bg-[radial-gradient(circle,rgba(245,197,66,0.28)_0%,rgba(252,227,138,0.1)_44%,transparent_72%)] blur-2xl" />
               </div>
-            </div>
+              <div className="relative z-10 mb-4 flex flex-col items-center">
+                <div className="chip-secret inline-flex items-center gap-2 rounded-full border border-[#FCE38A]/80 bg-gradient-to-r from-[#F5C542]/30 via-[#FCE38A]/24 to-[#F5C542]/30 px-5 py-1.5 shadow-[0_0_32px_rgba(245,197,66,0.42)]">
+                  <Star className="h-4 w-4 fill-[#FCE38A] text-[#FCE38A]" />
+                  <span className="font-royal text-sm font-black uppercase tracking-[0.2em] text-[#FFF4C2]">
+                    Runda de Aur · ×2
+                  </span>
+                </div>
+              </div>
+            </>
           ) : (
             <div className="mb-4 rounded-full border border-[#F5C542]/40 bg-[#F5C542]/12 py-1.5 pl-[calc(1.25rem+0.2em)] pr-5 text-sm font-extrabold uppercase tracking-[0.2em] text-[#FCE38A]">
               Runda {round.roundNumber} / {round.totalRounds}

@@ -1149,6 +1149,12 @@ describe('GameRoom Engine', () => {
 
     room.updateSettings('p1', { gameMode: 'party', partyDrinking: true, roundsCount: 5 });
     await room.startGame('p1');
+    assert.equal(room.getPhase(), 'party_intro');
+    assert.ok(room.getSnapshotForPlayer(p1.player.id).partyIntroStartedAt, 'partyIntroStartedAt broadcast during party_intro');
+    assert.equal(room.startAfterPartyIntro('p2').ok, false, 'Only Host can finish Party intro');
+    assert.equal(room.startAfterPartyIntro('p1').ok, true);
+    assert.equal(room.getPhase(), 'countdown');
+    assert.equal(room.getSnapshotForPlayer(p1.player.id).partyIntroStartedAt, undefined);
 
     const priv = room as unknown as {
       enterPlayingPhase: () => void;
@@ -1271,6 +1277,7 @@ describe('GameRoom Engine', () => {
 
     room.updateSettings('nf1', { gameMode: 'party', partyDrinking: false, roundsCount: 5 });
     await room.startGame('nf1');
+    assert.equal(room.getPhase(), 'countdown', 'Party fără alcool skips party_intro and starts countdown directly');
 
     const priv = room as unknown as {
       enterPlayingPhase: () => void;
@@ -1360,6 +1367,7 @@ describe('GameRoom Engine', () => {
 
     room.updateSettings('s1', { gameMode: 'party', partyDrinking: true, roundsCount: 10 });
     await room.startGame('s1');
+    assert.equal(room.startAfterPartyIntro('s1').ok, true);
 
     const priv = room as unknown as {
       enterPlayingPhase: () => void;
@@ -1578,6 +1586,7 @@ describe('GameRoom Engine', () => {
 
     room.updateSettings('s1', { gameMode: 'party', partyDrinking: true, roundsCount: 10 });
     await room.startGame('s1');
+    assert.equal(room.startAfterPartyIntro('s1').ok, true);
 
     const priv = room as unknown as {
       enterPlayingPhase: () => void;
@@ -1956,6 +1965,7 @@ describe('GameRoom Engine', () => {
     // 1. With only 2 players, Nota Manelei (song_rating) is NEVER drawn!
     room.updateSettings('s1', { gameMode: 'party', partyDrinking: true, roundsCount: 10 });
     await room.startGame('s1');
+    assert.equal(room.startAfterPartyIntro('s1').ok, true);
     const priv = room as unknown as {
       drawNextRoundType: (n?: number) => string;
       enterPlayingPhase: () => void;
@@ -1976,6 +1986,7 @@ describe('GameRoom Engine', () => {
     const p3 = room.addPlayer('s3', 'Dani', '💎', false);
     assert.ok('player' in p3);
     await room.startGame('s1');
+    assert.equal(room.startAfterPartyIntro('s1').ok, true);
     for (const p of room.getPlayers()) {
       p.tokensLeft = 4;
       p.hasGuessedCurrent = false;
@@ -2037,6 +2048,7 @@ describe('GameRoom Engine', () => {
     assert.ok('player' in p1 && 'player' in p2);
     room.updateSettings('s1', { gameMode: 'party', partyDrinking: true, roundsCount: 5 });
     await room.startGame('s1');
+    assert.equal(room.startAfterPartyIntro('s1').ok, true);
 
     const priv = room as unknown as {
       currentRoundType: string;
@@ -2093,5 +2105,68 @@ describe('GameRoom Engine', () => {
       undefined,
       'lyricGrading must clear once Reveal phase begins'
     );
+  });
+
+  it('Party Cu alcool Golden Round (final round) doubles both sips to give and self sips', async () => {
+    const { appDb, dbPath } = createTempDbWithSongs();
+    const catalog = new CatalogRepository(appDb);
+    const room = new GameRoom('PG2X', catalog, mockResolver, {
+      onBroadcastState: () => {},
+      onToast: () => {},
+      onPlayerFeedback: () => {},
+    });
+    cleanups.push(() => {
+      room.destroy();
+      appDb.sqlite.close();
+      try { fs.unlinkSync(dbPath); } catch {}
+    });
+
+    const p1 = room.addPlayer('s1', 'Alex', 'av1', true);
+    const p2 = room.addPlayer('s2', 'Maria', 'av2', false);
+    const p3 = room.addPlayer('s3', 'Dani', 'av3', false);
+    assert.ok('player' in p1 && 'player' in p2 && 'player' in p3);
+
+    room.updateSettings('s1', { gameMode: 'party', partyDrinking: true, roundsCount: 5 });
+    await room.startGame('s1');
+    assert.equal(room.startAfterPartyIntro('s1').ok, true);
+
+    const priv = room as unknown as {
+      currentRoundNumber: number;
+      currentRoundType: string;
+      currentRoundOptions: string[] | null;
+      currentCorrectOption: string | null;
+      enterPlayingPhase: () => void;
+      enterRevealPhase: () => Promise<void>;
+    };
+
+    // Simulate reaching the final round (5/5) -> Runda de Aur x2!
+    priv.currentRoundNumber = 5;
+    priv.currentRoundType = 'song_options';
+    priv.currentRoundOptions = ['A', 'B', 'C', 'D'];
+    priv.currentCorrectOption = 'A';
+    priv.enterPlayingPhase();
+
+    const playSnap = room.getSnapshotForPlayer(p1.player.id);
+    assert.equal(playSnap.round?.isGoldenRound, true, 'Final round in Party Cu alcool must be Golden Round');
+
+    assert.equal(room.submitOption('s1', 'A').ok, true); // #1: base 2 -> x2 = 4 sips to give!
+    assert.equal(room.submitOption('s2', 'A').ok, true); // #2: base 1 -> x2 = 2 sips to give!
+    assert.equal(room.submitOption('s3', 'B').ok, true); // wrong: base 2 -> x2 = 4 self sips!
+    await priv.enterRevealPhase();
+
+    const revDist = room.getSnapshotForPlayer(p1.player.id).reveal?.partyReveal;
+    assert.equal(revDist?.isGoldenRound, true);
+    assert.equal(revDist?.players.find((x) => x.playerId === p1.player.id)?.sipsToGiveTotal, 4);
+    assert.equal(revDist?.players.find((x) => x.playerId === p2.player.id)?.sipsToGiveTotal, 2);
+    assert.equal(revDist?.players.find((x) => x.playerId === p3.player.id)?.selfSips, 4);
+
+    // Alex gives all 4 to Dani, Maria gives 2 to Dani -> Dani drinks 4 self + 6 gifts = 10 sips!
+    assert.equal(room.distributePartySips('s1', [{ targetPlayerId: p3.player.id, sips: 4 }]).ok, true);
+    assert.equal(room.distributePartySips('s2', [{ targetPlayerId: p3.player.id, sips: 2 }]).ok, true);
+
+    const revFinal = room.getSnapshotForPlayer(p1.player.id).reveal?.partyReveal;
+    assert.equal(revFinal?.phase, 'revealed');
+    assert.equal(revFinal?.isGoldenRound, true);
+    assert.equal(revFinal?.players.find((x) => x.playerId === p3.player.id)?.totalDrinkThisRound, 10);
   });
 });

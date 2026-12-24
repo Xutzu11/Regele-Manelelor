@@ -644,3 +644,137 @@ html.kb-open .pb-safe-4 {
   box-shadow: 0 0 18px rgba(245, 197, 66, 0.65), 0 4px 10px rgba(0, 0, 0, 0.6);
   cursor: pointer;
 }
+
+/* Continuous subtle shimmer + glow pulse for Party Secret Power-Up chips (Deochi / Frăție / Țintă Vie) */
+@keyframes secretChipSheen {
+  0% {
+    transform: translateX(-140%) skewX(-24deg);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.7;
+  }
+  48% {
+    transform: translateX(240%) skewX(-24deg);
+    opacity: 0;
+  }
+  100% {
+    transform: translateX(240%) skewX(-24deg);
+    opacity: 0;
+  }
+}
+
+@keyframes glowPulseDeochi {
+  0%, 100% {
+    box-shadow: 0 0 5px rgba(34, 211, 238, 0.22), inset 0 0 6px rgba(34, 211, 238, 0.12);
+    border-color: rgba(34, 211, 238, 0.52);
+  }
+  50% {
+    box-shadow: 0 0 13px rgba(34, 211, 238, 0.62), inset 0 0 10px rgba(103, 232, 249, 0.26);
+    border-color: rgba(165, 243, 252, 0.9);
+  }
+}
+
+@keyframes glowPulseFratie {
+  0%, 100% {
+    box-shadow: 0 0 5px rgba(245, 197, 66, 0.24), inset 0 0 6px rgba(245, 197, 66, 0.12);
+    border-color: rgba(245, 197, 66, 0.55);
+  }
+  50% {
+    box-shadow: 0 0 13px rgba(245, 197, 66, 0.66), inset 0 0 10px rgba(252, 227, 138, 0.28);
+    border-color: rgba(255, 244, 194, 0.92);
+  }
+}
+
+@keyframes glowPulseTinta {
+  0%, 100% {
+    box-shadow: 0 0 5px rgba(244, 63, 94, 0.28), inset 0 0 6px rgba(244, 63, 94, 0.14);
+    border-color: rgba(251, 113, 133, 0.56);
+  }
+  50% {
+    box-shadow: 0 0 14px rgba(244, 63, 94, 0.7), inset 0 0 10px rgba(253, 164, 175, 0.28);
+    border-color: rgba(254, 205, 211, 0.92);
+  }
+}
+
+.chip-secret {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  transform: translateZ(0);
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+}
+
+.chip-secret::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 48%;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.42) 50%,
+    transparent 100%
+  );
+  will-change: transform, opacity;
+  animation: secretChipSheen 2.5s ease-in-out infinite;
+}
+
+.chip-secret-deochi {
+  background: linear-gradient(135deg, rgba(8, 51, 68, 0.85), rgba(14, 116, 144, 0.42));
+  color: #cffafe;
+  animation: glowPulseDeochi 2.1s ease-in-out infinite;
+}
+
+.chip-secret-fratie {
+  background: linear-gradient(135deg, rgba(69, 26, 3, 0.82), rgba(180, 120, 18, 0.44));
+  color: #fef3c7;
+  animation: glowPulseFratie 2.1s ease-in-out infinite;
+}
+
+.chip-secret-tinta {
+  background: linear-gradient(135deg, rgba(76, 5, 25, 0.86), rgba(190, 18, 60, 0.46));
+  color: #ffe4e6;
+  animation: glowPulseTinta 2.1s ease-in-out infinite;
+}
+
+/* One-shot reveal light sweep across each player row when sips flip open */
+@keyframes revealRowSweep {
+  0% {
+    transform: translateX(-110%);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.75;
+  }
+  100% {
+    transform: translateX(120%);
+    opacity: 0;
+  }
+}
+
+.reveal-row-sweep {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  will-change: transform, opacity;
+  animation: revealRowSweep 0.82s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Subtle Golden Round countdown aura & pill sheen */
+@keyframes goldenAuraPulse {
+  0%, 100% {
+    opacity: 0.5;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 0.92;
+    transform: scale(1.06);
+  }
+}
+
+.golden-countdown-aura {
+  animation: goldenAuraPulse 2.2s ease-in-out infinite;
+}

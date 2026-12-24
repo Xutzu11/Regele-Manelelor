@@ -5,12 +5,16 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  Crosshair,
   Disc3,
+  Eye,
   Flag,
+  Handshake,
   Minus,
   Plus,
   Send,
   Square,
+  Star,
   TimerOff,
   Wine,
   X,
@@ -83,14 +87,18 @@ export function PartyRevealScreen({
   const party = reveal?.partyReveal;
   const self = room.players.find((p) => p.id === room.selfPlayerId);
   const isHost = Boolean(self?.isHost);
+  const shouldPlayAudio = room.settings.audioMode === 'remote' ? true : isHost;
 
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [draft, setDraft] = useState<Record<string, number>>({});
   const [holdPct, setHoldPct] = useState(0);
+  const [revealFlipKey, setRevealFlipKey] = useState(0);
 
   const holdRafRef = useRef<number | null>(null);
   const holdStartRef = useRef<number>(0);
   const holdFiredRef = useRef<boolean>(false);
+  const prevRevealPhaseRef = useRef<string | undefined>(undefined);
+  const prevRevealRoundRef = useRef<number | undefined>(undefined);
 
   const cancelHold = useCallback(() => {
     if (holdRafRef.current !== null) {
@@ -109,6 +117,26 @@ export function PartyRevealScreen({
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [reveal?.roundNumber]);
+
+  // Trigger dramatic simultaneous flip animation + glass-clink cue when Step A -> Step B reveals!
+  useEffect(() => {
+    const rNum = reveal?.roundNumber;
+    const pPhase = party?.phase;
+    const isSameRoundFlip =
+      prevRevealRoundRef.current === rNum &&
+      prevRevealPhaseRef.current === 'distributing' &&
+      pPhase === 'revealed';
+    const isDirectReveal = prevRevealRoundRef.current !== rNum && pPhase === 'revealed';
+
+    if (isSameRoundFlip || isDirectReveal) {
+      setRevealFlipKey((k) => k + 1);
+      if (isSameRoundFlip && shouldPlayAudio) {
+        sfx.playGlassClink();
+      }
+    }
+    prevRevealRoundRef.current = rNum;
+    prevRevealPhaseRef.current = pPhase;
+  }, [reveal?.roundNumber, party?.phase, shouldPlayAudio]);
 
   useEffect(() => cancelHold, [cancelHold]);
 
@@ -188,9 +216,17 @@ export function PartyRevealScreen({
             room.round?.shouldPlayAudio ? 'pr-24' : 'pr-12'
           }`}
         >
-          <span className="flex h-9 items-center rounded-xl border border-[#F5C542]/30 bg-[#F5C542]/10 px-3 text-xs sm:text-sm font-extrabold uppercase tracking-wider text-[#FCE38A]">
-            Runda {reveal.roundNumber}/{reveal.totalRounds}
-          </span>
+          <div className="flex items-center gap-1.5">
+            <span className="flex h-9 items-center rounded-xl border border-[#F5C542]/30 bg-[#F5C542]/10 px-3 text-xs sm:text-sm font-extrabold uppercase tracking-wider text-[#FCE38A]">
+              Runda {reveal.roundNumber}/{reveal.totalRounds}
+            </span>
+            {party.isGoldenRound && (
+              <span className="chip-secret inline-flex h-9 shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-[#FCE38A]/65 bg-[#F5C542]/20 px-2 text-xs font-black uppercase tracking-wider text-[#FFF4C2] shadow-[0_0_14px_rgba(245,197,66,0.28)]">
+                <Star className="h-3.5 w-3.5 fill-[#FCE38A] text-[#FCE38A]" />
+                ×2
+              </span>
+            )}
+          </div>
           {isHost && (
             <button
               type="button"
@@ -392,30 +428,64 @@ export function PartyRevealScreen({
           <div className="space-y-1">
             {party.players.map((p, idx) => {
               const lyricG = lyricById.get(p.playerId);
+              const isSelfRow = p.playerId === room.selfPlayerId;
               const showRedCard = !isDistributing && p.totalDrinkThisRound > 0;
               const showGreenCard = !isDistributing && p.totalDrinkThisRound === 0;
               const showGiverBox = isDistributing && p.sipsToGiveTotal > 0;
               const giverDone = p.sipsRemainingToGive === 0;
+              const rowDelay = idx * 0.055;
+              const hasSecretEffect =
+                !isDistributing &&
+                p.receivedFrom.some((n) => n.mirrored || n.viaTarget || n.viaBuddy);
               return (
                 <div key={p.playerId} className="flex items-stretch">
                   <motion.div
                     layout
                     initial={{ opacity: 0, x: -6 }}
-                    animate={{ opacity: 1, x: 0 }}
+                    animate={
+                      !isDistributing
+                        ? {
+                            opacity: 1,
+                            x: 0,
+                            scale: [1, isSelfRow ? 1.022 : 1.01, 1],
+                          }
+                        : { opacity: 1, x: 0, scale: 1 }
+                    }
                     transition={{
                       opacity: { duration: 0.2, delay: idx * 0.03 },
                       x: { duration: 0.2, delay: idx * 0.03 },
+                      scale: { duration: 0.42, delay: rowDelay, ease: 'easeOut' },
                       layout: { duration: 0.36, ease: [0.22, 1, 0.36, 1] },
                     }}
-                    className={`min-w-0 flex-1 rounded-xl border px-2.5 py-1.5 transition-colors duration-300 ${
+                    className={`relative min-w-0 flex-1 overflow-hidden rounded-xl border px-2.5 py-1.5 transition-colors duration-400 ${
                       showRedCard
-                        ? 'border-rose-400/35 bg-rose-950/25'
+                        ? isSelfRow
+                          ? 'border-rose-400/60 bg-rose-950/38 shadow-[0_0_18px_rgba(244,63,94,0.2)]'
+                          : 'border-rose-400/35 bg-rose-950/25'
                         : showGreenCard
-                          ? 'border-emerald-400/30 bg-emerald-950/20'
+                          ? isSelfRow
+                            ? 'border-emerald-400/55 bg-emerald-950/32 shadow-[0_0_16px_rgba(52,211,153,0.16)]'
+                            : 'border-emerald-400/30 bg-emerald-950/20'
                           : 'border-white/10 bg-black/30'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2">
+                    {/* One-shot luminous reveal light sweep across each row on Step A -> Step B */}
+                    {!isDistributing && revealFlipKey > 0 && (
+                      <div
+                        key={`sweep-${revealFlipKey}-${p.playerId}`}
+                        aria-hidden="true"
+                        style={{
+                          animationDelay: `${Math.round(rowDelay * 1000)}ms`,
+                          background: showRedCard
+                            ? hasSecretEffect
+                              ? 'linear-gradient(90deg, transparent, rgba(244,63,94,0.28), rgba(252,227,138,0.24), transparent)'
+                              : 'linear-gradient(90deg, transparent, rgba(244,63,94,0.24), transparent)'
+                            : 'linear-gradient(90deg, transparent, rgba(52,211,153,0.24), transparent)',
+                        }}
+                        className="reveal-row-sweep"
+                      />
+                    )}
+                    <div className="relative z-10 flex items-center justify-between gap-2">
                       <div className="flex min-w-0 items-center gap-2">
                         <PlayerAvatar
                           avatar={p.avatar}
@@ -433,7 +503,7 @@ export function PartyRevealScreen({
                             {p.godfatherVote && (
                               <span
                                 title="Vot de Naș"
-                                className="shrink-0 rounded-full border border-[#F5C542]/55 bg-[#F5C542]/18 px-1.5 py-0 text-[9.5px] font-black leading-4 text-[#FCE38A]"
+                                className="chip-secret chip-secret-fratie shrink-0 rounded-full border px-1.5 py-0 text-[9.5px] font-black leading-4"
                               >
                                 ×2
                               </span>
@@ -450,77 +520,128 @@ export function PartyRevealScreen({
                               „{lyricG.guessText}”
                             </p>
                           )}
-                          {/* Reveal ALL drink chips (+self mistake + gifts + Deochi/Țintă/Frăție) simultaneously in Step B */}
+                          {/* Reveal ALL drink chips (+self mistake + gifts + glowing Deochi/Țintă/Frăție) in Step B */}
                           {!isDistributing && (p.selfSips > 0 || p.receivedFrom.length > 0) && (
-                            <div className="mt-0.5 flex flex-wrap gap-1">
+                            <div className="mt-1 flex flex-wrap gap-1 py-0.5">
                               {p.selfSips > 0 && (
                                 <motion.span
-                                  initial={{ scale: 0.75, opacity: 0 }}
-                                  animate={{ scale: 1, opacity: 1 }}
+                                  initial={{ scale: 0.55, opacity: 0, y: 4 }}
+                                  animate={{ scale: 1, opacity: 1, y: 0 }}
+                                  transition={{
+                                    type: 'spring',
+                                    stiffness: 420,
+                                    damping: 22,
+                                    delay: rowDelay + 0.06,
+                                  }}
                                   className="rounded-full border border-rose-400/35 bg-rose-950/50 px-1.5 py-0 text-[10px] font-extrabold leading-4 text-rose-200 tabular-nums"
                                 >
                                   +{p.selfSips}
                                 </motion.span>
                               )}
-                              {p.receivedFrom.map((note, ni) => (
-                                <motion.span
-                                  key={ni}
-                                  initial={{ scale: 0.75, opacity: 0 }}
-                                  animate={{ scale: 1, opacity: 1 }}
-                                  className={`rounded-full border px-1.5 py-0 text-[10px] font-bold leading-4 ${
-                                    note.mirrored
-                                      ? 'border-cyan-400/40 bg-cyan-950/55 text-cyan-200'
-                                      : note.viaTarget
-                                        ? 'border-rose-400/45 bg-rose-950/60 text-rose-200'
-                                        : 'border-amber-400/30 bg-amber-950/50 text-amber-200'
-                                  }`}
-                                >
-                                  +{note.sips}{' '}
-                                  {note.mirrored
-                                    ? `Deochi · ${note.fromName}`
-                                    : note.viaTarget
-                                      ? `Țintă · ${note.fromName}`
-                                      : note.viaBuddy
-                                        ? `Frăție · ${note.fromName}`
-                                        : note.fromName}
-                                </motion.span>
-                              ))}
+                              {p.receivedFrom.map((note, ni) => {
+                                const isSecret = Boolean(
+                                  note.mirrored || note.viaTarget || note.viaBuddy
+                                );
+                                const chipClass = note.mirrored
+                                  ? 'chip-secret chip-secret-deochi font-extrabold'
+                                  : note.viaTarget
+                                    ? 'chip-secret chip-secret-tinta font-extrabold'
+                                    : note.viaBuddy
+                                      ? 'chip-secret chip-secret-fratie font-extrabold'
+                                      : 'border-amber-400/30 bg-amber-950/50 text-amber-200 font-bold';
+                                return (
+                                  <motion.span
+                                    key={ni}
+                                    initial={{
+                                      scale: isSecret ? 0.45 : 0.65,
+                                      opacity: 0,
+                                      y: 5,
+                                    }}
+                                    animate={{ scale: 1, opacity: 1, y: 0 }}
+                                    transition={{
+                                      type: 'spring',
+                                      stiffness: isSecret ? 380 : 420,
+                                      damping: isSecret ? 18 : 22,
+                                      delay: rowDelay + 0.1 + ni * 0.055,
+                                    }}
+                                    className={`inline-flex items-center gap-0.5 rounded-full border px-1.5 py-0 text-[10px] leading-4 ${chipClass}`}
+                                  >
+                                    {note.mirrored && (
+                                      <Eye className="h-2.5 w-2.5 shrink-0 text-cyan-200" />
+                                    )}
+                                    {note.viaTarget && (
+                                      <Crosshair className="h-2.5 w-2.5 shrink-0 text-rose-200" />
+                                    )}
+                                    {note.viaBuddy && (
+                                      <Handshake className="h-2.5 w-2.5 shrink-0 text-[#FCE38A]" />
+                                    )}
+                                    <span>
+                                      +{note.sips}{' '}
+                                      {note.mirrored
+                                        ? `Deochi · ${note.fromName}`
+                                        : note.viaTarget
+                                          ? `Țintă · ${note.fromName}`
+                                          : note.viaBuddy
+                                            ? `Frăție · ${note.fromName}`
+                                            : note.fromName}
+                                    </span>
+                                  </motion.span>
+                                );
+                              })}
                             </div>
                           )}
                         </div>
                       </div>
 
                       <div className="flex shrink-0 items-center gap-1.5 text-right">
-                        {isDistributing ? (
-                          <span className="inline-flex h-6 min-w-[2rem] items-center justify-center rounded-full border border-white/15 bg-white/[0.07] px-2 text-xs font-black text-white/50">
-                            ?
-                          </span>
-                        ) : (
-                          <div className="text-right">
-                            {p.totalDrinkThisRound > 0 ? (
-                              <motion.span
-                                initial={{ scale: 0.75, opacity: 0 }}
-                                animate={{ scale: 1, opacity: 1 }}
-                                className="inline-flex items-center gap-1 rounded-full border border-rose-400/45 bg-rose-500/20 px-2 py-0.5 text-[11px] font-black text-rose-100 tabular-nums"
-                              >
-                                <Wine className="h-2.5 w-2.5 text-rose-300" />
-                                Bea {p.totalDrinkThisRound}
-                              </motion.span>
-                            ) : (
-                              <motion.span
-                                initial={{ scale: 0.75, opacity: 0 }}
-                                animate={{ scale: 1, opacity: 1 }}
-                                className="inline-flex items-center gap-1 rounded-full border border-emerald-400/35 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-extrabold text-emerald-200"
-                              >
-                                <CheckCircle2 className="h-2.5 w-2.5" />
-                                Scăpat
-                              </motion.span>
-                            )}
-                            <div className="mt-0.5 text-[9.5px] font-semibold leading-none text-[#E6D5A9]/55 tabular-nums">
-                              {p.totalSipsTaken} {p.totalSipsTaken === 1 ? 'gură' : 'guri'}
-                            </div>
-                          </div>
-                        )}
+                        <AnimatePresence mode="wait" initial={false}>
+                          {isDistributing ? (
+                            <motion.span
+                              key="hidden-sips"
+                              initial={{ scale: 0.85, opacity: 0 }}
+                              animate={{ scale: 1, opacity: 1 }}
+                              exit={{ scale: 0.45, rotate: -18, opacity: 0 }}
+                              transition={{ duration: 0.18 }}
+                              className="inline-flex h-6 min-w-[2rem] items-center justify-center rounded-full border border-white/15 bg-white/[0.07] px-2 text-xs font-black text-white/55"
+                            >
+                              ?
+                            </motion.span>
+                          ) : (
+                            <motion.div
+                              key={`revealed-sips-${revealFlipKey}`}
+                              initial={{ scale: 0.42, opacity: 0, y: -4 }}
+                              animate={{ scale: 1, opacity: 1, y: 0 }}
+                              transition={{
+                                type: 'spring',
+                                stiffness: 420,
+                                damping: 18,
+                                delay: rowDelay + 0.04,
+                              }}
+                              className="text-right"
+                            >
+                              {p.totalDrinkThisRound > 0 ? (
+                                <span
+                                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-black tabular-nums ${
+                                    hasSecretEffect
+                                      ? 'border-rose-400/70 bg-rose-500/28 text-rose-50 shadow-[0_0_14px_rgba(244,63,94,0.35)]'
+                                      : 'border-rose-400/45 bg-rose-500/20 text-rose-100'
+                                  }`}
+                                >
+                                  <Wine className="h-2.5 w-2.5 text-rose-300" />
+                                  Bea {p.totalDrinkThisRound}
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/40 bg-emerald-500/18 px-2 py-0.5 text-[11px] font-extrabold text-emerald-200 shadow-[0_0_10px_rgba(52,211,153,0.18)]">
+                                  <CheckCircle2 className="h-2.5 w-2.5" />
+                                  Scăpat
+                                </span>
+                              )}
+                              <div className="mt-0.5 text-[9.5px] font-semibold leading-none text-[#E6D5A9]/55 tabular-nums">
+                                {p.totalSipsTaken} {p.totalSipsTaken === 1 ? 'gură' : 'guri'}
+                              </div>
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
                       </div>
                     </div>
                   </motion.div>

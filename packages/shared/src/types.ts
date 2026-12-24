@@ -146,6 +146,7 @@ export interface TaxRevealEvent {
 
 export const RoomPhaseSchema = z.enum([
   'lobby',
+  'party_intro',
   'countdown',
   'playing',
   'reveal',
@@ -497,6 +498,7 @@ export interface PartyRevealState {
   pouredByName: string | null;
   players: PartyRoundPlayerSips[];
   allDistributed: boolean;
+  isGoldenRound?: boolean;
 }
 
 export interface PartyPodiumPlayer {
@@ -604,6 +606,7 @@ export interface PublicRoomSnapshot {
   reveal: RoundRevealState | null;
   podium: PodiumState | null;
   partyCup?: PartyCupState;
+  partyIntroStartedAt?: number;
   privateState: PrivateRoundState;
   serverNow: number;
 }
@@ -654,7 +657,7 @@ export const DistributeSipsPayloadSchema = z.object({
     .array(
       z.object({
         targetPlayerId: z.string().min(1).max(64),
-        sips: z.number().int().min(1).max(30),
+        sips: z.number().int().min(1).max(100),
       })
     )
     .min(1)
