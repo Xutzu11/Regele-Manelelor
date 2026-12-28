@@ -387,6 +387,25 @@ describe('DailyChallengeService (Maneaua Zilei)', () => {
     assert.equal(lateGuessAfterRestart.result?.dateKey, pastDate);
     assert.equal(lateGuessAfterRestart.result?.isArchive, true);
 
+    // 8. Admin Daily Details returns live (guessed/missed) AND archive replay (guessed/missed) players
+    const archLoser = hashClientIp('dev:archive-loser');
+    const archLoseStart = await service.start(archLoser, 'Hori', 'av1:m:2:0:1:0', archLoser, pastDate);
+    await service.finishMissed(archLoser, archLoseStart.session!.token);
+
+    const adminDay = await service.getAdminDailyDetails(pastDate);
+    assert.equal(adminDay.dateKey, pastDate);
+    assert.equal(adminDay.liveGuessed.length, 2);
+    assert.deepEqual(
+      adminDay.liveGuessed.map((p) => p.playerName),
+      ['Rapid', 'Lent']
+    );
+    assert.equal(adminDay.liveMissed.length, 0);
+    assert.equal(adminDay.archiveGuessed.length, 1);
+    assert.equal(adminDay.archiveGuessed[0].playerName, 'Alex');
+    assert.equal(adminDay.archiveMissed.length, 1);
+    assert.equal(adminDay.archiveMissed[0].playerName, 'Hori');
+    assert.ok(adminDay.availableDays.some((d) => d.dateKey === pastDate && d.archiveTotal === 2));
+
     await store.close();
     appDb.sqlite.close();
   });

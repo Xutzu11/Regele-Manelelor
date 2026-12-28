@@ -1,6 +1,8 @@
 import crypto from 'node:crypto';
 import {
   evaluateSongGuess,
+  type AdminDailyDayOption,
+  type AdminDailyDetailsResponse,
   type DailyArchiveResponse,
   type DailyGuessResponse,
   type DailyResultPayload,
@@ -754,6 +756,16 @@ export class DailyChallengeService {
     if (now > activeSession.endsAt + NETWORK_GRACE_MS) {
       if (isArchive) {
         this.clearArchiveSession(ipHash);
+        await this.store
+          .saveArchiveAttempt({
+            dateKey,
+            ipHash,
+            playerName: activeSession.playerName,
+            avatar: activeSession.avatar,
+            guessed: false,
+            timeMs: null,
+          })
+          .catch(() => {});
         const result = await this.buildArchiveResultPayload(dateKey, {
           playerName: activeSession.playerName,
           avatar: activeSession.avatar,
@@ -810,6 +822,16 @@ export class DailyChallengeService {
       const clampedMs = Math.max(400, Math.min(DAILY_DURATION_MS, rawElapsed));
       if (isArchive) {
         this.clearArchiveSession(ipHash);
+        await this.store
+          .saveArchiveAttempt({
+            dateKey,
+            ipHash,
+            playerName: activeSession.playerName,
+            avatar: activeSession.avatar,
+            guessed: true,
+            timeMs: clampedMs,
+          })
+          .catch(() => {});
         const result = await this.buildArchiveResultPayload(dateKey, {
           playerName: activeSession.playerName,
           avatar: activeSession.avatar,
@@ -872,6 +894,16 @@ export class DailyChallengeService {
     const dateKey = activeSession.dateKey;
     if (activeSession.isArchive) {
       this.clearArchiveSession(ipHash);
+      await this.store
+        .saveArchiveAttempt({
+          dateKey,
+          ipHash,
+          playerName: activeSession.playerName,
+          avatar: activeSession.avatar,
+          guessed: false,
+          timeMs: null,
+        })
+        .catch(() => {});
       return this.buildArchiveResultPayload(dateKey, {
         playerName: activeSession.playerName,
         avatar: activeSession.avatar,
@@ -964,6 +996,77 @@ export class DailyChallengeService {
       songArtist: song?.songArtist ?? null,
       stats: board.stats,
       top5: board.top5,
+    };
+  }
+
+  public async getAdminDailyDetails(requestedDateKey?: string): Promise<AdminDailyDetailsResponse> {
+    const { dateKey } = this.validateRequestedDateKey(requestedDateKey);
+    const todayKey = getBucharestDateKey();
+
+    // Look up song metadata without triggering external Deezer API calls if persisted or deterministic
+    let songTitle: string | null = null;
+    let songArtist: string | null = null;
+    const cached = this.cachedTracks.get(dateKey);
+    if (cached) {
+      songTitle = cached.song.title;
+      songArtist = cached.song.artistDisplay;
+    } else {
+      let songId = this.persistedSongIds.get(dateKey) ?? (await this.store.getDailySongId(dateKey));
+      if (songId !== null) {
+        this.persistedSongIds.set(dateKey, songId);
+        const s = this.catalog.getSongById(songId);
+        if (s) {
+          songTitle = s.title;
+          songArtist = s.artistDisplay;
+        }
+      } else {
+        const pool = this.getShuffledHitsPool();
+        if (pool.length > 0) {
+          const s = pool[(getDayNumber(dateKey) - 1) % pool.length];
+          if (s) {
+            songTitle = s.title;
+            songArtist = s.artistDisplay;
+          }
+        }
+      }
+    }
+
+    const [detailed, summaries] = await Promise.all([
+      this.store.listDayAttemptsDetailed(dateKey),
+      this.store.listAllDayCountSummaries(),
+    ]);
+
+    const summaryByDate = new Map(summaries.map((s) => [s.dateKey, s]));
+    const availableDays: AdminDailyDayOption[] = [];
+    // Enumerate all days from todayKey down to LAUNCH_DATE_KEY so Admin can inspect any day
+    const [ty, tm, td] = todayKey.split('-').map(Number);
+    let cursorMs = Date.UTC(ty, tm - 1, td, 12, 0, 0);
+    for (let guard = 0; guard < 400; guard++) {
+      const dt = new Date(cursorMs);
+      const key = `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
+      if (key < LAUNCH_DATE_KEY) break;
+      const s = summaryByDate.get(key);
+      availableDays.push({
+        dateKey: key,
+        dayNumber: getDayNumber(key),
+        liveTotal: s?.liveTotal ?? 0,
+        liveGuessed: s?.liveGuessed ?? 0,
+        archiveTotal: s?.archiveTotal ?? 0,
+        archiveGuessed: s?.archiveGuessed ?? 0,
+      });
+      cursorMs -= 86_400_000;
+    }
+
+    return {
+      dateKey,
+      dayNumber: getDayNumber(dateKey),
+      songTitle,
+      songArtist,
+      liveGuessed: detailed.live.filter((a) => a.guessed),
+      liveMissed: detailed.live.filter((a) => !a.guessed),
+      archiveGuessed: detailed.archive.filter((a) => a.guessed),
+      archiveMissed: detailed.archive.filter((a) => !a.guessed),
+      availableDays,
     };
   }
 }

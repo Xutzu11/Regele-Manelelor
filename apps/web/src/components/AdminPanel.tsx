@@ -1,16 +1,19 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Activity,
   ArrowLeft,
   Disc3,
   Flag,
+  Gamepad2,
   LayoutDashboard,
   LogOut,
   RefreshCw,
   Shield,
+  Trophy,
 } from 'lucide-react';
 import type {
   AdminCatalogResponse,
+  AdminDailyDetailsResponse,
+  AdminGamesStatsResponse,
   AdminOverviewResponse,
   ProblemReportRecord,
   ReportCategory,
@@ -20,9 +23,10 @@ import { AdminLoginView } from './admin/AdminLoginView.js';
 import { AdminOverviewTab } from './admin/AdminOverviewTab.js';
 import { AdminReportsTab } from './admin/AdminReportsTab.js';
 import { AdminCatalogTab, type CatalogGroupFilter } from './admin/AdminCatalogTab.js';
-import { AdminLiveTab } from './admin/AdminLiveTab.js';
+import { AdminDailyTab } from './admin/AdminDailyTab.js';
+import { AdminGamesTab } from './admin/AdminGamesTab.js';
 
-type AdminTab = 'overview' | 'reports' | 'catalog' | 'live';
+type AdminTab = 'overview' | 'daily' | 'games' | 'reports' | 'catalog';
 
 export function AdminPanel() {
   const [authChecked, setAuthChecked] = useState(false);
@@ -37,6 +41,10 @@ export function AdminPanel() {
 
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [overview, setOverview] = useState<AdminOverviewResponse | null>(null);
+  const [dailyDetails, setDailyDetails] = useState<AdminDailyDetailsResponse | null>(null);
+  const selectedDailyDateRef = useRef<string | null>(null);
+  const [dailyLoading, setDailyLoading] = useState(false);
+  const [gamesStats, setGamesStats] = useState<AdminGamesStatsResponse | null>(null);
   const [catalogData, setCatalogData] = useState<AdminCatalogResponse | null>(null);
   const [catalogGroup, setCatalogGroup] = useState<CatalogGroupFilter>('all');
   const [reports, setReports] = useState<ProblemReportRecord[]>([]);
@@ -96,14 +104,50 @@ export function AdminPanel() {
     }
   }, []);
 
+  const loadDailyDetails = useCallback(async (dateKey?: string | null) => {
+    setDailyLoading(true);
+    try {
+      const qs = dateKey ? `?date=${encodeURIComponent(dateKey)}` : '';
+      const resp = await fetch(`/api/admin/daily${qs}`, { credentials: 'include' });
+      if (resp.status === 401) {
+        setAdminUser(null);
+        return;
+      }
+      if (resp.ok) {
+        const data = (await resp.json()) as AdminDailyDetailsResponse;
+        setDailyDetails(data);
+        selectedDailyDateRef.current = data.dateKey;
+      }
+    } finally {
+      setDailyLoading(false);
+    }
+  }, []);
+
+  const loadGamesStats = useCallback(async () => {
+    const resp = await fetch('/api/admin/games?limit=50', { credentials: 'include' });
+    if (resp.status === 401) {
+      setAdminUser(null);
+      return;
+    }
+    if (resp.ok) {
+      setGamesStats((await resp.json()) as AdminGamesStatsResponse);
+    }
+  }, []);
+
   const refreshAll = useCallback(async () => {
     setLoadingData(true);
     try {
-      await Promise.all([loadOverview(), loadReports(), loadCatalog()]);
+      await Promise.all([
+        loadOverview(),
+        loadReports(),
+        loadCatalog(),
+        loadDailyDetails(selectedDailyDateRef.current),
+        loadGamesStats(),
+      ]);
     } finally {
       setLoadingData(false);
     }
-  }, [loadOverview, loadReports, loadCatalog]);
+  }, [loadOverview, loadReports, loadCatalog, loadDailyDetails, loadGamesStats]);
 
   useEffect(() => {
     fetch('/api/admin/me', { credentials: 'include' })
@@ -162,6 +206,8 @@ export function AdminPanel() {
     await fetch('/api/admin/logout', { method: 'POST', credentials: 'include' }).catch(() => {});
     setAdminUser(null);
     setOverview(null);
+    setDailyDetails(null);
+    setGamesStats(null);
     setReports([]);
   };
 
@@ -271,13 +317,14 @@ export function AdminPanel() {
           </div>
         </header>
 
-        <nav className="grid grid-cols-2 sm:grid-cols-4 gap-2 rounded-2xl border border-[#F5C542]/18 bg-black/40 p-1.5">
+        <nav className="grid grid-cols-2 sm:grid-cols-5 gap-2 rounded-2xl border border-[#F5C542]/18 bg-black/40 p-1.5">
           {(
             [
               ['overview', 'Sumar', LayoutDashboard],
+              ['daily', 'Zilnică', Trophy],
+              ['games', 'Jocuri', Gamepad2],
               ['reports', 'Probleme', Flag],
               ['catalog', 'Catalog', Disc3],
-              ['live', 'Live & Zilnică', Activity],
             ] as const
           ).map(([tab, label, Icon]) => (
             <button
@@ -310,7 +357,25 @@ export function AdminPanel() {
               setActiveTab('reports');
             }}
             onOpenCatalog={() => setActiveTab('catalog')}
-            onOpenLive={() => setActiveTab('live')}
+            onOpenDaily={() => setActiveTab('daily')}
+            onOpenGames={() => setActiveTab('games')}
+          />
+        )}
+
+        {activeTab === 'daily' && (
+          <AdminDailyTab
+            data={dailyDetails}
+            loading={dailyLoading}
+            onSelectDate={(dateKey) => void loadDailyDetails(dateKey)}
+          />
+        )}
+
+        {activeTab === 'games' && (
+          <AdminGamesTab
+            stats={gamesStats}
+            liveRooms={overview?.live.rooms ?? []}
+            connectedPlayers={overview?.live.connectedPlayers ?? 0}
+            loading={loadingData}
           />
         )}
 
@@ -336,8 +401,6 @@ export function AdminPanel() {
             onCatalogGroupChange={setCatalogGroup}
           />
         )}
-
-        {activeTab === 'live' && overview && <AdminLiveTab overview={overview} />}
       </div>
     </div>
   );

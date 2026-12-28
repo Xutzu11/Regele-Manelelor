@@ -2,7 +2,7 @@ import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Pool } from 'pg';
-import type { DailyLeaderboardEntry, DailyStats } from '@regele/shared';
+import type { AdminDailyPlayerAttempt, DailyLeaderboardEntry, DailyStats } from '@regele/shared';
 import { getSharedPgPool } from './pgPool.js';
 
 export interface DailyAttemptRecord {
@@ -22,6 +22,14 @@ export interface DailyBoardSnapshot {
   userRank: number | null;
 }
 
+export interface DailyDayCountSummary {
+  dateKey: string;
+  liveTotal: number;
+  liveGuessed: number;
+  archiveTotal: number;
+  archiveGuessed: number;
+}
+
 export interface IDailyStore {
   readonly backendLabel: string;
   init(): Promise<void>;
@@ -31,6 +39,19 @@ export interface IDailyStore {
   ): Promise<Array<{ dateKey: string; guessed: boolean; timeMs: number | null }>>;
   countAttemptsByClientIp(dateKey: string, clientIpHash: string): Promise<number>;
   saveAttempt(record: Omit<DailyAttemptRecord, 'createdAt'>): Promise<DailyAttemptRecord>;
+  saveArchiveAttempt(record: {
+    dateKey: string;
+    ipHash: string;
+    playerName: string;
+    avatar: string;
+    guessed: boolean;
+    timeMs: number | null;
+  }): Promise<void>;
+  listDayAttemptsDetailed(dateKey: string): Promise<{
+    live: AdminDailyPlayerAttempt[];
+    archive: AdminDailyPlayerAttempt[];
+  }>;
+  listAllDayCountSummaries(): Promise<DailyDayCountSummary[]>;
   getBoardSnapshot(dateKey: string, highlightIpHash?: string): Promise<DailyBoardSnapshot>;
   getDailySongId(dateKey: string): Promise<number | null>;
   saveDailySongId(dateKey: string, songId: number): Promise<number>;
@@ -86,6 +107,19 @@ class PostgresDailyStore implements IDailyStore {
         song_id INTEGER NOT NULL,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       );
+
+      CREATE TABLE IF NOT EXISTS daily_archive_attempts (
+        date_key TEXT NOT NULL,
+        ip_hash TEXT NOT NULL,
+        player_name TEXT NOT NULL,
+        avatar TEXT NOT NULL,
+        guessed BOOLEAN NOT NULL,
+        time_ms INTEGER,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        PRIMARY KEY (date_key, ip_hash)
+      );
+      CREATE INDEX IF NOT EXISTS daily_archive_attempts_date_idx
+        ON daily_archive_attempts (date_key, guessed, time_ms ASC, created_at ASC);
     `);
   }
 
@@ -182,6 +216,110 @@ class PostgresDailyStore implements IDailyStore {
     );
     const saved = await this.findAttemptByIp(record.dateKey, record.ipHash);
     return saved ?? { ...record, clientIpHash, createdAt: nowIso };
+  }
+
+  async saveArchiveAttempt(record: {
+    dateKey: string;
+    ipHash: string;
+    playerName: string;
+    avatar: string;
+    guessed: boolean;
+    timeMs: number | null;
+  }): Promise<void> {
+    await this.pool.query(
+      `INSERT INTO daily_archive_attempts (date_key, ip_hash, player_name, avatar, guessed, time_ms, created_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       ON CONFLICT (date_key, ip_hash) DO NOTHING`,
+      [
+        record.dateKey,
+        record.ipHash,
+        record.playerName,
+        record.avatar,
+        record.guessed,
+        record.timeMs,
+        new Date().toISOString(),
+      ]
+    );
+  }
+
+  async listDayAttemptsDetailed(dateKey: string): Promise<{
+    live: AdminDailyPlayerAttempt[];
+    archive: AdminDailyPlayerAttempt[];
+  }> {
+    const [liveRes, archRes] = await Promise.all([
+      this.pool.query(
+        `SELECT player_name, avatar, guessed, time_ms, created_at
+         FROM daily_attempts
+         WHERE date_key = $1
+         ORDER BY guessed DESC, time_ms ASC NULLS LAST, created_at DESC`,
+        [dateKey]
+      ),
+      this.pool.query(
+        `SELECT player_name, avatar, guessed, time_ms, created_at
+         FROM daily_archive_attempts
+         WHERE date_key = $1
+         ORDER BY guessed DESC, time_ms ASC NULLS LAST, created_at DESC`,
+        [dateKey]
+      ),
+    ]);
+
+    const mapRow = (row: Record<string, unknown>): AdminDailyPlayerAttempt => ({
+      playerName: String(row.player_name ?? ''),
+      avatar: String(row.avatar ?? 'av1:m:1:0:1:0'),
+      guessed: Boolean(row.guessed),
+      timeMs: row.time_ms === null || row.time_ms === undefined ? null : Number(row.time_ms),
+      createdAt:
+        row.created_at instanceof Date ? row.created_at.toISOString() : String(row.created_at ?? ''),
+    });
+
+    return {
+      live: liveRes.rows.map((r) => mapRow(r as Record<string, unknown>)),
+      archive: archRes.rows.map((r) => mapRow(r as Record<string, unknown>)),
+    };
+  }
+
+  async listAllDayCountSummaries(): Promise<DailyDayCountSummary[]> {
+    const [liveRes, archRes] = await Promise.all([
+      this.pool.query(
+        `SELECT date_key,
+                COUNT(*)::int AS total,
+                COUNT(*) FILTER (WHERE guessed = TRUE)::int AS guessed_count
+         FROM daily_attempts
+         GROUP BY date_key`
+      ),
+      this.pool.query(
+        `SELECT date_key,
+                COUNT(*)::int AS total,
+                COUNT(*) FILTER (WHERE guessed = TRUE)::int AS guessed_count
+         FROM daily_archive_attempts
+         GROUP BY date_key`
+      ),
+    ]);
+    const byDate = new Map<string, DailyDayCountSummary>();
+    for (const r of liveRes.rows) {
+      const k = String(r.date_key);
+      byDate.set(k, {
+        dateKey: k,
+        liveTotal: Number(r.total || 0),
+        liveGuessed: Number(r.guessed_count || 0),
+        archiveTotal: 0,
+        archiveGuessed: 0,
+      });
+    }
+    for (const r of archRes.rows) {
+      const k = String(r.date_key);
+      const cur = byDate.get(k) ?? {
+        dateKey: k,
+        liveTotal: 0,
+        liveGuessed: 0,
+        archiveTotal: 0,
+        archiveGuessed: 0,
+      };
+      cur.archiveTotal = Number(r.total || 0);
+      cur.archiveGuessed = Number(r.guessed_count || 0);
+      byDate.set(k, cur);
+    }
+    return Array.from(byDate.values()).sort((a, b) => b.dateKey.localeCompare(a.dateKey));
   }
 
   async getBoardSnapshot(dateKey: string, highlightIpHash?: string): Promise<DailyBoardSnapshot> {
@@ -304,6 +442,19 @@ export class SqliteDailyStore implements IDailyStore {
         song_id INTEGER NOT NULL,
         created_at TEXT NOT NULL
       );
+
+      CREATE TABLE IF NOT EXISTS daily_archive_attempts (
+        date_key TEXT NOT NULL,
+        ip_hash TEXT NOT NULL,
+        player_name TEXT NOT NULL,
+        avatar TEXT NOT NULL,
+        guessed INTEGER NOT NULL,
+        time_ms INTEGER,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (date_key, ip_hash)
+      );
+      CREATE INDEX IF NOT EXISTS daily_archive_attempts_date_idx
+        ON daily_archive_attempts (date_key, guessed, time_ms ASC, created_at ASC);
     `);
 
     const cols = db.prepare('PRAGMA table_info(daily_attempts)').all() as Array<{ name: string }>;
@@ -428,6 +579,131 @@ export class SqliteDailyStore implements IDailyStore {
       );
     const saved = await this.findAttemptByIp(record.dateKey, record.ipHash);
     return saved ?? { ...record, clientIpHash, createdAt: nowIso };
+  }
+
+  async saveArchiveAttempt(record: {
+    dateKey: string;
+    ipHash: string;
+    playerName: string;
+    avatar: string;
+    guessed: boolean;
+    timeMs: number | null;
+  }): Promise<void> {
+    this.db()
+      .prepare(
+        `INSERT OR IGNORE INTO daily_archive_attempts
+          (date_key, ip_hash, player_name, avatar, guessed, time_ms, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        record.dateKey,
+        record.ipHash,
+        record.playerName,
+        record.avatar,
+        record.guessed ? 1 : 0,
+        record.timeMs,
+        new Date().toISOString()
+      );
+  }
+
+  async listDayAttemptsDetailed(dateKey: string): Promise<{
+    live: AdminDailyPlayerAttempt[];
+    archive: AdminDailyPlayerAttempt[];
+  }> {
+    const mapRows = (
+      rows: Array<{
+        player_name: string;
+        avatar: string;
+        guessed: number;
+        time_ms: number | null;
+        created_at: string;
+      }>
+    ): AdminDailyPlayerAttempt[] =>
+      rows.map((r) => ({
+        playerName: r.player_name,
+        avatar: r.avatar,
+        guessed: Boolean(r.guessed),
+        timeMs: r.time_ms === null ? null : Number(r.time_ms),
+        createdAt: r.created_at,
+      }));
+
+    const liveRows = this.db()
+      .prepare(
+        `SELECT player_name, avatar, guessed, time_ms, created_at
+         FROM daily_attempts
+         WHERE date_key = ?
+         ORDER BY guessed DESC, CASE WHEN time_ms IS NULL THEN 1 ELSE 0 END ASC, time_ms ASC, created_at DESC`
+      )
+      .all(dateKey) as Array<{
+      player_name: string;
+      avatar: string;
+      guessed: number;
+      time_ms: number | null;
+      created_at: string;
+    }>;
+
+    const archRows = this.db()
+      .prepare(
+        `SELECT player_name, avatar, guessed, time_ms, created_at
+         FROM daily_archive_attempts
+         WHERE date_key = ?
+         ORDER BY guessed DESC, CASE WHEN time_ms IS NULL THEN 1 ELSE 0 END ASC, time_ms ASC, created_at DESC`
+      )
+      .all(dateKey) as Array<{
+      player_name: string;
+      avatar: string;
+      guessed: number;
+      time_ms: number | null;
+      created_at: string;
+    }>;
+
+    return { live: mapRows(liveRows), archive: mapRows(archRows) };
+  }
+
+  async listAllDayCountSummaries(): Promise<DailyDayCountSummary[]> {
+    const liveRows = this.db()
+      .prepare(
+        `SELECT date_key,
+                COUNT(*) AS total,
+                SUM(CASE WHEN guessed = 1 THEN 1 ELSE 0 END) AS guessed_count
+         FROM daily_attempts
+         GROUP BY date_key`
+      )
+      .all() as Array<{ date_key: string; total: number; guessed_count: number | null }>;
+
+    const archRows = this.db()
+      .prepare(
+        `SELECT date_key,
+                COUNT(*) AS total,
+                SUM(CASE WHEN guessed = 1 THEN 1 ELSE 0 END) AS guessed_count
+         FROM daily_archive_attempts
+         GROUP BY date_key`
+      )
+      .all() as Array<{ date_key: string; total: number; guessed_count: number | null }>;
+
+    const byDate = new Map<string, DailyDayCountSummary>();
+    for (const r of liveRows) {
+      byDate.set(r.date_key, {
+        dateKey: r.date_key,
+        liveTotal: Number(r.total || 0),
+        liveGuessed: Number(r.guessed_count || 0),
+        archiveTotal: 0,
+        archiveGuessed: 0,
+      });
+    }
+    for (const r of archRows) {
+      const cur = byDate.get(r.date_key) ?? {
+        dateKey: r.date_key,
+        liveTotal: 0,
+        liveGuessed: 0,
+        archiveTotal: 0,
+        archiveGuessed: 0,
+      };
+      cur.archiveTotal = Number(r.total || 0);
+      cur.archiveGuessed = Number(r.guessed_count || 0);
+      byDate.set(r.date_key, cur);
+    }
+    return Array.from(byDate.values()).sort((a, b) => b.dateKey.localeCompare(a.dateKey));
   }
 
   async getBoardSnapshot(dateKey: string, highlightIpHash?: string): Promise<DailyBoardSnapshot> {

@@ -1,5 +1,7 @@
 import type {
+  GameMode,
   GuessEvaluation,
+  PartyDrinkMode,
   PowerUpType,
   PrivateRoundState,
   RoundType,
@@ -67,6 +69,16 @@ export interface PreparedRound {
   uniqueArtistSongs?: CatalogSong[];
 }
 
+export interface CompletedMatchSummary {
+  roomCode: string;
+  gameMode: GameMode;
+  partyDrinkMode: PartyDrinkMode | null;
+  roundsPlayed: number;
+  playerCount: number;
+  players: string[];
+  playlistLabel: string | null;
+}
+
 export interface RoomEventCallbacks {
   onBroadcastState: (room: GameRoom) => void;
   onToast: (
@@ -74,6 +86,7 @@ export interface RoomEventCallbacks {
     payload: { type: 'info' | 'freeze' | 'hangover' | 'guess' | 'error'; text: string }
   ) => void;
   onPlayerFeedback: (socketId: string, evaluation: GuessEvaluation) => void;
+  onMatchCompleted?: (summary: CompletedMatchSummary) => void;
 }
 
 export const COUNTDOWN_MS = 3000;

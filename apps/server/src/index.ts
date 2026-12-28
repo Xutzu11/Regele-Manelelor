@@ -112,6 +112,11 @@ async function main() {
     onPlayerFeedback: (socketId, evaluation) => {
       io.to(socketId).emit('guess:feedback', evaluation);
     },
+    onMatchCompleted: (summary) => {
+      void adminStore.recordCompletedGame(summary).catch((err) => {
+        console.error('Failed to record completed game:', err);
+      });
+    },
   });
 
   // Core REST endpoints

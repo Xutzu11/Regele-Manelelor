@@ -176,4 +176,57 @@ describe('AdminStore (scrypt Auth, Reports & SQL Injection Safety)', () => {
 
     await store.close();
   });
+
+  it('records completed multiplayer games and computes mode breakdown and player lists', async () => {
+    const { store } = createTempStore();
+    await store.init();
+
+    await store.recordCompletedGame({
+      roomCode: 'ABCD',
+      gameMode: 'party',
+      partyDrinkMode: 'drinking',
+      roundsPlayed: 10,
+      playerCount: 4,
+      players: ['Alex', 'Hori', 'Ana', 'Vlad'],
+      playlistLabel: 'Hituri All-Time',
+    });
+    await store.recordCompletedGame({
+      roomCode: 'EFGH',
+      gameMode: 'chaotic',
+      partyDrinkMode: null,
+      roundsPlayed: 8,
+      playerCount: 6,
+      players: ['Ion', 'Maria', 'Dan', 'Mihai', 'Elena', 'Radu'],
+      playlistLabel: 'Manele 2000s',
+    });
+    await store.recordCompletedGame({
+      roomCode: 'IJKL',
+      gameMode: 'party',
+      partyDrinkMode: 'points',
+      roundsPlayed: 5,
+      playerCount: 3,
+      players: ['Andrei', 'Ioana', 'Cosmin'],
+      playlistLabel: null,
+    });
+
+    const headline = await store.getCompletedGamesHeadlineCounts();
+    assert.equal(headline.total, 3);
+    assert.equal(headline.today, 3);
+
+    const stats = await store.getCompletedGamesStats(10);
+    assert.equal(stats.totalGames, 3);
+    assert.equal(stats.todayGames, 3);
+    assert.equal(stats.last7DaysGames, 3);
+    assert.equal(stats.byMode.classic, 0);
+    assert.equal(stats.byMode.chaotic, 1);
+    assert.equal(stats.byMode.partyDrinking, 1);
+    assert.equal(stats.byMode.partyPoints, 1);
+    assert.equal(stats.recentGames.length, 3);
+    assert.deepEqual(stats.recentGames[0].players, ['Andrei', 'Ioana', 'Cosmin']);
+    assert.equal(stats.recentGames[0].roundsPlayed, 5);
+    assert.equal(stats.recentGames[2].roomCode, 'ABCD');
+    assert.deepEqual(stats.recentGames[2].players, ['Alex', 'Hori', 'Ana', 'Vlad']);
+
+    await store.close();
+  });
 });

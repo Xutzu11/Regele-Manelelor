@@ -3016,6 +3016,23 @@ export class GameRoom {
         playerCount: this.players.size,
         roundsCount: this.currentRoundNumber,
       });
+
+      if (this.currentRoundNumber > 0) {
+        this.callbacks.onMatchCompleted?.({
+          roomCode: this.code,
+          gameMode: this.settings.gameMode,
+          partyDrinkMode:
+            this.settings.gameMode === 'party'
+              ? this.isPartyDrinking()
+                ? 'drinking'
+                : 'points'
+              : null,
+          roundsPlayed: this.currentRoundNumber,
+          playerCount: sorted.length,
+          players: sorted.map((p) => p.name),
+          playlistLabel: playlistLabel || null,
+        });
+      }
     }
 
     this.callbacks.onBroadcastState(this);

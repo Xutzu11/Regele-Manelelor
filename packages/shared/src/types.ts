@@ -5,6 +5,7 @@ export type AudioMode = z.infer<typeof AudioModeSchema>;
 
 export const GameModeSchema = z.enum(['classic', 'chaotic', 'party']);
 export type GameMode = z.infer<typeof GameModeSchema>;
+export type PartyDrinkMode = 'drinking' | 'points';
 
 export const MAX_PLAYERS_PARTY = 8;
 export const MAX_PLAYERS_STANDARD = 16;
@@ -903,7 +904,67 @@ export interface AdminOverviewResponse {
     stats: DailyStats;
     top5: DailyLeaderboardEntry[];
   };
+  completedGames: {
+    total: number;
+    today: number;
+  };
   storageBackend: string;
+}
+
+export interface AdminDailyPlayerAttempt {
+  playerName: string;
+  avatar: string;
+  guessed: boolean;
+  timeMs: number | null;
+  createdAt: string;
+}
+
+export interface AdminDailyDayOption {
+  dateKey: string;
+  dayNumber: number;
+  liveTotal: number;
+  liveGuessed: number;
+  archiveTotal: number;
+  archiveGuessed: number;
+}
+
+export interface AdminDailyDetailsResponse {
+  dateKey: string;
+  dayNumber: number;
+  songTitle: string | null;
+  songArtist: string | null;
+  liveGuessed: AdminDailyPlayerAttempt[];
+  liveMissed: AdminDailyPlayerAttempt[];
+  archiveGuessed: AdminDailyPlayerAttempt[];
+  archiveMissed: AdminDailyPlayerAttempt[];
+  availableDays: AdminDailyDayOption[];
+}
+
+export interface AdminCompletedGameRecord {
+  id: number;
+  roomCode: string;
+  gameMode: GameMode;
+  partyDrinkMode: PartyDrinkMode | null;
+  roundsPlayed: number;
+  playerCount: number;
+  players: string[];
+  playlistLabel: string | null;
+  completedAt: number;
+}
+
+export interface AdminGamesStatsResponse {
+  totalGames: number;
+  todayGames: number;
+  last7DaysGames: number;
+  avgPlayers: number;
+  avgRounds: number;
+  byMode: {
+    classic: number;
+    chaotic: number;
+    partyDrinking: number;
+    partyPoints: number;
+  };
+  recentGames: AdminCompletedGameRecord[];
 }
 
 export interface AdminCatalogAlbumStat {

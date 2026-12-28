@@ -206,9 +206,10 @@ export function registerAdminAndReportRoutes(
     const admin = await requireAdmin(req, reply);
     if (!admin) return;
 
-    const [reports, dailySummary] = await Promise.all([
+    const [reports, dailySummary, completedGames] = await Promise.all([
       adminStore.getReportCounts(),
       dailyService.getAdminTodaySummary(),
+      adminStore.getCompletedGamesHeadlineCounts(),
     ]);
     const liveRooms = roomManager.listActiveRoomsSummary();
     const connectedPlayers = liveRooms.reduce((sum, r) => sum + r.connectedCount, 0);
@@ -234,9 +235,36 @@ export function registerAdminAndReportRoutes(
         stats: dailySummary.stats,
         top5: dailySummary.top5,
       },
+      completedGames,
       storageBackend: adminStore.backendLabel,
     };
     return payload;
+  });
+
+  fastify.get('/api/admin/daily', async (req, reply) => {
+    const admin = await requireAdmin(req, reply);
+    if (!admin) return;
+
+    const q = (req.query || {}) as { date?: string };
+    const requestedDate = typeof q.date === 'string' && q.date.trim() ? q.date.trim() : undefined;
+    try {
+      return await dailyService.getAdminDailyDetails(requestedDate);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Eroare la încărcarea datelor zilnice.';
+      return reply.code(msg.includes('invalidă') || msg.includes('disponibilă') ? 400 : 500).send({
+        error: msg,
+      });
+    }
+  });
+
+  fastify.get('/api/admin/games', async (req, reply) => {
+    const admin = await requireAdmin(req, reply);
+    if (!admin) return;
+
+    const q = (req.query || {}) as { limit?: string };
+    const limitNum = q.limit ? Number(q.limit) : 50;
+    const safeLimit = Number.isFinite(limitNum) ? Math.min(200, Math.max(1, Math.floor(limitNum))) : 50;
+    return adminStore.getCompletedGamesStats(safeLimit);
   });
 
   fastify.get('/api/admin/catalog', async (req, reply) => {

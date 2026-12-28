@@ -4,12 +4,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Pool } from 'pg';
 import type {
+  AdminCompletedGameRecord,
+  AdminGamesStatsResponse,
+  GameMode,
+  PartyDrinkMode,
   ProblemReportRecord,
   ReportCategory,
   ReportContextScreen,
   ReportStatus,
 } from '@regele/shared';
 import { getSharedPgPool } from './pgPool.js';
+import { getBucharestDateKey } from '../game/DailyChallengeService.js';
 
 export interface AdminUserPublic {
   id: number;
@@ -36,6 +41,16 @@ export interface ReportCounts {
   total: number;
 }
 
+export interface RecordCompletedGameInput {
+  roomCode: string;
+  gameMode: GameMode;
+  partyDrinkMode: PartyDrinkMode | null;
+  roundsPlayed: number;
+  playerCount: number;
+  players: string[];
+  playlistLabel: string | null;
+}
+
 export interface IAdminStore {
   readonly backendLabel: string;
   init(): Promise<void>;
@@ -57,6 +72,9 @@ export interface IAdminStore {
     resolvedBy: string
   ): Promise<ProblemReportRecord | null>;
   deleteReport(id: number): Promise<boolean>;
+  recordCompletedGame(input: RecordCompletedGameInput): Promise<void>;
+  getCompletedGamesHeadlineCounts(): Promise<{ total: number; today: number }>;
+  getCompletedGamesStats(limit?: number): Promise<AdminGamesStatsResponse>;
   close(): Promise<void>;
 }
 
@@ -172,6 +190,56 @@ function mapReportRow(row: RawReportRow): ProblemReportRecord {
   };
 }
 
+interface RawCompletedGameRow {
+  id: number | string;
+  room_code: string;
+  game_mode: string;
+  party_drink_mode: string | null;
+  rounds_played: number | string;
+  player_count: number | string;
+  players_json: string;
+  playlist_label: string | null;
+  completed_at: number | string;
+}
+
+function mapCompletedGameRow(row: RawCompletedGameRow): AdminCompletedGameRecord {
+  let players: string[] = [];
+  try {
+    const parsed = JSON.parse(row.players_json);
+    if (Array.isArray(parsed)) {
+      players = parsed.map((p) => String(p)).filter(Boolean);
+    }
+  } catch {
+    players = [];
+  }
+  return {
+    id: Number(row.id),
+    roomCode: String(row.room_code),
+    gameMode: row.game_mode as GameMode,
+    partyDrinkMode: (row.party_drink_mode as PartyDrinkMode | null) ?? null,
+    roundsPlayed: Number(row.rounds_played),
+    playerCount: Number(row.player_count),
+    players,
+    playlistLabel: row.playlist_label ?? null,
+    completedAt: Number(row.completed_at),
+  };
+}
+
+function getBucharestStartOfTodayMs(nowMs = Date.now()): number {
+  const todayKey = getBucharestDateKey(nowMs);
+  let lo = nowMs - 26 * 3_600_000;
+  let hi = nowMs;
+  for (let i = 0; i < 26; i++) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (getBucharestDateKey(mid) === todayKey) {
+      hi = mid;
+    } else {
+      lo = mid + 1;
+    }
+  }
+  return hi;
+}
+
 /**
  * Remote PostgreSQL Admin & Reports Store (Neon / any Postgres).
  * All queries are 100% parameterized ($1, $2, ...).
@@ -223,6 +291,20 @@ class PostgresAdminStore implements IAdminStore {
       );
       CREATE INDEX IF NOT EXISTS problem_reports_status_created_idx
         ON problem_reports (status, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS completed_games (
+        id SERIAL PRIMARY KEY,
+        room_code TEXT NOT NULL,
+        game_mode TEXT NOT NULL,
+        party_drink_mode TEXT,
+        rounds_played INTEGER NOT NULL,
+        player_count INTEGER NOT NULL,
+        players_json TEXT NOT NULL,
+        playlist_label TEXT,
+        completed_at BIGINT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS completed_games_completed_at_idx
+        ON completed_games (completed_at DESC);
     `);
 
     const seed = getDefaultAdminSeed();
@@ -430,6 +512,86 @@ class PostgresAdminStore implements IAdminStore {
     return (res.rowCount ?? 0) > 0;
   }
 
+  async recordCompletedGame(input: RecordCompletedGameInput): Promise<void> {
+    const cleanPlayers = input.players
+      .map((p) => sanitizeText(p, 24))
+      .filter((p): p is string => Boolean(p));
+    await this.pool.query(
+      `INSERT INTO completed_games
+        (room_code, game_mode, party_drink_mode, rounds_played, player_count, players_json, playlist_label, completed_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [
+        sanitizeText(input.roomCode, 12) || '----',
+        input.gameMode,
+        input.gameMode === 'party' ? input.partyDrinkMode || 'drinking' : null,
+        Math.max(1, Math.floor(input.roundsPlayed)),
+        Math.max(1, Math.floor(input.playerCount)),
+        JSON.stringify(cleanPlayers),
+        sanitizeText(input.playlistLabel, 120),
+        Date.now(),
+      ]
+    );
+  }
+
+  async getCompletedGamesHeadlineCounts(): Promise<{ total: number; today: number }> {
+    const todayStartMs = getBucharestStartOfTodayMs();
+    const res = await this.pool.query(
+      `SELECT COUNT(*)::int AS total,
+              COUNT(*) FILTER (WHERE completed_at >= $1)::int AS today
+       FROM completed_games`,
+      [todayStartMs]
+    );
+    const row = res.rows[0] as { total?: number; today?: number } | undefined;
+    return { total: Number(row?.total || 0), today: Number(row?.today || 0) };
+  }
+
+  async getCompletedGamesStats(limit = 50): Promise<AdminGamesStatsResponse> {
+    const safeLimit = Math.min(200, Math.max(1, Math.floor(limit)));
+    const todayStartMs = getBucharestStartOfTodayMs();
+    const last7StartMs = Date.now() - 7 * 86_400_000;
+
+    const [aggRes, recentRes] = await Promise.all([
+      this.pool.query(
+        `SELECT
+           COUNT(*)::int AS total_games,
+           COUNT(*) FILTER (WHERE completed_at >= $1)::int AS today_games,
+           COUNT(*) FILTER (WHERE completed_at >= $2)::int AS last7_games,
+           COALESCE(AVG(player_count), 0)::float AS avg_players,
+           COALESCE(AVG(rounds_played), 0)::float AS avg_rounds,
+           COUNT(*) FILTER (WHERE game_mode = 'classic')::int AS classic_cnt,
+           COUNT(*) FILTER (WHERE game_mode = 'chaotic')::int AS chaotic_cnt,
+           COUNT(*) FILTER (WHERE game_mode = 'party' AND COALESCE(party_drink_mode, 'drinking') = 'drinking')::int AS party_drink_cnt,
+           COUNT(*) FILTER (WHERE game_mode = 'party' AND party_drink_mode = 'points')::int AS party_points_cnt
+         FROM completed_games`,
+        [todayStartMs, last7StartMs]
+      ),
+      this.pool.query(
+        `SELECT id, room_code, game_mode, party_drink_mode, rounds_played,
+                player_count, players_json, playlist_label, completed_at
+         FROM completed_games
+         ORDER BY completed_at DESC, id DESC
+         LIMIT $1`,
+        [safeLimit]
+      ),
+    ]);
+
+    const a = aggRes.rows[0] ?? {};
+    return {
+      totalGames: Number(a.total_games || 0),
+      todayGames: Number(a.today_games || 0),
+      last7DaysGames: Number(a.last7_games || 0),
+      avgPlayers: Math.round(Number(a.avg_players || 0) * 10) / 10,
+      avgRounds: Math.round(Number(a.avg_rounds || 0) * 10) / 10,
+      byMode: {
+        classic: Number(a.classic_cnt || 0),
+        chaotic: Number(a.chaotic_cnt || 0),
+        partyDrinking: Number(a.party_drink_cnt || 0),
+        partyPoints: Number(a.party_points_cnt || 0),
+      },
+      recentGames: recentRes.rows.map((r) => mapCompletedGameRow(r as RawCompletedGameRow)),
+    };
+  }
+
   async close(): Promise<void> {
     // Shared pool lifecycle is managed by closeSharedPgPools()
   }
@@ -500,6 +662,20 @@ export class SqliteAdminStore implements IAdminStore {
       );
       CREATE INDEX IF NOT EXISTS problem_reports_status_created_idx
         ON problem_reports (status, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS completed_games (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        room_code TEXT NOT NULL,
+        game_mode TEXT NOT NULL,
+        party_drink_mode TEXT,
+        rounds_played INTEGER NOT NULL,
+        player_count INTEGER NOT NULL,
+        players_json TEXT NOT NULL,
+        playlist_label TEXT,
+        completed_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS completed_games_completed_at_idx
+        ON completed_games (completed_at DESC);
     `);
 
     const seed = getDefaultAdminSeed();
@@ -711,6 +887,87 @@ export class SqliteAdminStore implements IAdminStore {
   async deleteReport(id: number): Promise<boolean> {
     const res = this.sqlite.prepare('DELETE FROM problem_reports WHERE id = ?').run(id);
     return res.changes > 0;
+  }
+
+  async recordCompletedGame(input: RecordCompletedGameInput): Promise<void> {
+    const cleanPlayers = input.players
+      .map((p) => sanitizeText(p, 24))
+      .filter((p): p is string => Boolean(p));
+    this.sqlite
+      .prepare(
+        `INSERT INTO completed_games
+          (room_code, game_mode, party_drink_mode, rounds_played, player_count, players_json, playlist_label, completed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        sanitizeText(input.roomCode, 12) || '----',
+        input.gameMode,
+        input.gameMode === 'party' ? input.partyDrinkMode || 'drinking' : null,
+        Math.max(1, Math.floor(input.roundsPlayed)),
+        Math.max(1, Math.floor(input.playerCount)),
+        JSON.stringify(cleanPlayers),
+        sanitizeText(input.playlistLabel, 120),
+        Date.now()
+      );
+  }
+
+  async getCompletedGamesHeadlineCounts(): Promise<{ total: number; today: number }> {
+    const todayStartMs = getBucharestStartOfTodayMs();
+    const row = this.sqlite
+      .prepare(
+        `SELECT COUNT(*) AS total,
+                SUM(CASE WHEN completed_at >= ? THEN 1 ELSE 0 END) AS today
+         FROM completed_games`
+      )
+      .get(todayStartMs) as { total?: number; today?: number | null } | undefined;
+    return { total: Number(row?.total || 0), today: Number(row?.today || 0) };
+  }
+
+  async getCompletedGamesStats(limit = 50): Promise<AdminGamesStatsResponse> {
+    const safeLimit = Math.min(200, Math.max(1, Math.floor(limit)));
+    const todayStartMs = getBucharestStartOfTodayMs();
+    const last7StartMs = Date.now() - 7 * 86_400_000;
+
+    const a = this.sqlite
+      .prepare(
+        `SELECT
+           COUNT(*) AS total_games,
+           SUM(CASE WHEN completed_at >= ? THEN 1 ELSE 0 END) AS today_games,
+           SUM(CASE WHEN completed_at >= ? THEN 1 ELSE 0 END) AS last7_games,
+           COALESCE(AVG(player_count), 0) AS avg_players,
+           COALESCE(AVG(rounds_played), 0) AS avg_rounds,
+           SUM(CASE WHEN game_mode = 'classic' THEN 1 ELSE 0 END) AS classic_cnt,
+           SUM(CASE WHEN game_mode = 'chaotic' THEN 1 ELSE 0 END) AS chaotic_cnt,
+           SUM(CASE WHEN game_mode = 'party' AND COALESCE(party_drink_mode, 'drinking') = 'drinking' THEN 1 ELSE 0 END) AS party_drink_cnt,
+           SUM(CASE WHEN game_mode = 'party' AND party_drink_mode = 'points' THEN 1 ELSE 0 END) AS party_points_cnt
+         FROM completed_games`
+      )
+      .get(todayStartMs, last7StartMs) as Record<string, number | null>;
+
+    const rows = this.sqlite
+      .prepare(
+        `SELECT id, room_code, game_mode, party_drink_mode, rounds_played,
+                player_count, players_json, playlist_label, completed_at
+         FROM completed_games
+         ORDER BY completed_at DESC, id DESC
+         LIMIT ?`
+      )
+      .all(safeLimit) as RawCompletedGameRow[];
+
+    return {
+      totalGames: Number(a?.total_games || 0),
+      todayGames: Number(a?.today_games || 0),
+      last7DaysGames: Number(a?.last7_games || 0),
+      avgPlayers: Math.round(Number(a?.avg_players || 0) * 10) / 10,
+      avgRounds: Math.round(Number(a?.avg_rounds || 0) * 10) / 10,
+      byMode: {
+        classic: Number(a?.classic_cnt || 0),
+        chaotic: Number(a?.chaotic_cnt || 0),
+        partyDrinking: Number(a?.party_drink_cnt || 0),
+        partyPoints: Number(a?.party_points_cnt || 0),
+      },
+      recentGames: rows.map(mapCompletedGameRow),
+    };
   }
 
   async close(): Promise<void> {
