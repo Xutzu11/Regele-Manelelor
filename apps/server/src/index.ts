@@ -81,6 +81,17 @@ async function main() {
       reply.header('X-Robots-Tag', 'noindex, nofollow');
     } else if (urlPath === '/robots.txt' || urlPath === '/sitemap.xml') {
       reply.header('Cache-Control', 'public, max-age=3600');
+    } else if (
+      urlPath === '/favicon.ico' ||
+      urlPath === '/favicon-48x48.png' ||
+      urlPath === '/favicon-96x96.png' ||
+      urlPath === '/icon-192.png' ||
+      urlPath === '/icon-512.png' ||
+      urlPath === '/apple-touch-icon.png' ||
+      urlPath === '/crown.svg' ||
+      urlPath === '/og-image.jpg'
+    ) {
+      reply.header('Cache-Control', 'public, max-age=86400');
     } else if (urlPath === '/' || urlPath === '/index.html' || urlPath === '/sw.js') {
       reply.header('Cache-Control', 'no-cache, must-revalidate');
     } else if (urlPath.startsWith('/assets/')) {
