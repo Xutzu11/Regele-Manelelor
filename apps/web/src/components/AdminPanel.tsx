@@ -43,6 +43,7 @@ export function AdminPanel() {
   const [overview, setOverview] = useState<AdminOverviewResponse | null>(null);
   const [dailyDetails, setDailyDetails] = useState<AdminDailyDetailsResponse | null>(null);
   const selectedDailyDateRef = useRef<string | null>(null);
+  const dailyReqIdRef = useRef(0);
   const [dailyLoading, setDailyLoading] = useState(false);
   const [gamesStats, setGamesStats] = useState<AdminGamesStatsResponse | null>(null);
   const [catalogData, setCatalogData] = useState<AdminCatalogResponse | null>(null);
@@ -51,6 +52,10 @@ export function AdminPanel() {
   const [reportCounts, setReportCounts] = useState({ open: 0, resolved: 0, total: 0 });
   const [statusFilter, setStatusFilter] = useState<ReportStatus | 'all'>('open');
   const [categoryFilter, setCategoryFilter] = useState<ReportCategory | 'all'>('all');
+  const statusFilterRef = useRef<ReportStatus | 'all'>('open');
+  statusFilterRef.current = statusFilter;
+  const categoryFilterRef = useRef<ReportCategory | 'all'>('all');
+  categoryFilterRef.current = categoryFilter;
   const [loadingData, setLoadingData] = useState(false);
   const [actionBusyId, setActionBusyId] = useState<number | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
@@ -65,12 +70,14 @@ export function AdminPanel() {
       const data = (await resp.json()) as AdminOverviewResponse;
       setOverview(data);
       setReportCounts(data.reports);
-      setAdminUser(data.admin);
     }
   }, []);
 
   const loadReports = useCallback(
-    async (status = statusFilter, category = categoryFilter) => {
+    async (
+      status: ReportStatus | 'all' = statusFilterRef.current,
+      category: ReportCategory | 'all' = categoryFilterRef.current
+    ) => {
       const params = new URLSearchParams();
       if (status !== 'all') params.set('status', status);
       if (category !== 'all') params.set('category', category);
@@ -90,7 +97,7 @@ export function AdminPanel() {
         setReportCounts(data.counts);
       }
     },
-    [statusFilter, categoryFilter]
+    []
   );
 
   const loadCatalog = useCallback(async () => {
@@ -105,21 +112,30 @@ export function AdminPanel() {
   }, []);
 
   const loadDailyDetails = useCallback(async (dateKey?: string | null) => {
+    if (dateKey !== undefined) {
+      selectedDailyDateRef.current = dateKey;
+    }
+    const targetDate = dateKey !== undefined ? dateKey : selectedDailyDateRef.current;
+    const reqId = ++dailyReqIdRef.current;
     setDailyLoading(true);
     try {
-      const qs = dateKey ? `?date=${encodeURIComponent(dateKey)}` : '';
+      const qs = targetDate ? `?date=${encodeURIComponent(targetDate)}` : '';
       const resp = await fetch(`/api/admin/daily${qs}`, { credentials: 'include' });
+      if (reqId !== dailyReqIdRef.current) return;
       if (resp.status === 401) {
         setAdminUser(null);
         return;
       }
       if (resp.ok) {
         const data = (await resp.json()) as AdminDailyDetailsResponse;
+        if (reqId !== dailyReqIdRef.current) return;
         setDailyDetails(data);
         selectedDailyDateRef.current = data.dateKey;
       }
     } finally {
-      setDailyLoading(false);
+      if (reqId === dailyReqIdRef.current) {
+        setDailyLoading(false);
+      }
     }
   }, []);
 
@@ -139,7 +155,7 @@ export function AdminPanel() {
     try {
       await Promise.all([
         loadOverview(),
-        loadReports(),
+        loadReports(statusFilterRef.current, categoryFilterRef.current),
         loadCatalog(),
         loadDailyDetails(selectedDailyDateRef.current),
         loadGamesStats(),
@@ -164,15 +180,25 @@ export function AdminPanel() {
       .finally(() => setAuthChecked(true));
   }, []);
 
-  useEffect(() => {
-    if (!adminUser) return;
-    void refreshAll();
-  }, [adminUser, refreshAll]);
+  const adminUserId = adminUser?.id ?? null;
 
   useEffect(() => {
-    if (!adminUser) return;
+    if (!adminUserId) return;
+    void refreshAll();
+  }, [adminUserId, refreshAll]);
+
+  const didMountFiltersRef = useRef(false);
+  useEffect(() => {
+    if (!adminUserId) {
+      didMountFiltersRef.current = false;
+      return;
+    }
+    if (!didMountFiltersRef.current) {
+      didMountFiltersRef.current = true;
+      return;
+    }
     void loadReports(statusFilter, categoryFilter);
-  }, [adminUser, statusFilter, categoryFilter, loadReports]);
+  }, [adminUserId, statusFilter, categoryFilter, loadReports]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
