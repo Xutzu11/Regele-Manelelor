@@ -268,7 +268,7 @@ describe('DailyChallengeService (Maneaua Zilei)', () => {
   });
 
   it('supports Archive Calendar & past-day replays without mutating official leaderboards or live sessions', async () => {
-    const { appDb, store, service } = createFixture();
+    const { appDb, catalog, fakeResolver, store, service } = createFixture();
     await store.init();
 
     const pastDate = '2026-12-19';
@@ -356,6 +356,36 @@ describe('DailyChallengeService (Maneaua Zilei)', () => {
     // 6. Archive replay never interfered with today's live availability!
     const todayStatus = await service.getStatus(me);
     assert.equal(todayStatus.alreadyPlayed, false);
+
+    // 7. Regression: after playing TODAY live, an archive replay whose in-memory session
+    //    is lost (e.g. server restart / late finishMissed) MUST NEVER fall back to today's result!
+    const todayStart = await service.start(me, 'Alex', 'av1:m:1:0:1:0', me);
+    assert.equal(todayStart.alreadyPlayed, false);
+    const todayWin = await service.submitGuess(me, todayStart.session!.token, 'saint tropez');
+    assert.equal(todayWin.finished, true);
+    assert.equal(todayWin.result?.isArchive, false);
+
+    const archStart = await service.start(me, 'Alex', 'av1:m:1:0:1:0', me, pastDate);
+    assert.equal(archStart.alreadyPlayed, false);
+    assert.ok(archStart.session?.token.startsWith(`arch:${pastDate}:`));
+    const archToken = archStart.session!.token;
+
+    // Simulate server restart wiping RAM archive sessions completely
+    const freshService = new DailyChallengeService(
+      catalog,
+      fakeResolver,
+      store,
+      { countdownMs: 0, guessCooldownMs: 0, maxAttemptsPerIp: 2 }
+    );
+    const missedAfterRestart = await freshService.finishMissed(me, archToken);
+    assert.equal(missedAfterRestart.dateKey, pastDate);
+    assert.equal(missedAfterRestart.isArchive, true);
+    assert.equal(missedAfterRestart.attempt.guessed, false);
+
+    const lateGuessAfterRestart = await freshService.submitGuess(me, archToken, 'anything');
+    assert.equal(lateGuessAfterRestart.finished, true);
+    assert.equal(lateGuessAfterRestart.result?.dateKey, pastDate);
+    assert.equal(lateGuessAfterRestart.result?.isArchive, true);
 
     await store.close();
     appDb.sqlite.close();

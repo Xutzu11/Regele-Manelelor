@@ -75,6 +75,11 @@ export function DailyChallengeScreen({
   const [muted, setMuted] = useState(isAppMuted);
 
   const inputRef = useRef<HTMLInputElement>(null);
+  const playerNameRef = useRef(playerName);
+  playerNameRef.current = playerName;
+  const avatarRef = useRef(avatar);
+  avatarRef.current = avatar;
+  const activeSelectionRef = useRef<DailyCalendarSelection | null>(initialSelection);
   const onBackRef = useRef(onBack);
   onBackRef.current = onBack;
   const onHideReportChangeRef = useRef(onHideReportChange);
@@ -106,8 +111,9 @@ export function DailyChallengeScreen({
     };
   }, []);
 
-  const bootDaily = useCallback(
-    async (selection?: DailyCalendarSelection | null) => {
+  const bootDaily = useCallback(async (selection?: DailyCalendarSelection | null) => {
+      const normalizedSelection = selection ?? null;
+      activeSelectionRef.current = normalizedSelection;
       const attemptId = ++bootAttemptRef.current;
       hangoverAudio.stopSmoothFadeOut();
       const audio = getSharedAudio();
@@ -124,12 +130,16 @@ export function DailyChallengeScreen({
       setAudioLoadError(false);
 
       try {
-        const trimmed = playerName.trim();
+        const trimmed = playerNameRef.current.trim();
+        const currentAvatar = avatarRef.current;
 
         // 1. Opening a day already played LIVE -> fetch real live result directly (no name needed!)
-        if (selection && (selection.kind === 'live_win' || selection.kind === 'live_loss')) {
+        if (
+          normalizedSelection &&
+          (normalizedSelection.kind === 'live_win' || normalizedSelection.kind === 'live_loss')
+        ) {
           const resp = await fetch(
-            `/api/daily/status?date=${encodeURIComponent(selection.dateKey)}`
+            `/api/daily/status?date=${encodeURIComponent(normalizedSelection.dateKey)}`
           );
           const data = (await resp.json()) as DailyStatusResponse & { error?: string };
           if (attemptId !== bootAttemptRef.current) return;
@@ -141,16 +151,20 @@ export function DailyChallengeScreen({
         }
 
         // 2. Opening a past day already REPLAYED locally -> fetch song + official leaderboard + virtual rank!
-        if (selection && (selection.kind === 'archive_win' || selection.kind === 'archive_loss')) {
-          const local = getLocalArchiveEntry(selection.dateKey);
+        if (
+          normalizedSelection &&
+          (normalizedSelection.kind === 'archive_win' ||
+            normalizedSelection.kind === 'archive_loss')
+        ) {
+          const local = getLocalArchiveEntry(normalizedSelection.dateKey);
           if (local) {
             const resp = await fetch('/api/daily/archive-result', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
-                dateKey: selection.dateKey,
+                dateKey: normalizedSelection.dateKey,
                 playerName: local.playerName || trimmed || 'Jucător',
-                avatar: local.avatar || avatar,
+                avatar: local.avatar || currentAvatar,
                 guessed: local.guessed,
                 timeMs: local.timeMs,
               }),
@@ -165,7 +179,7 @@ export function DailyChallengeScreen({
           }
         }
 
-        const isPastReplay = Boolean(selection && !selection.isToday);
+        const isPastReplay = Boolean(normalizedSelection && !normalizedSelection.isToday);
 
         // 3. Today without player name -> check status (show result if played today, else bounce back to enter name)
         if (!isPastReplay && !trimmed) {
@@ -187,8 +201,8 @@ export function DailyChallengeScreen({
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             playerName: trimmed || 'Jucător',
-            avatar,
-            dateKey: isPastReplay ? selection?.dateKey : undefined,
+            avatar: currentAvatar,
+            dateKey: isPastReplay ? normalizedSelection?.dateKey : undefined,
           }),
         });
         const data = (await resp.json()) as DailyStartResponse & { error?: string };
@@ -213,9 +227,7 @@ export function DailyChallengeScreen({
       } finally {
         if (attemptId === bootAttemptRef.current) setLoading(false);
       }
-    },
-    [playerName, avatar]
-  );
+  }, []);
 
   useEffect(() => {
     void bootDaily(initialSelection);
@@ -402,9 +414,10 @@ export function DailyChallengeScreen({
     };
   }, [session, inCountdown, clockOffsetMs]);
 
-  const handleFinishMissed = useCallback(async (activeToken: string) => {
+  const handleFinishMissed = useCallback(async (activeToken: string, expectedDateKey: string) => {
     if (finishingRef.current) return;
     finishingRef.current = true;
+    const reqAttempt = bootAttemptRef.current;
     finishRetryCountRef.current += 1;
     try {
       const resp = await fetch('/api/daily/finish', {
@@ -413,8 +426,8 @@ export function DailyChallengeScreen({
         body: JSON.stringify({ token: activeToken }),
       });
       const data = (await resp.json()) as { result?: DailyResultPayload; error?: string };
-      if (!mountedRef.current) return;
-      if (data.result) {
+      if (!mountedRef.current || reqAttempt !== bootAttemptRef.current) return;
+      if (data.result && data.result.dateKey === expectedDateKey) {
         if (data.result.isArchive) {
           saveLocalArchiveOutcome(data.result.dateKey, {
             guessed: data.result.attempt.guessed,
@@ -432,7 +445,7 @@ export function DailyChallengeScreen({
         if (data.error) setError(data.error);
       }
     } catch {
-      if (mountedRef.current) {
+      if (mountedRef.current && reqAttempt === bootAttemptRef.current) {
         nextFinishRetryAtRef.current = Date.now() + 2500;
         setError('Eroare de conexiune la finalizare.');
       }
@@ -455,7 +468,7 @@ export function DailyChallengeScreen({
         finishRetryCountRef.current < 4 &&
         Date.now() >= nextFinishRetryAtRef.current
       ) {
-        void handleFinishMissed(session.token);
+        void handleFinishMissed(session.token, session.dateKey);
       }
     }, 60);
     return () => clearInterval(id);
@@ -491,6 +504,8 @@ export function DailyChallengeScreen({
 
     setSubmitting(true);
     submittingRef.current = true;
+    const reqAttempt = bootAttemptRef.current;
+    const expectedDateKey = session.dateKey;
     try {
       const resp = await fetch('/api/daily/guess', {
         method: 'POST',
@@ -498,6 +513,7 @@ export function DailyChallengeScreen({
         body: JSON.stringify({ token: session.token, guess: cleaned }),
       });
       const data = (await resp.json()) as DailyGuessResponse & { error?: string };
+      if (!mountedRef.current || reqAttempt !== bootAttemptRef.current) return;
       if (!resp.ok) {
         if (resp.status === 429) {
           setFeedback({ status: 'wrong', score: 0, message: data.error || 'Prea repede!' });
@@ -509,7 +525,7 @@ export function DailyChallengeScreen({
 
       setFeedback(data.evaluation);
 
-      if (data.finished && data.result) {
+      if (data.finished && data.result && data.result.dateKey === expectedDateKey) {
         if (data.result.isArchive) {
           saveLocalArchiveOutcome(data.result.dateKey, {
             guessed: data.result.attempt.guessed,
@@ -799,7 +815,7 @@ export function DailyChallengeScreen({
             onClick={() => {
               unlockMobileAudio();
               sfx.unlock();
-              void bootDaily();
+              void bootDaily(activeSelectionRef.current);
             }}
             className="btn-gold-24k flex items-center justify-center gap-1.5 rounded-2xl py-3 text-xs font-extrabold uppercase tracking-wider"
           >

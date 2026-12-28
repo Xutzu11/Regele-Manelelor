@@ -34,6 +34,7 @@ export interface IDailyStore {
   getBoardSnapshot(dateKey: string, highlightIpHash?: string): Promise<DailyBoardSnapshot>;
   getDailySongId(dateKey: string): Promise<number | null>;
   saveDailySongId(dateKey: string, songId: number): Promise<number>;
+  listUsedDailySongIds(): Promise<Set<number>>;
   close(): Promise<void>;
 }
 
@@ -116,6 +117,11 @@ class PostgresDailyStore implements IDailyStore {
     );
     const saved = await this.getDailySongId(dateKey);
     return saved ?? songId;
+  }
+
+  async listUsedDailySongIds(): Promise<Set<number>> {
+    const res = await this.pool.query('SELECT song_id FROM daily_songs');
+    return new Set(res.rows.map((r) => Number(r.song_id)).filter((n) => Number.isFinite(n)));
   }
 
   async findAttemptByIp(dateKey: string, ipHash: string): Promise<DailyAttemptRecord | null> {
@@ -339,6 +345,13 @@ export class SqliteDailyStore implements IDailyStore {
       .run(dateKey, songId, new Date().toISOString());
     const saved = await this.getDailySongId(dateKey);
     return saved ?? songId;
+  }
+
+  async listUsedDailySongIds(): Promise<Set<number>> {
+    const rows = this.db()
+      .prepare('SELECT song_id FROM daily_songs')
+      .all() as Array<{ song_id: number }>;
+    return new Set(rows.map((r) => Number(r.song_id)).filter((n) => Number.isFinite(n)));
   }
 
   async findAttemptByIp(dateKey: string, ipHash: string): Promise<DailyAttemptRecord | null> {

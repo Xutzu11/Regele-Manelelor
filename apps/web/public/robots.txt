@@ -1,0 +1,7 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /adminpanel
+Disallow: /socket.io/
+
+Sitemap: https://regelemanelelor.ro/sitemap.xml

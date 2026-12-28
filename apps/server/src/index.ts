@@ -72,8 +72,15 @@ async function main() {
     reply.header('X-Frame-Options', 'DENY');
     reply.header('Referrer-Policy', 'strict-origin-when-cross-origin');
     const urlPath = req.url.split('?')[0] || '';
-    if (urlPath.startsWith('/api/admin/')) {
-      reply.header('Cache-Control', 'no-store, private');
+    if (urlPath.startsWith('/api/admin/') || /^\/adminpanel(\/|$)/i.test(urlPath)) {
+      reply.header('X-Robots-Tag', 'noindex, nofollow');
+      if (urlPath.startsWith('/api/admin/')) {
+        reply.header('Cache-Control', 'no-store, private');
+      }
+    } else if (urlPath.startsWith('/api/')) {
+      reply.header('X-Robots-Tag', 'noindex, nofollow');
+    } else if (urlPath === '/robots.txt' || urlPath === '/sitemap.xml') {
+      reply.header('Cache-Control', 'public, max-age=3600');
     } else if (urlPath === '/' || urlPath === '/index.html' || urlPath === '/sw.js') {
       reply.header('Cache-Control', 'no-cache, must-revalidate');
     } else if (urlPath.startsWith('/assets/')) {
@@ -165,11 +172,19 @@ async function main() {
       prefix: '/',
     });
     fastify.setNotFoundHandler((req, reply) => {
-      if (req.url.startsWith('/api/') || req.url.startsWith('/socket.io/')) {
+      const urlPath = (req.url || '/').split('?')[0] || '/';
+      if (urlPath.startsWith('/api/') || urlPath.startsWith('/socket.io/')) {
         return reply.code(404).send({ error: 'Not found' });
       }
-      reply.header('Cache-Control', 'no-cache, must-revalidate');
-      return reply.sendFile('index.html');
+      // Only serve SPA entry for real client routes so unknown paths return clean 404 (no Soft 404s for SEO)
+      if (urlPath === '/' || /^\/adminpanel(\/|$)/i.test(urlPath)) {
+        if (/^\/adminpanel(\/|$)/i.test(urlPath)) {
+          reply.header('X-Robots-Tag', 'noindex, nofollow');
+        }
+        reply.header('Cache-Control', 'no-cache, must-revalidate');
+        return reply.sendFile('index.html');
+      }
+      return reply.code(404).type('text/plain; charset=utf-8').send('404 Not Found');
     });
   }
 

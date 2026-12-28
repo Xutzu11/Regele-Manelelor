@@ -18,7 +18,13 @@ const DAILY_GUESS_COOLDOWN_MS = 320;
 const DAILY_MAX_GUESSES = 45;
 const MAX_DAILY_ATTEMPTS_PER_IP = 8;
 const NETWORK_GRACE_MS = 1_500;
+const ARCHIVE_SESSION_TTL_MS = 15 * 60_000;
 export const LAUNCH_DATE_KEY = '2026-12-18';
+
+function parseArchiveTokenDate(token: string): string | null {
+  const m = /^arch:(\d{4}-\d{2}-\d{2}):[a-f0-9]{32}$/.exec(token);
+  return m ? m[1] : null;
+}
 const LAUNCH_DATE_UTC = Date.UTC(2026, 11, 18); // 2026-12-18 => Day #1
 const BUCHAREST_TZ = 'Europe/Bucharest';
 
@@ -254,37 +260,43 @@ export class DailyChallengeService {
       }
     }
 
-    // 3. First resolution for this dateKey: pick from deterministic shuffled Top 400 and persist in DB
+    // 3. First resolution for this dateKey: pick from deterministic shuffled Top 400 (skipping already-used songs) and persist in DB
     const dayNum = getDayNumber(dateKey);
     const startIdx = (dayNum - 1) % pool.length;
+    const usedSongIds = await this.store.listUsedDailySongIds().catch(() => new Set<number>());
 
-    for (let offset = 0; offset < Math.min(20, pool.length); offset++) {
-      const candidate = pool[(startIdx + offset) % pool.length];
-      const resolved = await this.resolver.resolve(candidate);
-      if (resolved) {
-        const canonicalId = await this.store.saveDailySongId(dateKey, candidate.id);
-        this.persistedSongIds.set(dateKey, canonicalId);
-        let finalSong = candidate;
-        let finalResolved = resolved;
-        if (canonicalId !== candidate.id) {
-          const wonSong = this.catalog.getSongById(canonicalId);
-          if (wonSong) {
-            const wonResolved = await this.resolver.resolve(wonSong);
-            if (wonResolved) {
-              finalSong = wonSong;
-              finalResolved = wonResolved;
+    for (let pass = 0; pass < 2; pass++) {
+      const enforceUnique = pass === 0 && usedSongIds.size < pool.length;
+      const limit = enforceUnique ? pool.length : Math.min(20, pool.length);
+      for (let offset = 0; offset < limit; offset++) {
+        const candidate = pool[(startIdx + offset) % pool.length];
+        if (enforceUnique && usedSongIds.has(candidate.id)) continue;
+        const resolved = await this.resolver.resolve(candidate);
+        if (resolved) {
+          const canonicalId = await this.store.saveDailySongId(dateKey, candidate.id);
+          this.persistedSongIds.set(dateKey, canonicalId);
+          let finalSong = candidate;
+          let finalResolved = resolved;
+          if (canonicalId !== candidate.id) {
+            const wonSong = this.catalog.getSongById(canonicalId);
+            if (wonSong) {
+              const wonResolved = await this.resolver.resolve(wonSong);
+              if (wonResolved) {
+                finalSong = wonSong;
+                finalResolved = wonResolved;
+              }
             }
           }
+          const entry: ResolvedDailyTrack = {
+            dateKey,
+            song: finalSong,
+            audioUrl: finalResolved.url,
+            coverUrl: finalResolved.coverUrl || finalSong.coverUrl,
+            resolvedAt: Date.now(),
+          };
+          this.storeCachedTrack(dateKey, entry);
+          return entry;
         }
-        const entry: ResolvedDailyTrack = {
-          dateKey,
-          song: finalSong,
-          audioUrl: finalResolved.url,
-          coverUrl: finalResolved.coverUrl || finalSong.coverUrl,
-          resolvedAt: Date.now(),
-        };
-        this.storeCachedTrack(dateKey, entry);
-        return entry;
       }
     }
 
@@ -339,7 +351,10 @@ export class DailyChallengeService {
   }
 
   private scheduleSessionAutoFinalize(session: ActiveDailySession) {
-    const waitMs = Math.max(500, session.endsAt + NETWORK_GRACE_MS + 500 - Date.now());
+    // Keep archive sessions in RAM for 15 min so mobile throttling / retries on /finish never lose archive context
+    const waitMs = session.isArchive
+      ? ARCHIVE_SESSION_TTL_MS
+      : Math.max(500, session.endsAt + NETWORK_GRACE_MS + 500 - Date.now());
     session.expireTimer = setTimeout(() => {
       if (session.isArchive) {
         const curArch = this.activeArchiveSessions.get(session.ipHash);
@@ -557,7 +572,7 @@ export class DailyChallengeService {
       const countdownEndsAt = now + this.countdownMs;
       const startedAt = countdownEndsAt;
       const archiveSession: ActiveDailySession = {
-        token: crypto.randomBytes(16).toString('hex'),
+        token: `arch:${dateKey}:${crypto.randomBytes(16).toString('hex')}`,
         dateKey,
         isArchive: true,
         ipHash,
@@ -675,7 +690,25 @@ export class DailyChallengeService {
           : null;
 
     if (!activeSession) {
-      // Fallback: check if live attempt for today already completed
+      // NEVER fall back to today's live result for an archive replay token!
+      const archiveDateKey = parseArchiveTokenDate(token);
+      if (archiveDateKey) {
+        const { dateKey: validArchiveKey, isPast } = this.validateRequestedDateKey(archiveDateKey);
+        if (isPast) {
+          const result = await this.buildArchiveResultPayload(validArchiveKey, {
+            playerName: 'Jucător',
+            avatar: 'av1:m:1:0:1:0',
+            guessed: false,
+            timeMs: null,
+          });
+          return {
+            evaluation: { status: 'wrong', score: 0, message: 'Timpul a expirat!' },
+            finished: true,
+            result,
+          };
+        }
+      }
+      // Fallback for live-today tokens only: check if live attempt for today already completed
       const todayKey = getBucharestDateKey();
       const existingToday = await this.store.findAttemptByIp(todayKey, ipHash);
       if (existingToday) {
@@ -814,6 +847,19 @@ export class DailyChallengeService {
           : null;
 
     if (!activeSession) {
+      // NEVER fall back to today's live result for an archive replay token!
+      const archiveDateKey = parseArchiveTokenDate(token);
+      if (archiveDateKey) {
+        const { dateKey: validArchiveKey, isPast } = this.validateRequestedDateKey(archiveDateKey);
+        if (isPast) {
+          return this.buildArchiveResultPayload(validArchiveKey, {
+            playerName: 'Jucător',
+            avatar: 'av1:m:1:0:1:0',
+            guessed: false,
+            timeMs: null,
+          });
+        }
+      }
       const todayKey = getBucharestDateKey();
       const existingToday = await this.store.findAttemptByIp(todayKey, ipHash);
       if (existingToday) {

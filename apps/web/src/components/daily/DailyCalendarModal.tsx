@@ -341,7 +341,7 @@ export function DailyCalendarModal({
                           'border-white/[0.04] bg-black/20 text-[#C8B998]/22 cursor-default',
                       };
 
-                      const isDisabled = cell.kind === 'disabled';
+                      const isDisabled = cell.kind === 'disabled' || loading;
 
                       return (
                         <button
